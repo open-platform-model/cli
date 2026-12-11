@@ -7,7 +7,7 @@ source: {
 }
 deps: {
 	"opmodel.dev/catalogs/opm@v4": {
-		v:       "v4.7.0"
+		v:       "v4.8.0"
 		default: true
 	}
 	"opmodel.dev/core@v2": {
