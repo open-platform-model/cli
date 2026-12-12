@@ -4,8 +4,9 @@
 # scanned under the .github/zizmor.yml of this repository), the content of
 # that config, task workflows:scan:install with a stand-in for curl, and the
 # scan steps of the Lint job of pr.yml, the script text of the run: steps,
-# the release App token step of release.yml, and task workflows:scan on the
-# repository itself. Offline.
+# the release App token step of release.yml, the trigger and the grant of
+# pr-title.yml, the cooldown of the gomod entry of dependabot.yml, and
+# task workflows:scan on the repository itself. Offline.
 #
 # Needs zizmor at the pinned version on PATH (task workflows:scan:install),
 # Task, mikefarah yq v4 and jq. Local: task workflows:scan:test.
@@ -271,6 +272,59 @@ token_step_case() {
 }
 token_step_case
 
+# The title check, pr-title.yml: its only trigger is pull_request with the
+# types opened, edited, reopened and synchronize; its only grant is
+# pull-requests: read (an absent permissions block is the default grant, a
+# string such as read-all is more than that grant); no step uses a checkout
+# action. The scanner does not see the types or the grant, so this case reads
+# the file.
+title_check_case() {
+  local name=title-check-one-trigger wf
+  if ! wf=$(yq -o=json '.' .github/workflows/pr-title.yml 2>"$work/$name.err"); then
+    fail "$name" "pr-title.yml does not parse" "$work/$name.err"
+    return
+  fi
+  if jq -e '
+      .permissions as $top
+      | (.on | type == "object" and keys == ["pull_request"])
+        and ((.on.pull_request.types // []) | sort == ["edited", "opened", "reopened", "synchronize"])
+        and ($top | type == "object")
+        and ([(.jobs // {})[] | (.permissions // $top)] as $grants
+          | ($grants | all(type == "object"))
+            and ([$grants[] | to_entries[] | select(.value != "none") | "\(.key): \(.value)"] | unique)
+              == ["pull-requests: read"])
+        and ([(.jobs // {})[] | (.steps // [])[]
+          | select((.uses // "") | ascii_downcase | startswith("actions/checkout"))] | length == 0)
+    ' >/dev/null <<<"$wf"; then
+    ok "$name"
+    return
+  fi
+  jq -c '{on, permissions, jobs: ((.jobs // {}) | map_values({permissions, uses: [(.steps // [])[] | .uses // empty]}))}' \
+    <<<"$wf" >"$work/$name.out"
+  fail "$name" "pr-title.yml does not run only on pull_request with the types opened, edited, reopened and synchronize, with the one grant pull-requests: read and no checkout step" "$work/$name.out"
+}
+title_check_case
+
+# The gomod entry of dependabot.yml: one such entry, and it holds cooldown
+# with default-days: 7.
+gomod_cooldown_case() {
+  local name=gomod-cooldown updates
+  if ! updates=$(yq -o=json '.updates' .github/dependabot.yml 2>"$work/$name.err"); then
+    fail "$name" "dependabot.yml does not parse" "$work/$name.err"
+    return
+  fi
+  if jq -e '
+      [(. // [])[] | select(."package-ecosystem" == "gomod")]
+      | length == 1 and .[0].cooldown."default-days" == 7
+    ' >/dev/null <<<"$updates"; then
+    ok "$name"
+    return
+  fi
+  jq -c '[(. // [])[] | select(."package-ecosystem" == "gomod") | {cooldown}]' <<<"$updates" >"$work/$name.out"
+  fail "$name" "the gomod entry of dependabot.yml is not one entry with cooldown default-days: 7" "$work/$name.out"
+}
+gomod_cooldown_case
+
 # The scan of the repository itself, run once for the cases that read it.
 # Sets REPO_RC and REPO_OUT.
 REPO_OUT=$work/repository-scan.out
@@ -303,6 +357,11 @@ clean_of repository-no-artipacked artipacked
 # token names its permissions.
 clean_of repository-no-template-injection template-injection
 clean_of repository-no-github-app github-app
+
+# The title check runs on no dangerous trigger, and every Dependabot entry has
+# a cooldown.
+clean_of repository-no-dangerous-triggers dangerous-triggers
+clean_of repository-no-dependabot-cooldown dependabot-cooldown
 
 if [ "$failed" -ne 0 ]; then
   echo "workflows-scan-test: $failed of $count cases failed"
