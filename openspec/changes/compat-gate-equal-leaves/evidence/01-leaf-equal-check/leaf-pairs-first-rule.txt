@@ -1,0 +1,70 @@
+=== RUN   TestZZPairs
+self-unified local type                        identical=false equals=true  defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=true  strict-rule-accepts=true  check=[]
+    ^ the strict rule turns a refusal of today into an accept
+inline twin, same text                         identical=true  equals=true  defaults=false/false err=false/false kind=string/string today=accepted first-rule-accepts=true  strict-rule-accepts=true  check=[]
+operands reordered                             identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+reference vs inline                            identical=true  equals=true  defaults=false/false err=false/false kind=string/string today=accepted first-rule-accepts=true  strict-rule-accepts=true  check=[]
+string unified in                              identical=true  equals=true  defaults=false/false err=false/false kind=string/string today=accepted first-rule-accepts=true  strict-rule-accepts=true  check=[]
+length bound written twice                     identical=false equals=true  defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=true  strict-rule-accepts=true  check=[]
+    ^ the strict rule turns a refusal of today into an accept
+defaulted, self-unified                        identical=false equals=true  defaults=true/true err=false/false kind=string/string today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW removed disjunct                        identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{t domain narrowed}]
+NARROW tighter regex                           identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW default made concrete (bool)            identical=false equals=true  defaults=true/false err=false/false kind=bool/bool today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{o default removed} {o domain narrowed}]
+NARROW default made concrete (string)          identical=false equals=true  defaults=true/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{t default removed} {t domain narrowed}]
+NARROW shorter length bound                    identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW longer minimum                          identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW validator added to plain string         identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW default removed                         identical=false equals=false defaults=true/false err=false/false kind=string/string today=accepted first-rule-accepts=false strict-rule-accepts=false check=[{t default removed}]
+NARROW default changed                         identical=false equals=false defaults=true/true err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{t default changed} {t domain narrowed}]
+NARROW default added to optional               identical=false equals=false defaults=false/true err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{y domain narrowed}]
+NARROW number bound                            identical=false equals=false defaults=false/false err=false/false kind=int/int today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{p domain narrowed}]
+NARROW matchN alternatives                     identical=false equals=false defaults=false/false err=false/false kind=_/_ today=accepted first-rule-accepts=false strict-rule-accepts=false check=[]
+WIDEN matchN alternatives                      identical=false equals=false defaults=false/false err=false/false kind=_/_ today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{s domain narrowed}]
+NARROW open list element                       identical=false equals=true  defaults=true/true err=false/false kind=list/list today=accepted first-rule-accepts=true  strict-rule-accepts=false check=[]
+NARROW struct disjunction branch               identical=false equals=false defaults=false/false err=false/false kind=struct/struct today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{s domain narrowed}]
+WIDEN disjunct                                 identical=false equals=false defaults=false/false err=false/false kind=string/string today=accepted first-rule-accepts=false strict-rule-accepts=false check=[]
+NARROW defaulted enum loses an option          identical=false equals=true  defaults=true/true err=false/false kind=string/string today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW defaulted string to enum, default kept  identical=false equals=true  defaults=true/true err=false/false kind=string/string today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW defaulted int bounded, default kept     identical=false equals=true  defaults=true/true err=false/false kind=int/int today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+CHANGE incomplete interpolation                identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+CHANGE incomplete arithmetic                   identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW branch struct closed                    identical=false equals=true  defaults=false/false err=false/false kind=(string|struct)/(string|struct) today=accepted first-rule-accepts=true  strict-rule-accepts=false check=[]
+NARROW branch pattern type                     identical=false equals=true  defaults=false/false err=false/false kind=(int|struct)/(int|struct) today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW branch optional type                    identical=false equals=true  defaults=false/false err=false/false kind=(int|struct)/(int|struct) today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+NARROW open list closed                        identical=false equals=true  defaults=true/false err=false/false kind=list/list today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{xs domain narrowed}]
+NARROW top to string                           identical=false equals=false defaults=false/false err=false/false kind=_/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{v domain narrowed}]
+SAME uint in another form                      identical=true  equals=true  defaults=false/false err=false/false kind=int/int today=accepted first-rule-accepts=true  strict-rule-accepts=true  check=[]
+SAME disjuncts reordered                       identical=false equals=false defaults=false/false err=false/false kind=string/string today=accepted first-rule-accepts=false strict-rule-accepts=false check=[]
+SAME bottom both sides                         identical=true  equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=accepted first-rule-accepts=true  strict-rule-accepts=true  check=[]
+NARROW second regex                            identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW not-equal bound                         identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+CHANGE prefix validator                        identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+CHANGE min to max runes                        identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW int to positive                         identical=false equals=false defaults=false/false err=false/false kind=int/int today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{p domain narrowed}]
+NARROW string to regex                         identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW bool to true                            identical=false equals=false defaults=false/false err=false/false kind=bool/bool today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{b domain narrowed}]
+NARROW number to int                           identical=false equals=false defaults=false/false err=false/false kind=number/int today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{p domain narrowed}]
+NARROW concrete changed                        identical=false equals=false defaults=false/false err=false/false kind=string/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW null or string to string                identical=false equals=false defaults=false/false err=false/false kind=(null|string)/string today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+NARROW ip validator                            identical=false equals=false defaults=false/false err=false/false kind=_/_ today=REFUSED  first-rule-accepts=false strict-rule-accepts=false check=[{n domain narrowed}]
+CHANGE incomplete len                          identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+CHANGE incomplete concat                       identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+CHANGE incomplete reference                    identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+CHANGE incomplete conditional                  identical=false equals=true  defaults=false/false err=true/true kind=_|_/_|_ today=REFUSED  first-rule-accepts=true  strict-rule-accepts=false check=[]
+    ^ only the first rule turns a refusal of today into an accept
+default marker moved to equal value            identical=false equals=false defaults=true/true err=false/false kind=string/string today=accepted first-rule-accepts=false strict-rule-accepts=false check=[{t default changed}]
+--- PASS: TestZZPairs (0.01s)
+PASS
+ok  	github.com/open-platform-model/cli/internal/compat	0.015s

@@ -1,0 +1,2 @@
+ok  	github.com/open-platform-model/cli/internal/compat	0.029s
+ok  	github.com/open-platform-model/cli/internal/publish	1.578s

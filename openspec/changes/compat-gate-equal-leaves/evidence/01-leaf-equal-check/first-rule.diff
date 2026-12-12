@@ -1,0 +1,21 @@
+--- a/internal/compat/compat.go
++++ b/internal/compat/compat.go
+@@ -137,7 +137,7 @@
+ 	// references (a changed definition behind a reference renders
+ 	// differently), so byte equality is a sound "unchanged" signal; rendering
+ 	// failure falls through to the subsume.
+-	if leafIdentical(prev, next) {
++	if leafIdentical(prev, next) || leafEqual(prev, next) {
+ 		return acc
+ 	}
+ 
+@@ -458,3 +458,9 @@
+ 	}
+ 	return p + "." + n
+ }
++
++func leafEqual(prev, next cue.Value) bool {
++	_, pd := prev.Default()
++	_, nd := next.Default()
++	return pd == nd && prev.Equals(next)
++}
