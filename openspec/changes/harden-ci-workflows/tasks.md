@@ -23,10 +23,10 @@
 
 ## 4. The title check trigger and the cooldown on Go modules
 
-- [ ] 4.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenarios "The title check has one trigger" and "The Go module entry has a cooldown". Verify: the script runs each new case and prints one line for it.
-- [ ] 4.2 `.github/workflows/pr-title.yml`: run on `pull_request` with the same four types, and bring the comment of the job in line with the trigger. Verify: the case of the title check passes.
-- [ ] 4.3 `.github/dependabot.yml`: give the `gomod` entry a cooldown of 7 days. Verify: the case of the Go module entry passes.
-- [ ] 4.4 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
+- [x] 4.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenarios "The title check has one trigger" and "The Go module entry has a cooldown". Verify: the script runs each new case and prints one line for it.
+- [x] 4.2 `.github/workflows/pr-title.yml`: run on `pull_request` with the same four types, and bring the comment of the job in line with the trigger. Verify: the case of the title check passes.
+- [x] 4.3 `.github/dependabot.yml`: give the `gomod` entry a cooldown of 7 days. Verify: the case of the Go module entry passes.
+- [x] 4.4 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
 
 ## 5. The OpenSpec lockfile, and the scan of the repository in both Lint jobs
 

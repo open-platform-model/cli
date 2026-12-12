@@ -23,6 +23,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A new Go module release waits a week before Dependabot proposes it, so a
+    # compromised release is more likely caught upstream first.
+    cooldown:
+      default-days: 7
     # OPM modules (library) move through the release cascade or by hand as
     # fix(deps), never through Dependabot (workspace RELEASING.md, section
     # "The cascade").
