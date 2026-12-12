@@ -1,0 +1,15 @@
+# Fixture of the workflow scan test: the docs-kit publish workflow called at a
+# release tag.
+name: Docs
+on:
+  push:
+permissions: {}
+jobs:
+  check:
+    permissions:
+      contents: read
+      packages: read
+    uses: open-platform-model/docs-kit/.github/workflows/publish.yml@v0.4.0
+    with:
+      project: cli
+      mode: check

@@ -1,0 +1,12 @@
+# Fixture of the workflow scan test: a package installed with npm install -g,
+# outside a lockfile.
+name: Npm global
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm install -g --ignore-scripts left-pad@1.3.0

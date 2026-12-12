@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stand-in for curl in the install cases of the workflow scan test: it hands
+# over the archive at $WORKFLOWS_SCAN_ARCHIVE in place of the download, to the
+# file of -o or --output, else to stdout, and appends its arguments to
+# $WORKFLOWS_SCAN_CURL_LOG. It reaches no network.
+set -eu
+out=""
+while [ $# -gt 0 ]; do
+  printf '%s\n' "$1" >>"$WORKFLOWS_SCAN_CURL_LOG"
+  case "$1" in
+    --output=*) out=${1#--output=} ;;
+    -o | --output)
+      shift
+      printf '%s\n' "$1" >>"$WORKFLOWS_SCAN_CURL_LOG"
+      out=$1
+      ;;
+    --*) ;;
+    -*o)
+      shift
+      printf '%s\n' "$1" >>"$WORKFLOWS_SCAN_CURL_LOG"
+      out=$1
+      ;;
+  esac
+  shift
+done
+if [ -n "$out" ]; then
+  cp "$WORKFLOWS_SCAN_ARCHIVE" "$out"
+else
+  cat "$WORKFLOWS_SCAN_ARCHIVE"
+fi

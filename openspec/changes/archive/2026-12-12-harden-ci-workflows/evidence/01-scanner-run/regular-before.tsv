@@ -1,0 +1,30 @@
+adhoc-packages	Low	workflows/ci.yml	101	installs a package outside of a lockfile
+adhoc-packages	Low	workflows/pr.yml	158	installs a package outside of a lockfile
+artipacked	Medium	workflows/cascade-task.yml	40	does not set persist-credentials: false
+artipacked	Medium	workflows/ci.yml	20	does not set persist-credentials: false
+artipacked	Medium	workflows/ci.yml	73	does not set persist-credentials: false
+artipacked	Medium	workflows/ci.yml	93	does not set persist-credentials: false
+artipacked	Medium	workflows/e2e-cluster.yml	53	does not set persist-credentials: false
+artipacked	Medium	workflows/labels.yml	23	does not set persist-credentials: false
+artipacked	Medium	workflows/labels.yml	37	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	33	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	129	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	150	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	175	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	213	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	249	does not set persist-credentials: false
+artipacked	Medium	workflows/pr.yml	298	does not set persist-credentials: false
+artipacked	Medium	workflows/publish-fixtures.yml	45	does not set persist-credentials: false
+artipacked	Medium	workflows/release.yml	175	does not set persist-credentials: false
+artipacked	Medium	workflows/release.yml	229	does not set persist-credentials: false
+dangerous-triggers	High	workflows/cascade-gates.yml	15	pull_request_target is almost always used insecurely
+dangerous-triggers	High	workflows/pr-title.yml	21	pull_request_target is almost always used insecurely
+dependabot-cooldown	Medium	dependabot.yml	22	insufficient implicit default-days (less than 7)
+github-app	High	workflows/release.yml	91	app token inherits blanket installation permissions
+template-injection	High	workflows/publish-fixtures.yml	61	may expand into attacker-controllable code
+template-injection	High	workflows/release.yml	194	may expand into attacker-controllable code
+template-injection	High	workflows/release.yml	249	may expand into attacker-controllable code
+unpinned-uses	High	workflows/docs.yml	68	action is not pinned to a hash (required by blanket policy)
+unpinned-uses	High	workflows/docs.yml	80	action is not pinned to a hash (required by blanket policy)
+unpinned-uses	High	workflows/docs.yml	92	action is not pinned to a hash (required by blanket policy)
+unpinned-uses	High	workflows/release.yml	275	action is not pinned to a hash (required by blanket policy)

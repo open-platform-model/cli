@@ -1,0 +1,36 @@
+{
+  "system": "npm",
+  "name": "@fission-ai/openspec",
+  "version": "2.1.1",
+  "version_taken": false,
+  "checked": "2026-12-12",
+  "found": true,
+  "not_found_in": [],
+  "unknown_services": [],
+  "facts": {
+    "Registry": "npm, https://www.npmjs.com/package/@fission-ai/openspec",
+    "Source repository": "https://github.com/Fission-AI/OpenSpec",
+    "First release": "2025-09-06",
+    "Look-alike name": "for the reader",
+    "Last release": "2026-12-11",
+    "Release of this version": "2026-11-19",
+    "Maintainers": "1, named by npm",
+    "Withdrawn or deprecated": "no",
+    "Known vulnerabilities": "none known to OSV",
+    "Scorecard": "unknown",
+    "Security policy": "unknown",
+    "Licence": "MIT",
+    "Direct dependencies": "13",
+    "All dependencies": "65",
+    "Install scripts": "none",
+    "Stars": "76832",
+    "Forks": "5273"
+  },
+  "flags": [
+    {
+      "fact": "Maintainers",
+      "value": "1, named by npm",
+      "source": "Concise Guide for Evaluating Open Source Software, OpenSSF: more than one maintainer"
+    }
+  ]
+}

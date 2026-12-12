@@ -110,9 +110,12 @@ openspec/                  specs, active changes and archive
 | `task cluster:create` / `cluster:controller` / `cluster:delete` | Make, prepare, remove the `opm-dev` kind cluster | Cluster tests |
 | `task docs:bundle` / `docs:bundle:check` | Build / check the docs bundle | After a help or docs page change |
 | `task cascade:wiring:check` | Offline cascade wiring check | After a workflow change |
+| `task workflows:scan` | Scan the workflows and the Dependabot config with the pinned zizmor, offline; any finding fails | After a workflow edit |
+| `task workflows:scan:test` | Test the scanner config, the scan tasks and the workflow files | After a workflow or scanner config edit |
+| `task workflows:scan:install DIR=<folder>` | Install the pinned zizmor into a folder, checked against its sha256 | Before the scan on a new machine |
 | `task controller:pin VERSION=...` | Rewrite the controller pin file | Move the controller pin |
 | `task -x deps:cascade` (`:title`, `:body`, `:test`) | Move upstream pins in the working tree; `-x` is required | Cascade work |
-| `task check` | `fmt`, `vet`, `lint`, `cite-lint`, `openspec:check`, `docs:bundle:check`, all tests | Before you finish |
+| `task check` | `fmt`, `vet`, `lint`, `cite-lint`, `openspec:check`, `docs:bundle:check`, all tests, `cascade:wiring:check`, `workflows:scan:test`, `workflows:scan` | Before you finish |
 | `task check:commit` | `fmt:check` (gofmt, rewrites nothing), `vet`, `lint`, `openspec:check`; no tests | Before every commit except a tests commit |
 
 ## Style

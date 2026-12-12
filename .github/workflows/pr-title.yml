@@ -18,7 +18,7 @@ name: PR Title
 # release-please-parseable. (Same guard as the library repo.)
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -31,7 +31,8 @@ jobs:
   validate:
     name: Validate Conventional Commit title
     runs-on: ubuntu-latest
-    # pull_request_target with no checkout: the action only reads the title.
+    # pull_request with no checkout: the action only reads the title, with a
+    # read-only token.
     permissions:
       pull-requests: read
     steps:

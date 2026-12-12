@@ -1,0 +1,302 @@
+diff --git a/.github/dependabot.yml b/.github/dependabot.yml
+index cd46537..77c5592 100644
+--- a/.github/dependabot.yml
++++ b/.github/dependabot.yml
+@@ -23,6 +23,8 @@ updates:
+     directory: "/"
+     schedule:
+       interval: "weekly"
++    cooldown:
++      default-days: 7
+     # OPM modules (library) move through the release cascade or by hand as
+     # fix(deps), never through Dependabot (workspace RELEASING.md, section
+     # "The cascade").
+diff --git a/.github/workflows/cascade-task.yml b/.github/workflows/cascade-task.yml
+index dd49c3e..34241c9 100644
+--- a/.github/workflows/cascade-task.yml
++++ b/.github/workflows/cascade-task.yml
+@@ -39,6 +39,7 @@ jobs:
+       # ci(deps) pin PR (RELEASING.md, "Pinning the cascade code").
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
++          persist-credentials: false
+           path: repo
+       - name: Check out the shared cascade resolver
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index e9468c2..55afa54 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -18,6 +18,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -30,6 +32,15 @@ jobs:
+         # .opm-docs-version and every docs-kit publish.yml ref name the same
+         # release (docs-kit C5, C12); offline. Local: task docs:pins:check.
+         run: bash .tasks/opm-docs.sh pin-check
++      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
++        with:
++          version: 3.x
++      - name: Install the pinned workflow scanner
++        run: |
++          task workflows:scan:install DIR="$RUNNER_TEMP/zizmor"
++          echo "$RUNNER_TEMP/zizmor" >> "$GITHUB_PATH"
++      - name: Scan the workflows
++        run: task workflows:scan
+       - name: golangci-lint
+         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+         with:
+@@ -71,6 +82,8 @@ jobs:
+       OPM_BIN: ./bin/opm
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -91,6 +104,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+         with:
+           node-version: '24'
+@@ -98,6 +113,8 @@ jobs:
+         with:
+           version: 3.x
+       - name: Install openspec
+-        run: npm install -g --ignore-scripts @fission-ai/openspec@2.1.1
++        run: |
++          npm ci --ignore-scripts --prefix .github/openspec
++          echo "$GITHUB_WORKSPACE/.github/openspec/node_modules/.bin" >> "$GITHUB_PATH"
+       - name: Validate main specs and active changes
+         run: task openspec:check
+diff --git a/.github/workflows/e2e-cluster.yml b/.github/workflows/e2e-cluster.yml
+index 2135050..e440ce5 100644
+--- a/.github/workflows/e2e-cluster.yml
++++ b/.github/workflows/e2e-cluster.yml
+@@ -51,6 +51,8 @@ jobs:
+     steps:
+       # Ungated: the decision script lives in the tree.
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+ 
+       - name: Decide whether the cluster suite applies
+         id: decide
+diff --git a/.github/workflows/labels.yml b/.github/workflows/labels.yml
+index da24e19..0dc11e8 100644
+--- a/.github/workflows/labels.yml
++++ b/.github/workflows/labels.yml
+@@ -21,6 +21,8 @@ jobs:
+       issues: read
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: crazy-max/ghaction-github-labeler@548a7c3603594ec17c819e1239f281a3b801ab4d # v6.0.0
+         with:
+           yaml-file: .github/labels.yml
+@@ -35,6 +37,8 @@ jobs:
+       issues: write
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: crazy-max/ghaction-github-labeler@548a7c3603594ec17c819e1239f281a3b801ab4d # v6.0.0
+         with:
+           yaml-file: .github/labels.yml
+diff --git a/.github/workflows/pr-title.yml b/.github/workflows/pr-title.yml
+index eebca53..08a4e1f 100644
+--- a/.github/workflows/pr-title.yml
++++ b/.github/workflows/pr-title.yml
+@@ -18,7 +18,7 @@ name: PR Title
+ # release-please-parseable. (Same guard as the library repo.)
+ 
+ on:
+-  pull_request_target:
++  pull_request:
+     types:
+       - opened
+       - edited
+diff --git a/.github/workflows/pr.yml b/.github/workflows/pr.yml
+index 5b4156c..467b64c 100644
+--- a/.github/workflows/pr.yml
++++ b/.github/workflows/pr.yml
+@@ -31,6 +31,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -63,6 +65,14 @@ jobs:
+         # .opm-docs-version and every docs-kit publish.yml ref name the same
+         # release (docs-kit C5, C12); offline. Local: task docs:pins:check.
+         run: bash .tasks/opm-docs.sh pin-check
++      - name: Install the pinned workflow scanner
++        run: |
++          task workflows:scan:install DIR="$RUNNER_TEMP/zizmor"
++          echo "$RUNNER_TEMP/zizmor" >> "$GITHUB_PATH"
++      - name: Workflow scanner tests
++        run: task workflows:scan:test
++      - name: Scan the workflows
++        run: task workflows:scan
+       - name: Docs bundles for moved pins
+         # A warning, never a failure: when the PR moves library or
+         # PinnedControllerVersion, every docs bundle the tree pins should be
+@@ -127,6 +137,8 @@ jobs:
+       OPM_BIN: ./bin/opm
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -148,6 +160,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+         with:
+           node-version: '24'
+@@ -155,7 +169,9 @@ jobs:
+         with:
+           version: 3.x
+       - name: Install openspec
+-        run: npm install -g --ignore-scripts @fission-ai/openspec@2.1.1
++        run: |
++          npm ci --ignore-scripts --prefix .github/openspec
++          echo "$GITHUB_WORKSPACE/.github/openspec/node_modules/.bin" >> "$GITHUB_PATH"
+       - name: Validate main specs and active changes
+         run: task openspec:check
+ 
+@@ -173,6 +189,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -212,6 +230,7 @@ jobs:
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
++          persist-credentials: false
+           # `hack/fixtures.sh check` diffs each fixture against the base branch.
+           fetch-depth: 0
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+@@ -247,6 +266,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+@@ -296,6 +317,8 @@ jobs:
+       OPM_BIN: ./bin/opm
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+           go-version: '1.26.10'
+diff --git a/.github/workflows/publish-fixtures.yml b/.github/workflows/publish-fixtures.yml
+index 3773551..713917b 100644
+--- a/.github/workflows/publish-fixtures.yml
++++ b/.github/workflows/publish-fixtures.yml
+@@ -43,6 +43,8 @@ jobs:
+       packages: write
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
+ 
+       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+         with:
+@@ -58,7 +60,10 @@ jobs:
+         run: go install cuelang.org/go/cmd/cue@v0.17.1
+ 
+       - name: Log in to GHCR
+-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
++        env:
++          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          GHCR_USER: ${{ github.actor }}
++        run: echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+ 
+       - name: Publish unpublished fixtures
+         env:
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 50385ea..4cee3d4 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -92,6 +92,10 @@ jobs:
+         with:
+           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
++          owner: ${{ github.repository_owner }}
++          repositories: ${{ github.event.repository.name }}
++          permission-contents: write
++          permission-pull-requests: write
+ 
+       - name: Run release-please
+         id: release
+@@ -175,6 +179,7 @@ jobs:
+       - name: Checkout release tag
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
++          persist-credentials: false
+           ref: refs/tags/${{ needs.release-please.outputs.tag_name || inputs.tag }}
+           fetch-depth: 0
+ 
+@@ -191,7 +196,10 @@ jobs:
+         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+ 
+       - name: Log in to GHCR
+-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
++        env:
++          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          GHCR_USER: ${{ github.actor }}
++        run: echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+ 
+       - name: Run GoReleaser
+         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+@@ -229,6 +237,7 @@ jobs:
+       - name: Checkout release tag
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
++          persist-credentials: false
+           # refs/tags/: the tag input never resolves to a branch.
+           ref: refs/tags/${{ needs.release-please.outputs.tag_name || inputs.tag }}
+ 
+@@ -246,7 +255,10 @@ jobs:
+         run: go install "cuelang.org/go/cmd/cue@$(go list -m -f '{{.Version}}' cuelang.org/go)"
+ 
+       - name: Log in to GHCR
+-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
++        env:
++          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          GHCR_USER: ${{ github.actor }}
++        run: echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+ 
+       - name: Publish unpublished templates
+         run: .github/scripts/publish-templates.sh

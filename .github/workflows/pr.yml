@@ -31,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
@@ -63,6 +65,14 @@ jobs:
         # .opm-docs-version and every docs-kit publish.yml ref name the same
         # release (docs-kit C5, C12); offline. Local: task docs:pins:check.
         run: bash .tasks/opm-docs.sh pin-check
+      - name: Install the pinned workflow scanner
+        run: |
+          task workflows:scan:install DIR="$RUNNER_TEMP/zizmor"
+          echo "$RUNNER_TEMP/zizmor" >> "$GITHUB_PATH"
+      - name: Workflow scanner tests
+        run: task workflows:scan:test
+      - name: Scan the workflows
+        run: task workflows:scan
       - name: Docs bundles for moved pins
         # A warning, never a failure: when the PR moves library or
         # PinnedControllerVersion, every docs bundle the tree pins should be
@@ -127,6 +137,8 @@ jobs:
       OPM_BIN: ./bin/opm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
@@ -148,6 +160,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -155,7 +169,9 @@ jobs:
         with:
           version: 3.x
       - name: Install openspec
-        run: npm install -g --ignore-scripts @fission-ai/openspec@2.1.1
+        run: |
+          npm ci --ignore-scripts --prefix .github/openspec
+          echo "$GITHUB_WORKSPACE/.github/openspec/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Validate main specs and active changes
         run: task openspec:check
 
@@ -173,6 +189,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
@@ -214,6 +232,7 @@ jobs:
         with:
           # `hack/fixtures.sh check` diffs each fixture against the base branch.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
@@ -247,6 +266,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'
@@ -296,6 +317,8 @@ jobs:
       OPM_BIN: ./bin/opm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.10'

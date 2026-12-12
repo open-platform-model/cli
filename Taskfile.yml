@@ -4,6 +4,9 @@ version: "3"
 silent: true
 
 vars:
+  ZIZMOR_VERSION: 1.33.1
+  # sha256 of zizmor-x86_64-unknown-linux-gnu.tar.gz of that release
+  ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
   BINARY_NAME: opm
   BUILD_DIR: bin
   CLUSTER_NAME: opm-dev
@@ -410,9 +413,9 @@ tasks:
   ## OpenSpec tasks
   #########################
   openspec:install:
-    desc: Install the openspec CLI at the version CI pins
+    desc: Install the openspec CLI at the version that .github/openspec/package.json names
     cmds:
-      - npm install -g --ignore-scripts @fission-ai/openspec@2.1.1
+      - npm install -g --ignore-scripts "@fission-ai/openspec@$(node -p "require('./.github/openspec/package.json').dependencies['@fission-ai/openspec']")"
 
   openspec:check:
     desc: Validate every main spec and active change with --strict
@@ -469,7 +472,7 @@ tasks:
       - task: openspec:check
 
   check:
-    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring)
+    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring, workflows:scan:test, workflows:scan)
     cmds:
       - task: fmt
       - task: vet
@@ -479,6 +482,8 @@ tasks:
       - task: docs:bundle:check
       - task: test
       - task: cascade:wiring:check
+      - task: workflows:scan:test
+      - task: workflows:scan
 
   generate:
     desc: Run go generate
@@ -516,6 +521,35 @@ tasks:
     desc: Check the release-cascade caller workflows offline with the canonical .github wiring check and .tasks/cascade/wiring-check.yaml (CI adds --pin-on-main)
     cmds:
       - bash .tasks/cascade/wiring-check.sh
+
+  workflows:scan:install:
+    desc: Install zizmor at ZIZMOR_VERSION into DIR (linux amd64), checked against ZIZMOR_SHA256 before anything from it runs
+    requires:
+      vars: [DIR]
+    cmds:
+      - |
+        set -eu
+        name=zizmor-x86_64-unknown-linux-gnu.tar.gz
+        mkdir -p "{{.DIR}}"
+        curl -sSfL --proto '=https' --tlsv1.2 -o "{{.DIR}}/$name" \
+          "https://github.com/zizmorcore/zizmor/releases/download/v{{.ZIZMOR_VERSION}}/$name"
+        echo "{{.ZIZMOR_SHA256}}  {{.DIR}}/$name" | sha256sum -c -
+        tar -xzf "{{.DIR}}/$name" -C "{{.DIR}}" zizmor
+
+  workflows:scan:
+    desc: Scan the workflows and the Dependabot config with zizmor at ZIZMOR_VERSION, offline (DIR=<tree> scans another tree under .github/zizmor.yml)
+    vars:
+      DIR: '{{.DIR | default "."}}'
+    preconditions:
+      - sh: test "$(zizmor --version)" = "zizmor {{.ZIZMOR_VERSION}}"
+        msg: "zizmor is not {{.ZIZMOR_VERSION}} on PATH: run `task workflows:scan:install DIR=<a folder on PATH>` (linux amd64), or install that version"
+    cmds:
+      - zizmor --offline --no-progress "{{.DIR}}"
+
+  workflows:scan:test:
+    desc: Test .github/zizmor.yml, the scan and install tasks and the workflow files (offline)
+    cmds:
+      - bash .tasks/workflows-scan-test.sh
 
   docs:bundle:check:
     desc: Check the docs-kit pins agree, then build and lint the cli docs bundle into a temporary directory

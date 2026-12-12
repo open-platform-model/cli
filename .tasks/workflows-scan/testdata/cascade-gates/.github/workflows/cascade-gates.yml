@@ -1,0 +1,15 @@
+# Fixture of the workflow scan test: the file cascade-gates.yml on
+# pull_request_target, which checks out no code.
+name: Cascade gates
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+permissions: {}
+jobs:
+  gates:
+    name: Cascade gates
+    permissions:
+      statuses: write
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo gates

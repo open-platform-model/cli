@@ -1,0 +1,12 @@
+# Fixture of the workflow scan test: a workflow on pull_request_target in a
+# file not named cascade-gates.yml.
+name: Target
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hello

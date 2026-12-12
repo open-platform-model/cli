@@ -1,0 +1,7 @@
+{
+  "name": "opm-cli-openspec",
+  "private": true,
+  "dependencies": {
+    "@fission-ai/openspec": "2.1.1"
+  }
+}
