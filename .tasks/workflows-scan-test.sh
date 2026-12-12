@@ -3,7 +3,8 @@
 # under .tasks/workflows-scan/testdata/ (each with its own .github/ folder,
 # scanned under the .github/zizmor.yml of this repository), the content of
 # that config, task workflows:scan:install with a stand-in for curl, and the
-# scan steps of the Lint job of pr.yml. Offline.
+# scan steps of the Lint job of pr.yml, and task workflows:scan on the
+# repository itself. Offline.
 #
 # Needs zizmor at the pinned version on PATH (task workflows:scan:install),
 # Task, mikefarah yq v4 and jq. Local: task workflows:scan:test.
@@ -203,6 +204,34 @@ pr_lint_case() {
   fail "$name" "no step that runs task workflows:scan:install after \"Verify the docs-kit pins agree\", with a step that runs task workflows:scan:test after it" "$work/$name.out"
 }
 pr_lint_case
+
+# The scan of the repository itself, run once for the cases that read it.
+# Sets REPO_RC and REPO_OUT.
+REPO_OUT=$work/repository-scan.out
+REPO_RC=0
+task workflows:scan >"$REPO_OUT" 2>&1 || REPO_RC=$?
+
+# clean_of CASE AUDIT: the scan of the repository ran, and its output names
+# no finding of AUDIT. The scan as a whole may still fail on findings of other
+# audits. A scan that failed with no finding at all in its output did not run
+# the scanner (a refused precondition, a missing task), so it counts as a
+# failure of the case and not as a clean repository.
+clean_of() {
+  local name=$1 audit=$2
+  if [ "$REPO_RC" -ne 0 ] && ! grep -Eq -- '\[[a-z-]+\]' "$REPO_OUT"; then
+    fail "$name" "the scan of the repository failed with exit $REPO_RC and named no finding" "$REPO_OUT"
+    return
+  fi
+  if grep -Fq -- "[$audit]" "$REPO_OUT"; then
+    grep -F -A3 -- "[$audit]" "$REPO_OUT" >"$work/$name.out"
+    fail "$name" "the scan of the repository names [$audit] $(grep -Fc -- "[$audit]" "$REPO_OUT") times" "$work/$name.out"
+    return
+  fi
+  ok "$name"
+}
+
+# No checkout of the repository stores its credential.
+clean_of repository-no-artipacked artipacked
 
 if [ "$failed" -ne 0 ]; then
   echo "workflows-scan-test: $failed of $count cases failed"
