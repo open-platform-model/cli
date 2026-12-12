@@ -50,6 +50,12 @@ So the build ran the test command in this changed form at every step: `task test
 program of `task test:integration` except `apply-staging` with `go run`, in the order of the
 Taskfile, then `task test:e2e`. Every later verify runs it in the same form.
 
+One difference from that form, which verify found: the helper script that the build used for these
+runs, at the five slices and after the docs commit, exported `OPM_REGISTRY` to the unit part and to
+the e2e part too. `task test` sets that variable only for the integration programs. The value was
+the default of the Taskfile itself. Verify ran the exact form on the final head with a script of its
+own, and it passed.
+
 Each run of the changed form, and what it showed:
 
 | When | Result | The e2e suite |
@@ -259,6 +265,15 @@ Docs:
 
 - The commit scopes `workflows` and `release`: the repo guide lists no scope for CI work.
 - The title of the pull request is not checked or changed by the build.
+
+## Text fixes after the last verify pass
+
+Verify passed on the commit `ebf941a5` with no finding. One commit follows it, and it changes only
+this report: it adds the difference of the helper script that verify found (The base failure, and
+the changed form of the test command, above) and this section. It changes no code, no test, no
+workflow and no doc of the repo. No verify pass read this commit, because it is a correction of the
+build's own record made after the pass. `task check:commit` ran before the commit. The result review
+shows it.
 
 Project rules: i2c.yaml repo.rules.commit, repo.rules.release, AGENTS.md ## Text rules
 
