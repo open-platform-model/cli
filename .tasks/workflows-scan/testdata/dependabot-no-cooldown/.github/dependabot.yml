@@ -1,0 +1,7 @@
+# Fixture of the workflow scan test: a Dependabot entry with no cooldown.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"

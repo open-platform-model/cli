@@ -1,0 +1,12 @@
+# Fixture of the workflow scan test: the actor name in the script text of a
+# run: step.
+name: Login
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "logging in as ${{ github.actor }}"

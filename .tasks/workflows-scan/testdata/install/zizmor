@@ -1,0 +1,4 @@
+#!/bin/sh
+# The file that the install cases of the workflow scan test pack into the
+# archive that the stand-in for curl hands over, in the place of the scanner.
+echo "zizmor from the test archive"

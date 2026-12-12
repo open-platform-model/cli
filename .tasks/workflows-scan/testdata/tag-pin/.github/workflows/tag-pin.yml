@@ -1,0 +1,14 @@
+# Fixture of the workflow scan test: actions/checkout pinned by a tag.
+name: Tag pin
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: echo build
