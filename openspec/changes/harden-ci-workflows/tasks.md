@@ -16,10 +16,10 @@
 
 ## 3. The registry logins and the release App token
 
-- [ ] 3.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenarios "No run step of the repository expands a secret or the actor name" and "The token step names one repository and two permissions". Verify: the script runs each new case and prints one line for it.
-- [ ] 3.2 `.github/workflows/release.yml` and `.github/workflows/publish-fixtures.yml`: the three registry logins take the token and the user name from `env:`, as the design gives the step. Verify: the case of the run steps passes.
-- [ ] 3.3 `.github/workflows/release.yml`, job `release-please`: the token step names `owner`, `repositories`, `permission-contents: write` and `permission-pull-requests: write`, and its comment says what the token may do. Verify: the case of the token step passes, and `task cascade:wiring:check` passes.
-- [ ] 3.4 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
+- [x] 3.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenarios "No run step of the repository expands a secret or the actor name" and "The token step names one repository and two permissions". Verify: the script runs each new case and prints one line for it.
+- [x] 3.2 `.github/workflows/release.yml` and `.github/workflows/publish-fixtures.yml`: the three registry logins take the token and the user name from `env:`, as the design gives the step. Verify: the case of the run steps passes.
+- [x] 3.3 `.github/workflows/release.yml`, job `release-please`: the token step names `owner`, `repositories`, `permission-contents: write` and `permission-pull-requests: write`, and its comment says what the token may do. Verify: the case of the token step passes, and `task cascade:wiring:check` passes.
+- [x] 3.4 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
 
 ## 4. The title check trigger and the cooldown on Go modules
 
