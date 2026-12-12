@@ -3,7 +3,8 @@
 # under .tasks/workflows-scan/testdata/ (each with its own .github/ folder,
 # scanned under the .github/zizmor.yml of this repository), the content of
 # that config, task workflows:scan:install with a stand-in for curl, and the
-# scan steps of the Lint job of pr.yml, and task workflows:scan on the
+# scan steps of the Lint job of pr.yml, the script text of the run: steps,
+# the release App token step of release.yml, and task workflows:scan on the
 # repository itself. Offline.
 #
 # Needs zizmor at the pinned version on PATH (task workflows:scan:install),
@@ -205,6 +206,71 @@ pr_lint_case() {
 }
 pr_lint_case
 
+# No script text of a run: step under .github/workflows/ holds an expression
+# that names the secrets context or github.actor. The scanner refuses the actor
+# name there and not a secret alone, so this case reads the files. Each hit is
+# printed as "<file>: job <id>, step <index>: <expression>".
+run_text_case() {
+  local name=run-no-secret-or-actor f json=$work/run-no-secret-or-actor.json hits=$work/run-no-secret-or-actor.out
+  local expr_re='\$\{\{(?:[^}]|\}(?!\}))*\}\}'
+  local named_re="(^|[^A-Za-z0-9_.-])secrets([^A-Za-z0-9_-]|\$)|github(\\.actor([^A-Za-z0-9_-]|\$)|\\[\\s*'actor'\\s*\\])"
+  : >"$hits"
+  for f in .github/workflows/*.yml .github/workflows/*.yaml; do
+    [ -e "$f" ] || continue
+    if ! yq -o=json '.' "$f" >"$json" 2>"$work/$name.err"; then
+      fail "$name" "$f does not parse" "$work/$name.err"
+      return
+    fi
+    if ! jq -r --arg file "$f" --arg expr "$expr_re" --arg named "$named_re" '
+        (.jobs // {}) | to_entries[] | .key as $job
+        | (.value.steps // []) | to_entries[] | select(.value.run | type == "string")
+        | .key as $i
+        | [.value.run | scan($expr)] | map(select(test($named; "i"))) | .[]
+        | "\($file): job \($job), step \($i): \(.)"
+      ' "$json" >>"$hits" 2>"$work/$name.err"; then
+      fail "$name" "the run steps of $f could not be read" "$work/$name.err"
+      return
+    fi
+  done
+  if [ -s "$hits" ]; then
+    fail "$name" "$(wc -l <"$hits") expressions of secrets or github.actor in run: script text" "$hits"
+    return
+  fi
+  ok "$name"
+}
+run_text_case
+
+# The step of the release-please job of release.yml that uses
+# actions/create-github-app-token: one such step, whose inputs name the owner
+# and the repository of this workflow run, contents write and pull-requests
+# write, and no other permission-* input. The scanner does not ask for the
+# repository, so this case reads the file.
+token_step_case() {
+  local name=release-app-token-scope steps
+  if ! steps=$(yq -o=json '.jobs."release-please".steps' .github/workflows/release.yml 2>"$work/$name.err"); then
+    fail "$name" "release.yml does not parse" "$work/$name.err"
+    return
+  fi
+  if jq -e '
+      [(. // [])[] | select((.uses // "") | startswith("actions/create-github-app-token@"))]
+      | length == 1
+        and (.[0].with // {}
+          | .owner == "${{ github.repository_owner }}"
+            and .repositories == "${{ github.event.repository.name }}"
+            and ."permission-contents" == "write"
+            and ."permission-pull-requests" == "write"
+            and ([keys[] | select(startswith("permission-"))] | sort)
+              == ["permission-contents", "permission-pull-requests"])
+    ' >/dev/null <<<"$steps"; then
+    ok "$name"
+    return
+  fi
+  jq -c '[(. // [])[] | select((.uses // "") | startswith("actions/create-github-app-token@")) | .with]' \
+    <<<"$steps" >"$work/$name.out"
+  fail "$name" "the token step of the release-please job is not one step with owner, repositories, permission-contents: write and permission-pull-requests: write and no other permission-* input" "$work/$name.out"
+}
+token_step_case
+
 # The scan of the repository itself, run once for the cases that read it.
 # Sets REPO_RC and REPO_OUT.
 REPO_OUT=$work/repository-scan.out
@@ -232,6 +298,11 @@ clean_of() {
 
 # No checkout of the repository stores its credential.
 clean_of repository-no-artipacked artipacked
+
+# No run step of the repository expands the actor name, and the release App
+# token names its permissions.
+clean_of repository-no-template-injection template-injection
+clean_of repository-no-github-app github-app
 
 if [ "$failed" -ne 0 ]; then
   echo "workflows-scan-test: $failed of $count cases failed"
