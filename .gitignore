@@ -49,3 +49,6 @@ hack/cache/
 # docs bundle preview (task docs:bundle) and the pinned opm-docs binary
 /out/
 /.bin/
+
+# The OpenSpec CLI that CI installs from the lockfile (npm ci)
+/.github/openspec/node_modules/
