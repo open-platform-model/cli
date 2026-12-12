@@ -139,10 +139,10 @@ Every new option increases maintenance cost, API surface, and user complexity.
 
 A change is delivered as the sections of its `tasks.md` (`## N. Title` headings with `N.M` checkboxes). Two invariants hold at every section boundary; they replace any size limit on the change itself.
 
-- Every merge leaves `main` releasable: a section MUST end green under the validation gates and MUST close with a commit task naming its Conventional Commit
-- Work survives a session boundary: the commit task is the pause point, leaving checked boxes and a clean tree for the next session to resume from
-- A change SHOULD cut into at most about five sections; one PR per change with one commit per section is the default
-- Section 1 is a spike whenever the design carries an unverified assumption
+- Every merge leaves `main` releasable: a section MUST end green under the validation gates and closes with its code commit, which the build makes; no task writes a commit
+- Work survives a session boundary: the code commit of a section is the pause point, leaving checked boxes and a clean tree, and the next session resumes by running `/idea-to-code:build` again
+- One PR per change with one commit per section is the default
+- Settle an unverified assumption before the change is proposed, never in a spike section
 
 This principle applies to both planning and implementation. A section that cannot end green on its own hides risk, slows review, and weakens validation.
 
@@ -150,9 +150,9 @@ This principle applies to both planning and implementation. A section that canno
 
 Before beginning any implementation, the request MUST be evaluated against the mergeable-sections principle.
 
-If the request cannot be cut into sections that each end green and leave `main` releasable, or needs more than about five, the required response is:
+If the request cannot be cut into sections that each end green and leave `main` releasable, the required response is:
 
-> "🛑 **Scope Warning**: This request does not cut into a handful of mergeable sections. I suggest we split it into the following changes: [list 2-3 changes, each a few sections that leave main releasable]. Should we start with the first?"
+> "🛑 **Scope Warning**: This request does not cut into mergeable sections. I suggest we split it into the following changes: [list the changes, each cut into sections that leave main releasable]. Should we start with the first?"
 
 ---
 
