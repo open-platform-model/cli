@@ -1,0 +1,8 @@
+{
+  "name": "opm-cli-openspec",
+  "private": true,
+  "description": "The OpenSpec CLI that CI installs, at one exact version, with every dependency locked.",
+  "dependencies": {
+    "@fission-ai/openspec": "2.1.1"
+  }
+}
