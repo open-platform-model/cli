@@ -10,9 +10,9 @@
 
 ## 2. No checkout stores its credential
 
-- [ ] 2.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenario "No checkout of the repository stores its credential". Verify: the script runs the new case and prints one line for it.
-- [ ] 2.2 `.github/workflows/`: set `persist-credentials: false` on the seventeen checkouts that lack it, in `cascade-task.yml`, `ci.yml`, `e2e-cluster.yml`, `labels.yml`, `pr.yml`, `publish-fixtures.yml` and `release.yml`. Change no other key of a checkout. Verify: the new case passes, and `task cascade:wiring:check` passes.
-- [ ] 2.3 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
+- [x] 2.1 Extend the tests in `.tasks/workflows-scan-test.sh`. They cover the scenario "No checkout of the repository stores its credential". Verify: the script runs the new case and prints one line for it.
+- [x] 2.2 `.github/workflows/`: set `persist-credentials: false` on the seventeen checkouts that lack it, in `cascade-task.yml`, `ci.yml`, `e2e-cluster.yml`, `labels.yml`, `pr.yml`, `publish-fixtures.yml` and `release.yml`. Change no other key of a checkout. Verify: the new case passes, and `task cascade:wiring:check` passes.
+- [x] 2.3 Gates: `task workflows:scan:test`, `task cascade:wiring:check`, `task lint`, `task check:commit` and `task test` pass.
 
 ## 3. The registry logins and the release App token
 
