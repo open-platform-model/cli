@@ -63,6 +63,12 @@ jobs:
         # .opm-docs-version and every docs-kit publish.yml ref name the same
         # release (docs-kit C5, C12); offline. Local: task docs:pins:check.
         run: bash .tasks/opm-docs.sh pin-check
+      - name: Install the pinned workflow scanner
+        run: |
+          task workflows:scan:install DIR="$RUNNER_TEMP/zizmor"
+          echo "$RUNNER_TEMP/zizmor" >> "$GITHUB_PATH"
+      - name: Workflow scanner tests
+        run: task workflows:scan:test
       - name: Docs bundles for moved pins
         # A warning, never a failure: when the PR moves library or
         # PinnedControllerVersion, every docs bundle the tree pins should be
