@@ -1,0 +1,53 @@
+=== RUN   TestZZGate
+=== RUN   TestZZGate/control:_same_import_path
+    zz_check_test.go:75: same schema path, nothing changed                          go=true  compared=4 refused=0
+=== RUN   TestZZGate/same_schema_under_another_import_path
+    zz_check_test.go:79: schema path v2 to v1, nothing else changed                 go=true  compared=4 refused=0
+=== RUN   TestZZGate/name_type_unified_with_itself
+    zz_check_test.go:85: name type unified with itself                              go=true  compared=4 refused=0
+=== RUN   TestZZGate/NARROW_removed_disjunct
+    zz_check_test.go:99: NARROW removed disjunct (with the path move)               go=false compared=4 refused=1
+        example.com/catalogs/demo would break a contract it already published
+          #ThingResource  v1beta1  compared against example.com/catalogs/demo@1.0.0
+        
+            spec.type  domain narrowed (value not an instance)
+        
+          At v1beta1 and above a contract may gain fields and options, never lose them,
+          and a default may not move. Modules compiled against 1.0.0 match on this key.
+        
+          Make the change additive, or ship it alongside at a new apiVersion (v1beta2).
+=== RUN   TestZZGate/NARROW_tighter_regex
+    zz_check_test.go:99: NARROW tighter regex (with the path move)                  go=false compared=4 refused=1
+        example.com/catalogs/demo would break a contract it already published
+          #ThingResource  v1beta1  compared against example.com/catalogs/demo@1.0.0
+        
+            #nameConstraint  domain narrowed (value not an instance)
+        
+          At v1beta1 and above a contract may gain fields and options, never lose them,
+          and a default may not move. Modules compiled against 1.0.0 match on this key.
+        
+          Make the change additive, or ship it alongside at a new apiVersion (v1beta2).
+=== RUN   TestZZGate/NARROW_default_made_concrete
+    zz_check_test.go:99: NARROW default made concrete (with the path move)          go=false compared=4 refused=1
+        example.com/catalogs/demo would break a contract it already published
+          #ThingResource  v1beta1  compared against example.com/catalogs/demo@1.0.0
+        
+            spec.optional  default removed (was true)
+            spec.optional  domain narrowed (value not an instance)
+        
+          At v1beta1 and above a contract may gain fields and options, never lose them,
+          and a default may not move. Modules compiled against 1.0.0 match on this key.
+        
+          Make the change additive, or ship it alongside at a new apiVersion (v1beta2).
+=== RUN   TestZZGate/schema_narrowed_behind_the_same_import_path
+    zz_check_test.go:106: dependency narrowed its name type, member text unchanged   go=true  compared=4 refused=0
+--- PASS: TestZZGate (0.24s)
+    --- PASS: TestZZGate/control:_same_import_path (0.03s)
+    --- PASS: TestZZGate/same_schema_under_another_import_path (0.04s)
+    --- PASS: TestZZGate/name_type_unified_with_itself (0.03s)
+    --- PASS: TestZZGate/NARROW_removed_disjunct (0.03s)
+    --- PASS: TestZZGate/NARROW_tighter_regex (0.04s)
+    --- PASS: TestZZGate/NARROW_default_made_concrete (0.03s)
+    --- PASS: TestZZGate/schema_narrowed_behind_the_same_import_path (0.03s)
+PASS
+ok  	github.com/open-platform-model/cli/internal/publish	0.247s

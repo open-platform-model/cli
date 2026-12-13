@@ -1,0 +1,619 @@
+idea: "The compatibility gate of catalog publish accepts a leaf that holds the same plain value as the published one although its text differs (a name type unified with itself, the same schema under another import path), so such a member is no longer refused as a narrowed domain, and every real narrowing is still refused"
+idea_history:
+  - "The catalog publish compatibility gate accepts a member whose leaf is equal in value to the published one and has the same default, so a harmless rewrite (a name type unified with itself, the same schema under another import path) is no longer refused as a narrowed domain, while a real narrowing is still refused"
+claims:
+  - id: "c1"
+    claim: "The comparator and the publish gate on main hold the same code as at tag v1.0.0-beta.13, where the false refusal was diagnosed"
+    mark: true
+    source: "internal/compat/compat.go:140"
+    read_at: "1bf78417"
+  - id: "c2"
+    claim: "The library holds no compatibility comparator that the gate of the cli could call in place of its own package"
+    mark: true
+    source: "openspec/specs/catalog-compatibility/spec.md:5"
+    read_at: "1bf78417"
+  - id: "c3"
+    claim: "A leaf step that also accepts two values that are equal and have the same default makes the false refusals pass on main, keeps the three real narrowings refused and keeps the tests of the two packages green"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c4"
+    claim: "A length bound that is written twice in a leaf is still refused after the fix"
+    mark: false
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c5"
+    claim: "A test of the comparator package can build the same member against two import paths of one schema with no registry, in the style the package tests already use"
+    mark: false
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c6"
+    claim: "A spec of the repo states how the gate compares a leaf, so the change modifies a requirement"
+    mark: false
+    source: "openspec/specs/catalog-compatibility/spec.md:123"
+    read_at: "1bf78417"
+  - id: "c7"
+    claim: "A fix commit on main releases the next beta of the cli, v1.0.0-beta.14"
+    mark: true
+    source: ".release-please-manifest.json:2"
+    read_at: "1bf78417"
+  - id: "c8"
+    claim: "No open pull request and no active change of the repo touches the comparator package or the publish gate"
+    mark: true
+    source: "evidence/02-open-work"
+    read_at: "1bf78417"
+  - id: "c9"
+    claim: "The rule that the idea names (equal, and both have a default or neither has one) accepts real changes that the gate refuses today: a defaulted option list that loses an option, a type narrowed inside a branch of a struct disjunction, and every changed expression that is not yet complete; the existing tests of the two packages do not catch it"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c10"
+    claim: "A strict rule (neither leaf is an error, neither has a default, neither has a struct or a list in its kind, and the two are equal) clears the false refusals, the real moved catalog included, and accepts no real change of the check table"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c11"
+    claim: "The import path case can be tested at the publish gate with the in-process registry that the gate tests already use; the comparator tests compile strings and cannot import a module"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c12"
+    claim: "The spec catalog-compatibility holds the leaf rules of the comparator; the change adds requirements there and makes no requirement and no scenario of a spec false"
+    mark: true
+    source: "openspec/specs/catalog-compatibility/spec.md:123"
+    read_at: "1bf78417"
+  - id: "c13"
+    claim: "The comparator is owned by the cli: the spec says so, the library deleted its copy, and the repo guide lists internal/compat as a package of the cli"
+    mark: true
+    source: "AGENTS.md:62"
+    read_at: "1bf78417"
+  - id: "c14"
+    claim: "The rule of the repo guide that the cli relies fully on the library names the kernel, the built platform value, matching and transformer execution; it names no comparison of catalog builds"
+    mark: true
+    source: "AGENTS.md:19"
+    read_at: "1bf78417"
+  - id: "c15"
+    claim: "The constitution holds no rule on the place of the comparator"
+    mark: true
+    source: "CONSTITUTION.md:1"
+    read_at: "1bf78417"
+  - id: "c16"
+    claim: "The leaf step of the walk accepts a leaf only on byte-equal emitted syntax, else it runs a forward subsume"
+    mark: true
+    source: "internal/compat/compat.go:140"
+    read_at: "1bf78417"
+  - id: "c17"
+    claim: "The gate has a fast path before the walk: a member whose emitted syntax is the same apart from the provenance fields is not compared further"
+    mark: true
+    source: "internal/publish/compat.go:357"
+    read_at: "1bf78417"
+  - id: "c18"
+    claim: "The value equality of the pinned CUE version compares only the defaults of two defaulted values, ignores optional fields and patterns, treats all errors as equal, and its documentation calls the result undefined for incomplete values"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+  - id: "c19"
+    claim: "The docs page on publish refusals names the kinds of violation and says nothing on which leaves count as unchanged"
+    mark: true
+    source: "docs/site/diagnostics/publish-refusals.md:113"
+    read_at: "1bf78417"
+  - id: "c20"
+    claim: "The spec artifact-publishing holds the requirements of the gate at the publish command"
+    mark: true
+    source: "openspec/specs/artifact-publishing/spec.md:236"
+    read_at: "1bf78417"
+  - id: "c21"
+    claim: "The comparator files are excluded from six linters, so that they stay comparable with their history in the library"
+    mark: true
+    source: ".golangci.yml:138"
+    read_at: "1bf78417"
+  - id: "c22"
+    claim: "A fix commit releases in the cli, and a release pull request for 1.0.0-beta.14 is open"
+    mark: true
+    source: "evidence/02-open-work"
+    read_at: "1bf78417"
+  - id: "c23"
+    claim: "When a dependency narrows a type behind an unchanged import path, the gate accepts the build, before and after this change"
+    mark: true
+    source: "evidence/01-leaf-equal-check"
+    read_at: "1bf78417"
+critical:
+  - behaviour: "A leaf that holds the same plain scalar value on both sides reports nothing"
+    criterion: "public-contract"
+    why: "The rule decides that a changed leaf is no narrowing, so a wrong rule lets a catalog release break the modules that are compiled against the published contract."
+    by: "agent"
+    at: "2026-12-12T22:46:47Z"
+    dropped_by: null
+    dropped_why: null
+    dropped_at: null
+  - behaviour: "The equal-value rule applies to no leaf with a default, an error, a struct or a list"
+    criterion: "public-contract"
+    why: "The value equality of CUE is blind in these four cases, so without this limit a real narrowing of a published contract passes the gate with no report."
+    by: "agent"
+    at: "2026-12-12T22:46:47Z"
+    dropped_by: null
+    dropped_why: null
+    dropped_at: null
+  - behaviour: "Catalog publish judges a member by its values when its schema moves to another import path"
+    criterion: "public-contract"
+    why: "The verdict of the publish command decides whether a catalog release is refused or goes out, and catalog authors and their release jobs rely on it."
+    by: "agent"
+    at: "2026-12-12T22:46:48Z"
+    dropped_by: null
+    dropped_why: null
+    dropped_at: null
+entries:
+  - id: "q1"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "question"
+    status: "settled"
+    opened_by: "idea"
+    replaces: null
+    asked: "2026-12-12T22:46:16Z"
+    question: "How does the first-party catalog get past the false refusal of the compatibility gate?"
+    background: "The first-party catalog must move from core major 2 to core major 1. The released cli refuses that move as a stable release: the compatibility gate reports two members as narrowed, though nothing in them changed. The owner chose the order of the work on 2026-12-12, before this change was planned."
+    options:
+      a: "The gate is fixed first: one cli beta, still on core major 2, with the small fix; then the catalog pins that cli and moves"
+      b: "The catalog moves on a prerelease line first, and the gate is fixed inside the move of the cli"
+      c: "The catalog moves last, after the tools, with the fixed cli"
+    pros:
+      a: "No library release is needed, and every catalog author gets the fix"
+      b: "No release is added"
+      c: "The catalog moves once, with a fixed cli"
+    cons:
+      a: "One more cli beta before the move"
+      b: "The catalog needs prerelease settings that it does not have, and three betas depend on a release candidate"
+      c: "It rests on the kernel working on a graph that holds both core majors, which nobody has run"
+    recommended: "a"
+    reason: "The fix is small and belongs to the cli alone, and the false refusal hits any catalog author who makes the same move."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "One change in the cli; a dry run of the moved catalog with the fixed cli reports 0 refused"
+    answer:
+      choice: "a"
+      text: null
+      why: "recommendation: The fix is small and belongs to the cli alone, and the false refusal hits any catalog author who makes the same move."
+      by: "owner"
+      rule: null
+      at: "2026-12-12T22:46:46Z"
+    thoughts: "The owner answered on 2026-12-12 in these words: 'The gate is fixed first (your recommendation)'. The question was put to the owner in the release work that found the defect, before this run started, so the prediction of this entry was written after the answer."
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q2"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "How much of the leaf comparison does this change repair?"
+    options:
+      a: "Only the false refusal of a leaf that holds the same plain value: one more rule in the leaf step"
+      b: "A leaf comparison that knows the validators: it also accepts operands in another order and defaulted leaves, and it finds the narrowings that the subsumption check misses"
+      c: "Compare the leaves with their imports written out, as text"
+    cons:
+      b: "It is a new comparison of 30 to 60 lines with the highest risk of a missed narrowing, it needs a design of its own, and the catalog waits for this release"
+      c: "It still refuses a name type that is unified with itself, and the source records that writing out the imports of a member fails on a hidden helper of core"
+    recommended: "a"
+    reason: "The owner asked for the small fix first. The rule covers the case that blocks the catalog and the general case of an equal rewrite, and it leaves every other verdict as it is. The wider comparison is a follow-up of the release work."
+    predicted_answer: null
+    predicted_outcome: "One changed function in the comparator package; the dry run of the moved catalog reports 0 refused"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: "Two harmless rewrites are still refused, a defaulted leaf rewritten to the same value and the operands of a constraint in another order, so another catalog author can still meet a false refusal."
+    observed: null
+  - id: "q3"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "Which leaves does the new rule accept as unchanged?"
+    options:
+      a: "The first rule: the two leaves are equal, and both have a default or neither has one"
+      b: "The strict rule: neither leaf is an error, neither has a default, neither has a struct or a list in its kind, and the two are equal"
+    cons:
+      a: "It accepts eleven real changes of the check that the gate refuses today, such as a defaulted option list that loses an option, and no existing test fails on it"
+    recommended: "b"
+    reason: "The strict rule clears both false refusals of the real catalog and turns no refusal of a real change into an accept. A wrong accept breaks every module that is compiled against the published contract; a false refusal that stays costs an author a rewrite."
+    predicted_answer: null
+    predicted_outcome: "The table tests of the comparator hold the eleven changes as still reported; the dry run of the moved catalog reports 0 refused"
+    answer:
+      choice: "b"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: "The documentation of CUE calls the result of its value equality undefined for values that are not concrete, so a later CUE version could answer another way for a constraint, and the table tests pin only the classes that they list."
+    observed: null
+  - id: "q4"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "What does this change do about a dependency that narrows a type behind an unchanged import path?"
+    options:
+      a: "Nothing: the gap is named in the design and reported for the release work"
+      b: "Close it here: compare the value behind an imported reference"
+    cons:
+      b: "It changes the whole-member fast path and every leaf with an import, which is a wider change than the owner asked for, with its own risk of false refusals"
+    recommended: "a"
+    reason: "The gap exists before and after this change, and the new rule compares values where the path moved, so it makes the gap no wider. Its repair is a scope decision of the owner."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: "A later release of core on the same import path that narrows a name type passes the catalog gate unseen, and if that happens before the gap has a change of its own, a published contract breaks with no refusal."
+    observed: null
+  - id: "q5"
+    type: "decision"
+    phase: "idea"
+    scope: "flow"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "Does the change deliver a task line of an entry in the enhancement store opm-enhancements?"
+    options:
+      a: "No: the proposal says None"
+      b: "Yes: it names a task line"
+    cons:
+      b: "No task line of an entry names the comparator, a false refusal or the subsumption check"
+    recommended: "a"
+    reason: "The change repairs a defect of one repo. The entries 0010 and 0011 hold the rule that the gate enforces, and no open task line of the store covers this repair."
+    predicted_answer: null
+    predicted_outcome: "The proposal holds the section Enhancement with the word None"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: "evidence/02-open-work"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q6"
+    type: "decision"
+    phase: "idea"
+    scope: "flow"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "Which issue tracks the change?"
+    options:
+      a: "The tracker issue of the release work, open-platform-model/.github#38"
+      b: "A new bug issue in open-platform-model/cli"
+    cons:
+      b: "This run writes nothing to GitHub; the session that talks to the owner opens a bug issue when the owner wants one"
+    recommended: "a"
+    reason: "The change is a step of the release work that the tracker issue follows. The session that planned this run named that issue."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q7"
+    type: "decision"
+    phase: "idea"
+    scope: "flow"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:46:47Z"
+    question: "Which type and scope does the pull request title take?"
+    options:
+      a: "fix(compat): the change repairs a defect that users of the publish command meet, and it releases"
+    cons: null
+    recommended: "a"
+    reason: "The release rules say that the type follows what ships, and a fix releases in the cli. The scope compat is the one that the earlier repair of the comparator used. On the beta line the merge joins the pending release 1.0.0-beta.14."
+    predicted_answer: null
+    predicted_outcome: "The release pull request of 1.0.0-beta.14 lists the change under Bug Fixes"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "rule"
+      rule: "i2c.yaml"
+      at: "2026-12-12T22:46:47Z"
+    thoughts: null
+    evidence: "evidence/02-open-work"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q8"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q2"
+    replaces: null
+    asked: "2026-12-12T22:47:38Z"
+    question: "Where does the fix live?"
+    options:
+      a: "In the comparator package of the cli, internal/compat, in the leaf step of the walk"
+    cons: null
+    recommended: "a"
+    reason: "The spec says that the comparison walk is owned by the cli. The rule of the repo guide names the kernel, the built platform value, matching and transformer execution; it names no comparison of catalog builds, and the constitution holds no rule on the place of the comparator."
+    predicted_answer: null
+    predicted_outcome: "The diff of the build changes internal/compat/compat.go and no file of the library"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "rule"
+      rule: "openspec/specs/catalog-compatibility/spec.md"
+      at: "2026-12-12T22:47:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q9"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-12T22:47:38Z"
+    question: "Does the whole-member fast path of the gate change too?"
+    options:
+      a: "No: only the leaf step changes"
+      b: "Yes: the fast path also ignores the import lines"
+    cons:
+      b: "Another import path can hold other types, so a text compare that ignores it could pass a real change; the walk already clears every member whose values are equal"
+    recommended: "a"
+    reason: "With the new rule the walk gives the right verdict for every member of the real catalog, and the fast path stays the plain text compare that it is."
+    predicted_answer: null
+    predicted_outcome: "The diff of the build changes no code file of internal/publish"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:38Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q10"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "Test seam of the equal-value rule: where do its tests go?"
+    options:
+      a: "The comparator: compat.Check on pairs of definitions that are compiled from strings in one CUE context. Catches: which leaf pairs report nothing, that every real narrowing of the table is still reported, and each case of the limit. Misses: values that two module builds load, and the fast path of the gate. Outside systems: none"
+    cons: null
+    recommended: "a"
+    reason: "The package tests every rule of the walk at this seam, in one table."
+    predicted_answer: null
+    predicted_outcome: "The new tests are rows of the table test in internal/compat/compat_test.go"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q11"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "Test seam of the gate verdict: where do the tests of the import path move go?"
+    options:
+      a: "The publish gate: publish.Run on a catalog tree, with a predecessor build and two schema modules pushed into the in-process registry of the gate tests. Catches: that the path move alone passes, that a rewrite to the same value passes, and that a real narrowing beside the path move is refused with only its own path. Misses: the command line with its exit code, the real catalog and the public registry. Outside systems: the registry is the in-process one that the gate tests use"
+    cons: null
+    recommended: "a"
+    reason: "The gate tests already publish builds into that registry, and one existing test pushes a build with a dependency the same way."
+    predicted_answer: null
+    predicted_outcome: "The new tests stand in internal/publish/compat_test.go and need no network"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q12"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "Which seam proves that the real first-party catalog passes the gate after its move?"
+    options:
+      a: "Not proven by a test: the dry run of the real moved catalog in the evidence reports 0 refused, and the dry run of the catalog with the released cli shows it again before the catalog releases"
+      b: "A test that loads the real catalog and the public registry"
+    cons:
+      b: "It needs the network and a checkout of another repo; the real-tree test that exists skips without them, so it would prove nothing in CI"
+    recommended: "a"
+    reason: "The fixture reproduces the refusal with the same error text as the real catalog, and the real case was run by hand against the strict rule."
+    predicted_answer: null
+    predicted_outcome: "The release work runs the dry run of the moved catalog with cli 1.0.0-beta.14 and reads 0 refused"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: "evidence/01-leaf-equal-check"
+    leads_to: "none"
+    doubt: "The moved catalog was run against the strict rule once, by hand, at one commit of the catalog, so a member that changes before the catalog releases is first seen by the dry run of the release work."
+    observed: null
+  - id: "q13"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q8"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "What form does the rule take in the code?"
+    options:
+      a: "One unexported function beside the byte-equality function, called after it in the leaf step; Check and CheckAtLevel keep their signatures and their results"
+      b: "The rule is folded into the byte-equality function"
+    cons:
+      b: "That function has one meaning, the same text, and its name and its comment would no longer be true"
+    recommended: "a"
+    reason: "A caller of the comparator learns nothing new: the same call reports fewer false violations. The limit of the rule stands in one place, with its reason."
+    predicted_answer: null
+    predicted_outcome: "No caller of the comparator package changes"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q14"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q10"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "Where do the new tests and their fixture live?"
+    options:
+      a: "New rows in the table test of the comparator, and gate tests beside the existing ones with the schema modules as a helper of the same test file"
+      b: "A fixture tree under a testdata folder"
+    cons:
+      b: "The gate tests build their fixtures as maps of strings in Go, and a tree would be the only one of its kind in the package"
+    recommended: "a"
+    reason: "A reader finds the new cases beside the ones they extend, in the style of each package."
+    predicted_answer: null
+    predicted_outcome: "The build adds no file outside the two test files and the comparator file"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q15"
+    type: "decision"
+    phase: "idea"
+    scope: "slices"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-12T22:47:39Z"
+    question: "How is the change cut into slices?"
+    options:
+      a: "One slice: the rule with its limit, proven at the comparator and at the gate"
+      b: "Two slices: the rule at the comparator first, then tests only at the gate"
+    cons:
+      b: "The second slice would change no behaviour, and between the two the case that blocks the catalog would stand unproven at the seam where it fails today"
+    recommended: "a"
+    reason: "One behaviour changes. Its guard tests belong before its code, in the same slice, and the gate case is the reason for the change."
+    predicted_answer: null
+    predicted_outcome: "tasks.md holds one section; the build makes one tests commit and one code commit"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-12T22:47:39Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null

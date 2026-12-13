@@ -56,6 +56,13 @@ func catalogRoleSchema(subjectsField string) string {
 }`
 }
 
+// stringsImport and nameTypeSrc build the name-type rows of TestCheck: a
+// pattern and two length validators, as the catalog's name type holds them.
+const (
+	stringsImport = "import \"strings\"\n"
+	nameTypeSrc   = `=~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(63)`
+)
+
 type wantViolation struct {
 	path, kind string
 }
@@ -190,6 +197,59 @@ func TestCheck(t *testing.T) {
 			[]wantViolation{{"t", KindDefaultChanged}, {"t", KindDomainNarrowed}}},
 		{"concrete-to-non-concrete default", `#X: {t: *"a" | string}`, `#X: {t: *string | "a"}`,
 			[]wantViolation{{"t", KindDefaultChanged}}},
+
+		// The equal-value rule: a leaf whose text differs but whose plain
+		// scalar value is the same reports nothing. Every other leaf keeps
+		// the verdict of the forward subsumption and the default rule.
+		{"name type unified with itself is silent",
+			stringsImport + `#T: ` + nameTypeSrc + "\n#X: {n: #T}",
+			stringsImport + `#T: ` + nameTypeSrc + "\n#X: {n: #T & #T}", nil},
+		{"length bound written twice is silent",
+			stringsImport + `#X: {n: ` + nameTypeSrc + `}`,
+			stringsImport + `#X: {n: ` + nameTypeSrc + ` & strings.MaxRunes(63)}`, nil},
+		{"same operands in another order keep their verdict",
+			stringsImport + `#X: {n: ` + nameTypeSrc + `}`,
+			stringsImport + `#X: {n: strings.MaxRunes(63) & strings.MinRunes(1) & =~"^[a-z]([a-z0-9-]*[a-z0-9])?$"}`,
+			[]wantViolation{{"n", KindDomainNarrowed}}},
+		{"defaulted option list that loses an option is still reported",
+			`#X: {t: *"a" | "b" | "c"}`, `#X: {t: *"a" | "b"}`,
+			[]wantViolation{{"t", KindDomainNarrowed}}},
+		{"defaulted string that becomes an option list is still reported",
+			`#X: {t: string | *"a"}`, `#X: {t: *"a" | "b"}`,
+			[]wantViolation{{"t", KindDomainNarrowed}}},
+		{"defaulted integer that gains a bound is still reported",
+			`#X: {r: int | *1}`, `#X: {r: (int & >0) | *1}`,
+			[]wantViolation{{"r", KindDomainNarrowed}}},
+		{"default made concrete is still reported",
+			`#X: {o: bool | *true}`, `#X: {o: true}`,
+			[]wantViolation{{"o", KindDefaultRemoved}, {"o", KindDomainNarrowed}}},
+		{"changed interpolation that is not yet complete is still reported",
+			`#X: {a: string, r: "\(a):x"}`, `#X: {a: string, r: "\(a)-x"}`,
+			[]wantViolation{{"r", KindDomainNarrowed}}},
+		{"changed arithmetic that is not yet complete is still reported",
+			`#X: {a: int, r: a + 1}`, `#X: {a: int, r: a + 2}`,
+			[]wantViolation{{"r", KindDomainNarrowed}}},
+		{"pattern type narrowed in a struct disjunction branch is still reported",
+			`#X: {s: {[string]: string} | int}`, `#X: {s: {[string]: int} | int}`,
+			[]wantViolation{{"s", KindDomainNarrowed}}},
+		{"optional field type narrowed in a struct disjunction branch is still reported",
+			`#X: {s: {a?: string} | int}`, `#X: {s: {a?: int} | int}`,
+			[]wantViolation{{"s", KindDomainNarrowed}}},
+		{"second pattern on a string constraint is still reported",
+			stringsImport + `#X: {n: ` + nameTypeSrc + `}`,
+			stringsImport + `#X: {n: ` + nameTypeSrc + ` & =~"^[a-z]{1,10}$"}`,
+			[]wantViolation{{"n", KindDomainNarrowed}}},
+		{"lower length bound is still reported",
+			stringsImport + `#X: {n: ` + nameTypeSrc + `}`,
+			stringsImport + `#X: {n: =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(40)}`,
+			[]wantViolation{{"n", KindDomainNarrowed}}},
+		{"option dropped from a list with no default is still reported",
+			`#X: {t: "a" | "b" | "c"}`, `#X: {t: "a" | "b"}`,
+			[]wantViolation{{"t", KindDomainNarrowed}}},
+		{"defaulted leaf rewritten to the same value keeps its verdict",
+			stringsImport + `#T: ` + nameTypeSrc + "\n#X: {n: *\"a\" | #T}",
+			stringsImport + `#T: ` + nameTypeSrc + "\n#X: {n: *\"a\" | (#T & #T)}",
+			[]wantViolation{{"n", KindDomainNarrowed}}},
 
 		// CUE gives every open list an implicit default (the list closed at
 		// its fixed elements); no author wrote it, so it is never compared.

@@ -90,8 +90,8 @@ func CheckAtLevel(apiVersion string, prev, next cue.Value) ([]Violation, error) 
 // value domain; defaults are compared explicitly at every level, because
 // subsume is blind to them in both directions.
 //
-// Three rules keep the walk from reporting non-changes (measured on
-// catalog_opm PR 51, cli issue 165):
+// These rules keep the walk from reporting non-changes. The first three were
+// measured on catalog_opm PR 51 (cli issue 165):
 //
 //   - The provenance fields (enhancement 0010) are skipped at every depth: catalogVersion
 //     and description directly under any field named metadata, so a member
@@ -103,6 +103,11 @@ func CheckAtLevel(apiVersion string, prev, next cue.Value) ([]Violation, error) 
 //   - A leaf whose emitted syntax is byte-identical on both sides reports
 //     nothing: it cannot have narrowed, and the forward subsume false-positives
 //     on unchanged leaves carrying matchN or a pending comprehension.
+//   - A leaf that holds the same plain scalar value on both sides reports
+//     nothing although its emitted syntax differs (a constraint written
+//     twice, a type unified with itself): it cannot have narrowed. The rule
+//     answers only for a leaf without error, without default and without a
+//     struct or list kind, so every other leaf still goes to the subsume.
 func Check(prev, next cue.Value) []Violation {
 	return walk("", prev, next, false, nil)
 }
@@ -136,8 +141,10 @@ func walk(path string, prev, next cue.Value, underMetadata bool, acc []Violation
 	// An unchanged leaf cannot have narrowed. Syntax(cue.All()) expands
 	// references (a changed definition behind a reference renders
 	// differently), so byte equality is a sound "unchanged" signal; rendering
-	// failure falls through to the subsume.
-	if leafIdentical(prev, next) {
+	// failure falls through to the subsume. Byte equality is not the only
+	// signal: two plain scalars that hold the same value also pass, although
+	// their syntax differs.
+	if leafIdentical(prev, next) || leafEqual(prev, next) {
 		return acc
 	}
 
@@ -383,6 +390,34 @@ func leafIdentical(prev, next cue.Value) bool {
 		return false
 	}
 	return bytes.Equal(pb, nb)
+}
+
+// leafEqual reports whether two leaves hold the same value although their
+// emitted syntax differs. It answers only for a plain scalar on both sides;
+// for every other leaf it reports false and the subsume decides.
+func leafEqual(prev, next cue.Value) bool {
+	return plainScalar(prev) && plainScalar(next) && prev.Equals(next)
+}
+
+// plainScalar reports whether cue's Equals is a sound "same value" answer
+// for v. Each condition guards a case where Equals answers wrongly:
+//   - No error: Equals treats every error as equal to every other, and an
+//     expression that is not yet complete is an error, so two different
+//     pending expressions would pass.
+//   - No default: Equals compares only the defaults of two defaulted values,
+//     so a changed domain behind an unchanged default would pass.
+//   - No struct and no list in the kind: Equals ignores optional fields and
+//     patterns of a struct, and the element type of an open list, so a
+//     narrowed element or field would pass.
+func plainScalar(v cue.Value) bool {
+	if v.Err() != nil {
+		return false
+	}
+	if _, has := v.Default(); has {
+		return false
+	}
+	k := v.IncompleteKind()
+	return k != cue.BottomKind && k&(cue.StructKind|cue.ListKind) == 0
 }
 
 // checkDefaults enforces default immutability (enhancement 0010). Only authored

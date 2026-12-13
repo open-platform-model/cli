@@ -1,0 +1,66 @@
+package publish
+
+import (
+	"strings"
+	"testing"
+)
+
+// Throwaway probe: leaf shapes that are typed by the moved schema. Both builds
+// hold the same extra leaf; the only change is the import path of the schema.
+func TestZZProbeShapesUnderPathMove(t *testing.T) {
+	for _, tc := range []struct{ name, leaf string }{
+		{"01 control: plain string, not typed by the schema", "x: string"},
+		{"02 plain leaf of the moved type", "x: c.#NameType"},
+		{"03 optional field of the moved type", "x?: c.#NameType"},
+		{"04 required field of the moved type", "x!: c.#NameType"},
+		{"05 moved type and one more constraint", `x: c.#NameType & =~"^a"`},
+		{"06 moved type or int, no default", "x: c.#NameType | int"},
+		{"07 moved type or null, no default", "x: c.#NameType | null"},
+		{"08 nested struct with a field of the moved type", "x: {n: c.#NameType}"},
+		{"09 struct with a pattern of the moved type", "x: {[string]: c.#NameType}"},
+		{"10 default, typed by the moved type", `x: *"a" | c.#NameType`},
+		{"11 optional field with a default, typed by the moved type", `x?: *"a" | c.#NameType`},
+		{"12 default of a builtin type", `x: *"a" | string`},
+		{"13 moved type as the default branch", "x: *c.#NameType | int"},
+		{"14 open list of the moved type", "x: [...c.#NameType]"},
+		{"15 closed list of the moved type", "x: [c.#NameType, c.#NameType]"},
+		{"16 list with a default, elements of the moved type", `x: *["a"] | [...c.#NameType]`},
+		{"17 closed list whose element has a default", `x: [*"a" | c.#NameType]`},
+		{"18 disjunction with a struct branch, field of the moved type", "x: {a: c.#NameType} | int"},
+		{"19 disjunction with a struct branch, optional field of the moved type", "x: {a?: c.#NameType} | int"},
+		{"20 disjunction with a struct branch, pattern of the moved type", "x: {[string]: c.#NameType} | int"},
+		{"21 disjunction with a list branch of the moved type", "x: [...c.#NameType] | int"},
+		{"22 nested struct with a defaulted field of the moved type", `x: {n: *"a" | c.#NameType}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			coldCUECache(t)
+			registry := emptyTestRegistry(t)
+			rawPush(t, registry, schemaModuleFiles(schemaV2), schemaV2, "v2.0.0")
+			rawPush(t, registry, schemaModuleFiles(schemaV1), schemaV1, "v1.0.0")
+			add := func(files map[string]string) map[string]string {
+				if !strings.Contains(files[thingCUE], "size:     int") {
+					t.Fatal("fixture lacks the anchor")
+				}
+				files[thingCUE] = strings.Replace(files[thingCUE], "size:     int", "size:     int\n\t\t"+tc.leaf, 1)
+				return files
+			}
+			rawPush(t, registry, add(schemaTypedCatalogFiles("1.0.0", schemaV2, "v2.0.0")), "example.com/catalogs/demo@v1", "v1.0.0")
+			p := runCatalog(t, registry, add(schemaTypedCatalogFiles("1.2.0", schemaV1, "v1.0.0")))
+			verdict := "GO"
+			if !p.Go() {
+				verdict = "REFUSED"
+			}
+			var rows []string
+			for _, l := range strings.Split(refusalDetails(p), "\n") {
+				if strings.Contains(l, "spec.") || strings.Contains(l, "#nameConstraint") {
+					l = strings.TrimSpace(l)
+					if len(l) > 110 {
+						l = l[:110]
+					}
+					rows = append(rows, l)
+				}
+			}
+			t.Logf("PROBE | %s | %s | %s | compared=%d refused=%d | %s", tc.name, tc.leaf, verdict, p.CatalogGates.CompatCompared, p.CatalogGates.CompatRefused, strings.Join(rows, " ;; "))
+		})
+	}
+}

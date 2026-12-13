@@ -1,0 +1,108 @@
+package publish
+
+import (
+	"strings"
+	"testing"
+)
+
+// Throwaway check of the plan, at the publish gate: a predecessor build in
+// the in-process registry, then the gate on the next build. It asserts
+// nothing: the log is the result.
+
+const zzSchemaTypes = `package schema
+
+import "strings"
+
+#NameType: =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(63)
+`
+
+func zzSchemaModule(path, types string) map[string]string {
+	return map[string]string{
+		"cue.mod/module.cue": "module: \"" + path + "\"\nlanguage: version: \"v0.17.0\"\n",
+		"types.cue":          types,
+	}
+}
+
+// zzCatalog is the member catalog at a version, with the thing resource
+// typed against the schema module at schemaPath, pinned at schemaVersion.
+func zzCatalog(version, schemaPath, schemaVersion string) map[string]string {
+	files := memberCatalogFilesAt(version)
+	files["cue.mod/module.cue"] += "deps: \"" + schemaPath + "\": v: \"" + schemaVersion + "\"\n"
+	files["resources/v1beta1/thing.cue"] = `package v1beta1
+
+import c "` + schemaPath + `"
+
+#ThingResource: {
+	kind: "Resource"
+	metadata: {
+		modulePath:     "example.com/catalogs/demo/resources/v1beta1"
+		name:           "thing"
+		apiVersion:     "v1beta1"
+		catalogVersion: "` + version + `"
+		fqn:            "example.com/catalogs/demo/resources/thing@v1beta1"
+	}
+	#nameConstraint: c.#NameType
+	spec: {
+		size:     int
+		note?:    string
+		name!:    c.#NameType
+		type:     "ClusterIP" | "NodePort" | "LoadBalancer"
+		optional: bool | *true
+	}
+}
+`
+	return files
+}
+
+func zzReport(t *testing.T, name string, p *Plan) {
+	t.Helper()
+	t.Logf("%-58s go=%-5v compared=%d refused=%d\n%s", name, p.Go(), p.CatalogGates.CompatCompared, p.CatalogGates.CompatRefused, strings.TrimSpace(refusalHeadlines(p)+refusalDetails(p)))
+}
+
+func TestZZGate(t *testing.T) {
+	const thing = "resources/v1beta1/thing.cue"
+	setup := func(t *testing.T) string {
+		coldCUECache(t)
+		registry := emptyTestRegistry(t)
+		rawPush(t, registry, zzSchemaModule("example.com/schema@v2", zzSchemaTypes), "example.com/schema@v2", "v2.0.0")
+		rawPush(t, registry, zzSchemaModule("example.com/schema@v1", zzSchemaTypes), "example.com/schema@v1", "v1.0.0")
+		rawPush(t, registry, zzCatalog("1.0.0", "example.com/schema@v2", "v2.0.0"), "example.com/catalogs/demo@v1", "v1.0.0")
+		return registry
+	}
+
+	t.Run("control: same import path", func(t *testing.T) {
+		registry := setup(t)
+		zzReport(t, "same schema path, nothing changed", runCatalog(t, registry, zzCatalog("1.2.0", "example.com/schema@v2", "v2.0.0")))
+	})
+	t.Run("same schema under another import path", func(t *testing.T) {
+		registry := setup(t)
+		zzReport(t, "schema path v2 to v1, nothing else changed", runCatalog(t, registry, zzCatalog("1.2.0", "example.com/schema@v1", "v1.0.0")))
+	})
+	t.Run("name type unified with itself", func(t *testing.T) {
+		registry := setup(t)
+		next := zzCatalog("1.2.0", "example.com/schema@v2", "v2.0.0")
+		next[thing] = strings.Replace(next[thing], "name!:    c.#NameType", "name!:    c.#NameType & c.#NameType", 1)
+		zzReport(t, "name type unified with itself", runCatalog(t, registry, next))
+	})
+	for _, n := range []struct{ name, old, new string }{
+		{"NARROW removed disjunct", `"ClusterIP" | "NodePort" | "LoadBalancer"`, `"ClusterIP" | "NodePort"`},
+		{"NARROW tighter regex", "#nameConstraint: c.#NameType", `#nameConstraint: c.#NameType & =~"^[a-z]{1,10}$"`},
+		{"NARROW default made concrete", "optional: bool | *true", "optional: true"},
+	} {
+		t.Run(n.name, func(t *testing.T) {
+			registry := setup(t)
+			next := zzCatalog("1.2.0", "example.com/schema@v1", "v1.0.0")
+			if !strings.Contains(next[thing], n.old) {
+				t.Fatalf("fixture lacks %q", n.old)
+			}
+			next[thing] = strings.Replace(next[thing], n.old, n.new, 1)
+			zzReport(t, n.name+" (with the path move)", runCatalog(t, registry, next))
+		})
+	}
+	t.Run("schema narrowed behind the same import path", func(t *testing.T) {
+		registry := setup(t)
+		narrowed := strings.Replace(zzSchemaTypes, "strings.MaxRunes(63)", "strings.MaxRunes(10)", 1)
+		rawPush(t, registry, zzSchemaModule("example.com/schema@v2", narrowed), "example.com/schema@v2", "v2.1.0")
+		zzReport(t, "dependency narrowed its name type, member text unchanged", runCatalog(t, registry, zzCatalog("1.2.0", "example.com/schema@v2", "v2.1.0")))
+	})
+}

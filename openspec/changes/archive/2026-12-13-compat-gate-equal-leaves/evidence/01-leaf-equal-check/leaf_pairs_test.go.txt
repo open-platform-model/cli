@@ -1,0 +1,132 @@
+package compat
+
+import (
+	"testing"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+)
+
+// Throwaway check of the plan: which pairs of leaves the walk refuses, before
+// and after the equal-leaf rule. It asserts nothing: the log is the result.
+
+const nameType = `=~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(63)`
+
+func TestZZPairs(t *testing.T) {
+	pairs := []struct{ name, prev, next string }{
+		// Same value, another form.
+		{"self-unified local type",
+			"import \"strings\"\n#T: " + nameType + "\n#X: {n: #T}",
+			"import \"strings\"\n#T: " + nameType + "\n#X: {n: #T & #T}"},
+		{"inline twin, same text",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: " + nameType + "}"},
+		{"operands reordered",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: strings.MaxRunes(63) & strings.MinRunes(1) & =~\"^[a-z]([a-z0-9-]*[a-z0-9])?$\"}"},
+		{"reference vs inline",
+			"import \"strings\"\n#T: " + nameType + "\n#X: {n: #T}",
+			"import \"strings\"\n#X: {n: " + nameType + "}"},
+		{"string unified in",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: string & " + nameType + "}"},
+		{"length bound written twice",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: " + nameType + " & strings.MaxRunes(63)}"},
+		{"defaulted, self-unified",
+			"import \"strings\"\n#T: " + nameType + "\n#X: {n: *\"a\" | #T}",
+			"import \"strings\"\n#T: " + nameType + "\n#X: {n: *\"a\" | (#T & #T)}"},
+		// Real narrowings.
+		{"NARROW removed disjunct", `#X: {t: "a"|"b"|"c"}`, `#X: {t: "a"|"b"}`},
+		{"NARROW tighter regex",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: " + nameType + " & =~\"^[a-z]{1,10}$\"}"},
+		{"NARROW default made concrete (bool)", `#X: {o: bool | *true}`, `#X: {o: true}`},
+		{"NARROW default made concrete (string)", `#X: {t: string | *"a"}`, `#X: {t: "a"}`},
+		{"NARROW shorter length bound",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: =~\"^[a-z]([a-z0-9-]*[a-z0-9])?$\" & strings.MinRunes(1) & strings.MaxRunes(40)}"},
+		{"NARROW longer minimum",
+			"import \"strings\"\n#X: {n: " + nameType + "}",
+			"import \"strings\"\n#X: {n: =~\"^[a-z]([a-z0-9-]*[a-z0-9])?$\" & strings.MinRunes(2) & strings.MaxRunes(63)}"},
+		{"NARROW validator added to plain string",
+			"#X: {n: string}",
+			"import \"strings\"\n#X: {n: string & strings.MaxRunes(63)}"},
+		{"NARROW default removed", `#X: {t: string | *"a"}`, `#X: {t: string}`},
+		{"NARROW default changed", `#X: {t: string | *"a"}`, `#X: {t: string | *"b"}`},
+		{"NARROW default added to optional", `#X: {y?: string}`, `#X: {y: string | *"z"}`},
+		{"NARROW number bound", `#X: {p: int & >0 & <=65535}`, `#X: {p: int & >0 & <=1024}`},
+		{"NARROW matchN alternatives", `#X: {s: matchN(1, [string, int])}`, `#X: {s: matchN(1, [string])}`},
+		{"WIDEN matchN alternatives", `#X: {s: matchN(1, [string])}`, `#X: {s: matchN(1, [string, int])}`},
+		{"NARROW open list element", `#X: {xs: [...string]}`, `#X: {xs: [...int]}`},
+		{"NARROW struct disjunction branch", `#X: {s: {a: string} | {b: string}}`, `#X: {s: {a: string}}`},
+		{"WIDEN disjunct", `#X: {t: "a"|"b"}`, `#X: {t: "a"|"b"|"c"}`},
+		{"NARROW defaulted enum loses an option", `#X: {t: *"a" | "b" | "c"}`, `#X: {t: *"a" | "b"}`},
+		{"NARROW defaulted string to enum, default kept", `#X: {t: string | *"a"}`, `#X: {t: *"a" | "b"}`},
+		{"NARROW defaulted int bounded, default kept", `#X: {r: int | *1}`, `#X: {r: (int & >0) | *1}`},
+		{"CHANGE incomplete interpolation", `#X: {a: string, r: "\(a):x"}`, `#X: {a: string, r: "\(a)-x"}`},
+		{"CHANGE incomplete arithmetic", `#X: {a: int, r: a + 1}`, `#X: {a: int, r: a + 2}`},
+		{"NARROW branch struct closed", `#X: {s: {a: string, ...} | string}`, `#X: {s: {a: string} | string}`},
+		{"NARROW branch pattern type", `#X: {s: {[string]: string} | int}`, `#X: {s: {[string]: int} | int}`},
+		{"NARROW branch optional type", `#X: {s: {a?: string} | int}`, `#X: {s: {a?: int} | int}`},
+		{"NARROW open list closed", `#X: {xs: [...string]}`, `#X: {xs: []}`},
+		{"NARROW top to string", `#X: {v: _}`, `#X: {v: string}`},
+		{"SAME uint in another form", `#X: {p: uint}`, `#X: {p: int & >=0}`},
+		{"SAME disjuncts reordered", `#X: {t: "a" | "b"}`, `#X: {t: "b" | "a"}`},
+		{"SAME bottom both sides", `#X: {v?: _|_}`, `#X: {v?: _|_}`},
+		{"NARROW second regex", `#X: {n: =~"^a" & =~"b$"}`, `#X: {n: =~"^a" & =~"c$"}`},
+		{"NARROW not-equal bound", `#X: {n: !="x"}`, `#X: {n: !="x" & !="y"}`},
+		{"CHANGE prefix validator", "import \"strings\"\n#X: {n: strings.HasPrefix(\"a\")}", "import \"strings\"\n#X: {n: strings.HasPrefix(\"b\")}"},
+		{"CHANGE min to max runes", "import \"strings\"\n#X: {n: strings.MinRunes(1)}", "import \"strings\"\n#X: {n: strings.MaxRunes(1)}"},
+		{"NARROW int to positive", `#X: {p: int}`, `#X: {p: int & >0}`},
+		{"NARROW string to regex", `#X: {n: string}`, `#X: {n: =~"a"}`},
+		{"NARROW bool to true", `#X: {b: bool}`, `#X: {b: true}`},
+		{"NARROW number to int", `#X: {p: number}`, `#X: {p: int}`},
+		{"NARROW concrete changed", `#X: {n: "a"}`, `#X: {n: "b"}`},
+		{"NARROW null or string to string", `#X: {n: null | string}`, `#X: {n: string}`},
+		{"NARROW ip validator", "import \"net\"\n#X: {n: net.IP}", "import \"net\"\n#X: {n: net.IPv4}"},
+		{"CHANGE incomplete len", `#X: {a: string, r: len(a)}`, `#X: {a: string, r: len(a) + 1}`},
+		{"CHANGE incomplete concat", `#X: {a: string, r: a + "x"}`, `#X: {a: string, r: a + "y"}`},
+		{"CHANGE incomplete reference", `#X: {a: string, b: string, r: "\(a):x"}`, `#X: {a: string, b: string, r: "\(b):x"}`},
+		{"CHANGE incomplete conditional", `#X: {a: string, r: [if a == "x" {1}, 2][0]}`, `#X: {a: string, r: [if a == "x" {3}, 2][0]}`},
+		{"default marker moved to equal value", `#X: {t: *"a" | string}`, `#X: {t: *string | "a"}`},
+	}
+	for _, p := range pairs {
+		ctxP, ctxN := cuecontext.New(), cuecontext.New()
+		_ = ctxN
+		prev := ctxP.CompileString(p.prev).LookupPath(cue.ParsePath("#X"))
+		next := ctxP.CompileString(p.next).LookupPath(cue.ParsePath("#X"))
+		if prev.Err() != nil || next.Err() != nil {
+			t.Logf("%-40s COMPILE ERROR prev=%v next=%v", p.name, prev.Err(), next.Err())
+			continue
+		}
+		pit, _ := prev.Fields(cue.All())
+		nit, _ := next.Fields(cue.All())
+		var pl, nl cue.Value
+		for pit.Next() {
+			pl = pit.Value()
+		}
+		for nit.Next() {
+			nl = nit.Value()
+		}
+		_, pd := pl.Default()
+		_, nd := nl.Default()
+		sub := nl.Subsume(pl, cue.Schema(), cue.Raw())
+		id, eq := leafIdentical(pl, nl), pl.Equals(nl)
+		scalar := func(v cue.Value) bool { return v.IncompleteKind()&(cue.StructKind|cue.ListKind|cue.BottomKind) == 0 && v.IncompleteKind() != cue.BottomKind }
+		ruleA := pd == nd && eq
+		ruleB := !pd && !nd && pl.Err() == nil && nl.Err() == nil && scalar(pl) && scalar(nl) && eq
+		today := "accepted"
+		if !id && sub != nil {
+			today = "REFUSED"
+		}
+		t.Logf("%-46s identical=%-5v equals=%-5v defaults=%v/%v err=%v/%v kind=%v/%v today=%-8s first-rule-accepts=%-5v strict-rule-accepts=%-5v check=%v",
+			p.name, id, eq, pd, nd, pl.Err() != nil, nl.Err() != nil, pl.IncompleteKind(), nl.IncompleteKind(), today, id || ruleA, id || ruleB, toWant(Check(prev, next)))
+		if today == "REFUSED" && ruleB {
+			t.Logf("    ^ the strict rule turns a refusal of today into an accept")
+		}
+		if today == "REFUSED" && ruleA && !ruleB {
+			t.Logf("    ^ only the first rule turns a refusal of today into an accept")
+		}
+	}
+}

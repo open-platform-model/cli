@@ -1,0 +1,36 @@
+--- a/internal/compat/compat.go
++++ b/internal/compat/compat.go
+@@ -137,7 +137,7 @@
+ 	// references (a changed definition behind a reference renders
+ 	// differently), so byte equality is a sound "unchanged" signal; rendering
+ 	// failure falls through to the subsume.
+-	if leafIdentical(prev, next) {
++	if leafIdentical(prev, next) || leafEqual(prev, next) {
+ 		return acc
+ 	}
+ 
+@@ -458,3 +458,24 @@
+ 	}
+ 	return p + "." + n
+ }
++
++// leafEqual reports whether two leaves hold the same value although their
++// emitted syntax differs. It answers only for a plain scalar constraint on
++// both sides (see [plainScalar]); for every other leaf it reports false and
++// the subsume decides.
++func leafEqual(prev, next cue.Value) bool {
++	return plainScalar(prev) && plainScalar(next) && prev.Equals(next)
++}
++
++// plainScalar reports whether cue's Equals is a sound "same value" answer
++// for v: no error, no default, and no struct or list in its kind.
++func plainScalar(v cue.Value) bool {
++	if v.Err() != nil {
++		return false
++	}
++	if _, has := v.Default(); has {
++		return false
++	}
++	k := v.IncompleteKind()
++	return k != cue.BottomKind && k&(cue.StructKind|cue.ListKind) == 0
++}
