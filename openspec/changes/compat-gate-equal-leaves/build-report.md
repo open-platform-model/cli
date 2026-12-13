@@ -169,3 +169,88 @@ Check command: task check:commit, exit 0 at the code commit and at the docs comm
 ### Answers
 
 - Answer: base | 0fec74fcde8de628a54093474cb22b448ea115f4 | changed | tests/integration/apply-staging, kind StagingTest of opmodel.dev/v1alpha1 is not served by the cluster, run as task test:unit, then each program of task test:integration except apply-staging with go run, then task test:e2e | 2026-12-13T09:49Z
+
+## Fix round
+
+The round after the first verify pass of 2026-12-13. Base: main, compared against `origin/main`
+(`0fec74fc`), as in the build.
+
+### Findings, routes and outcomes
+
+| Finding of verify | Route | Outcome |
+| --- | --- | --- |
+| The requirement on a move of the schema to another import path, and the proposal, said that the move alone always passes. A leaf with a default whose type comes from the moved schema is still refused. | Owner, then Test first | The owner chose to narrow the text. The delta spec, the proposal and the design now name the leaves that the rule covers. A new requirement and its scenario pin the verdict of the defaulted leaf, and a guard test holds it. The code of the rule did not change. |
+| The docs sentence that the build added said that a member whose schema moves to another import path is not refused, and gave a remedy that cannot apply to a path move. | Fix (text) | The page-spec comment in `docs/site/diagnostics/publish-refusals.md` now names the leaves that pass, the leaves that stay refused and can be written in their old form, and the leaves that stay refused after a path move with no rewrite that helps. |
+| Suggestion: the Docs section of the design and the Files line of the proposal did not name the docs page that the build changed. | Text of the plan | Both name the page now. |
+
+The two leads of verify stay leads: the repeated left side of five new rows of `TestCheck`, and the
+check on `spec.name` as a part of the refusal text in the gate tests.
+
+### The question to the owner, and the answer
+
+Asked in the Plannotator Inbox on 2026-12-13: "One case is still refused by mistake, and the plan's
+text says it passes. Which gives way, the text or the rule?" The two options: narrow the text, or
+widen the rule to leaves with a default. The owner's answer, word for word: "Narrow the text: the
+requirement, the proposal and the docs name the leaves that the rule covers, and a test pins that
+this case is still refused".
+
+The answer overturns no decision of the ledger: the strict rule stands as decided. So the ledger and
+`decisions.md` did not change. No record line was written in this round: the answer is about no
+commit and no base failure.
+
+### What the plan says now
+
+- `specs/artifact-publishing/spec.md`: the requirement on the path move is limited to a leaf that the
+  equal-value rule covers. A second requirement, "A leaf that the equal-value rule does not cover
+  keeps its verdict when its schema moves", holds the new scenario "A defaulted leaf typed by the
+  moved schema is still refused". The text is split in two requirements because the strict check of
+  OpenSpec refuses a requirement text of more than 500 characters.
+- `proposal.md`: the line on the path move, the capability line, the Files line and "What stays
+  refused by mistake".
+- `design.md`: the non-goal, one more risk, the seam map row and the interface sheet of the gate
+  verdict, the Docs section, and the Delivers line of the slice.
+- `tasks.md`: the task of the gate tests names the new scenario.
+- `evidence/03-path-move-leaf-shapes/`: the measured verdict of 22 leaf shapes under a path move, on
+  the code of the change and on the code before the fix.
+
+`openspec validate compat-gate-equal-leaves --strict` printed that the change is valid.
+
+### The leaf shapes that were measured
+
+Each shape is one extra field in both builds, typed by a name type with length validators of the
+moved schema. The only change between the builds is the import path.
+
+- Pass: a plain leaf, an optional field, a required field, the type with one more constraint, the
+  type in a disjunction with `int` or with `null`, a field of a nested struct, a struct with a
+  pattern, an open list, a closed list, a list with a default, and a disjunction with a list branch.
+- Still refused as `domain narrowed`: a leaf with a default (as a field, as an optional field, as a
+  field of a nested struct, as an element of a closed list, and with the moved type as the default
+  branch, where `default changed` is reported too), and a disjunction with a struct branch (with a
+  field, an optional field or a pattern of the moved type).
+
+The code before the fix reported every one of the refused shapes too, so the fix made none worse.
+The disjunction with a struct branch has no scenario and no test: it was measured only. One type was
+tried. A moved type with no builtin validator was not tried.
+
+### Commits of the round
+
+- `e9b30e6b` test(compat): pin the defaulted leaf that stays refused on a path move. It carries the
+  trailer `Tests-For: verify`, the new gate test and the edits of the plan.
+- `51062a2d` docs(site): name the leaves that a path move still refuses.
+
+### What the checks printed
+
+- The new test `TestGateCompat_DefaultedLeafTypedByMovedSchemaStillRefused` is a guard test: it
+  passes on the code as it is, by design. Break check: with the condition on a default removed from
+  `plainScalar` for one run, it failed on its first assertion ("Should be false": the plan was a GO).
+  The file was restored, and the test passed again.
+- `go test ./internal/compat/... ./internal/publish/... -count=1`: `ok` for both packages.
+- The test-file check against `e9b30e6b`: no test file differed.
+- The test command in its changed form, after the text fix: every part exit 0. The e2e result came
+  from the Go test cache; the production code is the code of the run after the docs commit, where
+  e2e ran with no cache.
+- `task docs:bundle:check`: `opm-docs check: cli OK (21 pages)`. `task cite-lint`: 0 findings.
+
+Project rules: i2c.yaml repo.rules.commit, i2c.yaml repo.rules.release, AGENTS.md ## Text rules
+
+Check command: task check:commit, exit 0 at the commit of the text fix; not run, tests commit, at the tests commit of the round (it ran by hand before that commit and exited 0)
