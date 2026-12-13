@@ -254,3 +254,42 @@ tried. A moved type with no builtin validator was not tried.
 Project rules: i2c.yaml repo.rules.commit, i2c.yaml repo.rules.release, AGENTS.md ## Text rules
 
 Check command: task check:commit, exit 0 at the commit of the text fix; not run, tests commit, at the tests commit of the round (it ran by hand before that commit and exited 0)
+
+## Fix round
+
+The second round, after the second verify pass of 2026-12-13. That pass held one finding, and it is
+about text in a doc. The owner's answer for the changes of the V1 road allows one more fix round
+with no question when only text findings are left (Plannotator Inbox, 2026-12-12, "Is a second fix
+round allowed without asking, when all that is left is wrong text?": "Yes, in all seven changes";
+on 2026-12-13 the owner answered that this holds for every remaining change of the V1 road). This
+round is that one extra round.
+
+### The finding and its fix
+
+| Finding of verify | Route | Outcome |
+| --- | --- | --- |
+| `docs/site/diagnostics/publish-refusals.md`, the page-spec comment of "The catalog would break a published contract": the sentence "Not refused: ... a leaf with no default rewritten to an equal form, such as a type unified with itself" claims too much. A disjunction with a struct branch whose field type is unified with itself, and an expression that is not yet complete that is rewritten to the same value, have no default and are still reported. | Fix (text) | The comment now limits "not refused" to a plain scalar leaf (no default, no struct or list branch, not an expression that is not yet complete) that is equal by CUE's value equality. It says that every other leaf whose text changed can still be refused although its meaning did not change, with the measured cases, and that the author writes such a leaf in its old form. The sentence on the move of the import path stays, worded for the name type with length validators. |
+
+The suggestion of that pass stays open, for the owner: one row of `decisions.md` (the test seam of the
+gate verdict) still says that the tests catch "that the path move alone passes". The ledger tool
+prints that file, and the first fix round left the ledger as it is, because the owner's answer
+overturned no decision. The row describes what the gate tests catch on their fixture, which holds
+two plain leaves.
+
+The three leads of that pass stay leads: the repeated text in the new rows of `TestCheck`, the copy
+of the registry setup in the new gate test, and the check on `spec.name` as a part of the refusal
+text.
+
+### Commit of the round
+
+- `3be31ea8` docs(site): limit the accepted rewrites to plain scalar leaves. Text only.
+
+### What the checks printed
+
+- The test-file check against `75f38bad`: no test file differed.
+- The test command in its changed form: every part exit 0; e2e `ok` in 155.7 s, not cached.
+- `task docs:bundle:check`: `opm-docs check: cli OK (21 pages)`. `task cite-lint`: 0 findings.
+
+Project rules: i2c.yaml repo.rules.commit, i2c.yaml repo.rules.release, AGENTS.md ## Text rules
+
+Check command: task check:commit, exit 0 at the commit of the text fix
