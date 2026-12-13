@@ -411,3 +411,139 @@ func TestGateCompat_FirstStableArmsGate(t *testing.T) {
 	assert.Contains(t, details, "compared against example.com/catalogs/demo@1.0.0-alpha.2")
 	assert.Contains(t, details, "spec.size")
 }
+
+// The equal-value rule at the gate. Two schema modules hold the same name
+// type under two module paths; a member typed against either is the same
+// contract. A fixture build is pushed as the predecessor, the next build is
+// run through the whole pipeline, all inside the in-process registry.
+
+const schemaTypesSrc = `package schema
+
+import "strings"
+
+#NameType: =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(63)
+`
+
+const (
+	schemaV2 = "example.com/schema@v2"
+	schemaV1 = "example.com/schema@v1"
+	thingCUE = "resources/v1beta1/thing.cue"
+)
+
+// schemaModuleFiles is a schema module that holds the name type under path.
+func schemaModuleFiles(path string) map[string]string {
+	return map[string]string{
+		"cue.mod/module.cue": "module: \"" + path + "\"\nlanguage: version: \"v0.17.0\"\n",
+		"types.cue":          schemaTypesSrc,
+	}
+}
+
+// schemaTypedCatalogFiles is the member catalog at version whose thing
+// resource types two leaves (#nameConstraint and spec.name) by the name type
+// of the schema module at schemaPath, and holds an option list (spec.type)
+// and a defaulted field (spec.optional).
+func schemaTypedCatalogFiles(version, schemaPath, schemaVersion string) map[string]string {
+	files := memberCatalogFilesAt(version)
+	files["cue.mod/module.cue"] += "deps: \"" + schemaPath + "\": v: \"" + schemaVersion + "\"\n"
+	files[thingCUE] = `package v1beta1
+
+import c "` + schemaPath + `"
+
+#ThingResource: {
+	kind: "Resource"
+	metadata: {
+		modulePath:     "example.com/catalogs/demo/resources/v1beta1"
+		name:           "thing"
+		apiVersion:     "v1beta1"
+		catalogVersion: "` + version + `"
+		fqn:            "example.com/catalogs/demo/resources/thing@v1beta1"
+	}
+	#nameConstraint: c.#NameType
+	spec: {
+		size:     int
+		note?:    string
+		name!:    c.#NameType
+		type:     "ClusterIP" | "NodePort" | "LoadBalancer"
+		optional: bool | *true
+	}
+}
+`
+	return files
+}
+
+// schemaGateRegistry pushes both schema modules and the predecessor build
+// (1.0.0, typed against schemaV2) into a fresh in-process registry.
+func schemaGateRegistry(t *testing.T) string {
+	t.Helper()
+	coldCUECache(t)
+	registry := emptyTestRegistry(t)
+	rawPush(t, registry, schemaModuleFiles(schemaV2), schemaV2, "v2.0.0")
+	rawPush(t, registry, schemaModuleFiles(schemaV1), schemaV1, "v1.0.0")
+	rawPush(t, registry, schemaTypedCatalogFiles("1.0.0", schemaV2, "v2.0.0"), "example.com/catalogs/demo@v1", "v1.0.0")
+	return registry
+}
+
+// movedSchemaCatalogFiles is the next build (1.2.0) typed against the same
+// name type at the other import path.
+func movedSchemaCatalogFiles() map[string]string {
+	return schemaTypedCatalogFiles("1.2.0", schemaV1, "v1.0.0")
+}
+
+func TestGateCompat_SchemaMovedToAnotherImportPathPasses(t *testing.T) {
+	registry := schemaGateRegistry(t)
+
+	p := runCatalog(t, registry, movedSchemaCatalogFiles())
+	require.True(t, p.Go(), refusalHeadlines(p)+refusalDetails(p))
+	assert.Equal(t, 4, p.CatalogGates.CompatCompared)
+	assert.Equal(t, 0, p.CatalogGates.CompatRefused)
+	assert.Empty(t, p.Refusals)
+}
+
+func TestGateCompat_NameTypeUnifiedWithItselfPasses(t *testing.T) {
+	registry := schemaGateRegistry(t)
+
+	next := schemaTypedCatalogFiles("1.2.0", schemaV2, "v2.0.0")
+	next[thingCUE] = strings.Replace(next[thingCUE], "name!:    c.#NameType", "name!:    c.#NameType & c.#NameType", 1)
+	p := runCatalog(t, registry, next)
+	require.True(t, p.Go(), refusalHeadlines(p)+refusalDetails(p))
+	assert.Equal(t, 4, p.CatalogGates.CompatCompared)
+	assert.Equal(t, 0, p.CatalogGates.CompatRefused)
+}
+
+// refusedBesideMove runs the next build with the schema moved and one real
+// change, and returns the refusal details of the single refused member.
+func refusedBesideMove(t *testing.T, old, replacement string) string {
+	t.Helper()
+	registry := schemaGateRegistry(t)
+	next := movedSchemaCatalogFiles()
+	require.Contains(t, next[thingCUE], old, "fixture lacks the text to change")
+	next[thingCUE] = strings.Replace(next[thingCUE], old, replacement, 1)
+	p := runCatalog(t, registry, next)
+	require.False(t, p.Go(), "a real narrowing beside the path move is refused")
+	assert.Equal(t, 1, p.CatalogGates.CompatRefused)
+	return refusalDetails(p)
+}
+
+func TestGateCompat_RemovedOptionBesideSchemaMoveRefused(t *testing.T) {
+	details := refusedBesideMove(t, `"ClusterIP" | "NodePort" | "LoadBalancer"`, `"ClusterIP" | "NodePort"`)
+	assert.Regexp(t, `spec\.type\s+domain narrowed`, details)
+	// The leaves typed by the unchanged name type did not change.
+	assert.NotContains(t, details, "#nameConstraint")
+	assert.NotContains(t, details, "spec.name")
+}
+
+func TestGateCompat_TighterPatternBesideSchemaMoveRefused(t *testing.T) {
+	details := refusedBesideMove(t, "#nameConstraint: c.#NameType", `#nameConstraint: c.#NameType & =~"^[a-z]{1,10}$"`)
+	assert.Regexp(t, `#nameConstraint\s+domain narrowed`, details)
+	assert.NotContains(t, details, "spec.name")
+	assert.NotContains(t, details, "spec.type")
+	assert.NotContains(t, details, "spec.optional")
+}
+
+func TestGateCompat_DefaultMadeConcreteBesideSchemaMoveRefused(t *testing.T) {
+	details := refusedBesideMove(t, "optional: bool | *true", "optional: true")
+	assert.Regexp(t, `spec\.optional\s+default removed`, details)
+	assert.Regexp(t, `spec\.optional\s+domain narrowed`, details)
+	assert.NotContains(t, details, "#nameConstraint")
+	assert.NotContains(t, details, "spec.name")
+}
