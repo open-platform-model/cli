@@ -1,0 +1,22 @@
+01 control: plain string, not typed by the schema | x: string | GO | compared=4 refused=0 | 
+02 plain leaf of the moved type | x: c.#NameType | GO | compared=4 refused=0 | 
+03 optional field of the moved type | x?: c.#NameType | GO | compared=4 refused=0 | 
+04 required field of the moved type | x!: c.#NameType | GO | compared=4 refused=0 | 
+05 moved type and one more constraint | x: c.#NameType & =~"^a" | GO | compared=4 refused=0 | 
+06 moved type or int, no default | x: c.#NameType | int | GO | compared=4 refused=0 | 
+07 moved type or null, no default | x: c.#NameType | null | GO | compared=4 refused=0 | 
+08 nested struct with a field of the moved type | x: {n: c.#NameType} | GO | compared=4 refused=0 | 
+09 struct with a pattern of the moved type | x: {[string]: c.#NameType} | GO | compared=4 refused=0 | 
+10 default, typed by the moved type | x: *"a" | c.#NameType | REFUSED | compared=4 refused=1 | spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+11 optional field with a default, typed by the moved type | x?: *"a" | c.#NameType | REFUSED | compared=4 refused=1 | spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+12 default of a builtin type | x: *"a" | string | GO | compared=4 refused=0 | 
+13 moved type as the default branch | x: *c.#NameType | int | REFUSED | compared=4 refused=1 | spec.x  default changed (=~"^[a-z]([a-z0-9-]*[a-z0-9])?$" & strings.MinRunes(1) & strings.MaxRunes(63) -> =~"^ ;; spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+14 open list of the moved type | x: [...c.#NameType] | GO | compared=4 refused=0 | 
+15 closed list of the moved type | x: [c.#NameType, c.#NameType] | GO | compared=4 refused=0 | 
+16 list with a default, elements of the moved type | x: *["a"] | [...c.#NameType] | GO | compared=4 refused=0 | 
+17 closed list whose element has a default | x: [*"a" | c.#NameType] | REFUSED | compared=4 refused=1 | spec.x[0]  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(
+18 disjunction with a struct branch, field of the moved type | x: {a: c.#NameType} | int | REFUSED | compared=4 refused=1 | spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+19 disjunction with a struct branch, optional field of the moved type | x: {a?: c.#NameType} | int | REFUSED | compared=4 refused=1 | spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+20 disjunction with a struct branch, pattern of the moved type | x: {[string]: c.#NameType} | int | REFUSED | compared=4 refused=1 | spec.x  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1))
+21 disjunction with a list branch of the moved type | x: [...c.#NameType] | int | GO | compared=4 refused=0 | 
+22 nested struct with a defaulted field of the moved type | x: {n: *"a" | c.#NameType} | REFUSED | compared=4 refused=1 | spec.x.n  domain narrowed (invalid value =~"^[a-z]([a-z0-9-]*[a-z0-9])?$" (does not satisfy strings.MinRunes(1

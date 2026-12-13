@@ -540,6 +540,31 @@ func TestGateCompat_TighterPatternBesideSchemaMoveRefused(t *testing.T) {
 	assert.NotContains(t, details, "spec.optional")
 }
 
+// Guard: a leaf with a default is outside the equal-value rule, so its
+// verdict under a path move stays what it was before the rule (refused).
+func TestGateCompat_DefaultedLeafTypedByMovedSchemaStillRefused(t *testing.T) {
+	coldCUECache(t)
+	registry := emptyTestRegistry(t)
+	rawPush(t, registry, schemaModuleFiles(schemaV2), schemaV2, "v2.0.0")
+	rawPush(t, registry, schemaModuleFiles(schemaV1), schemaV1, "v1.0.0")
+	withDefaulted := func(files map[string]string) map[string]string {
+		const anchor = "size:     int\n"
+		require.Contains(t, files[thingCUE], anchor, "fixture lacks the anchor")
+		files[thingCUE] = strings.Replace(files[thingCUE], anchor, anchor+"\t\tlabel:    *\"a\" | c.#NameType\n", 1)
+		return files
+	}
+	rawPush(t, registry, withDefaulted(schemaTypedCatalogFiles("1.0.0", schemaV2, "v2.0.0")), "example.com/catalogs/demo@v1", "v1.0.0")
+
+	p := runCatalog(t, registry, withDefaulted(schemaTypedCatalogFiles("1.2.0", schemaV1, "v1.0.0")))
+	require.False(t, p.Go(), "a defaulted leaf typed by the moved schema is still refused")
+	assert.Equal(t, 1, p.CatalogGates.CompatRefused)
+	details := refusalDetails(p)
+	assert.Regexp(t, `spec\.label\s+domain narrowed`, details)
+	// The leaves with no default, typed by the same name type, are not named.
+	assert.NotContains(t, details, "#nameConstraint")
+	assert.NotContains(t, details, "spec.name")
+}
+
 func TestGateCompat_DefaultMadeConcreteBesideSchemaMoveRefused(t *testing.T) {
 	details := refusedBesideMove(t, "optional: bool | *true", "optional: true")
 	assert.Regexp(t, `spec\.optional\s+default removed`, details)

@@ -22,7 +22,7 @@ See `proposal.md` for the motivation. The state of `main` that shapes the design
 
 **Non-Goals:**
 
-- A leaf comparison that knows the validators. It would also accept the operands of a constraint in another order and a defaulted leaf that is rewritten to the same value, and it could find the narrowings that the subsumption misses. It needs a design of its own.
+- A leaf comparison that knows the validators. It would also accept the operands of a constraint in another order and a defaulted leaf that is rewritten to the same value, by hand or by a move of the import path, and it could find the narrowings that the subsumption misses. It needs a design of its own.
 - The fast path of the gate. It stays the plain text compare.
 - A dependency that narrows a type behind an unchanged import path. The gate reads a reference to an imported definition as the reference, so the text of the member is unchanged and the build passes, before and after this change. The repair is a scope decision of its own.
 - The wording "via the library comparator" in the spec `artifact-publishing`, which predates the move of the comparator to the cli.
@@ -151,6 +151,7 @@ A real narrowing prints the refusal that it prints today, with only its own path
 - [A later CUE version answers `Equals` another way for a constraint] → The table tests hold the equal forms that must pass and the changes that must stay reported. A new answer fails a test at the bump of the CUE version, which reaches the cli only with a library release.
 - [A class of real change that the 52 pairs do not hold is equal for CUE and passes] → The rule is limited to the kinds where the source of the equality compares the whole value: basic types, bounds, validators, and conjunctions and disjunctions of them. Every leaf outside those kinds takes the path of today.
 - [Two harmless rewrites are still refused: a defaulted leaf rewritten to the same value, and the operands of a constraint in another order] → Each has a scenario that pins the verdict of today, so a later comparison that knows the validators changes them on purpose. An author who meets one writes the leaf in its old form.
+- [A move of the import path with no other change is still refused for two kinds of leaf that are typed by a name type with length validators of the moved schema: a leaf with a default, and a disjunction with a struct branch] → The move changes the emitted text of the leaf, the rule does not cover the leaf, and the subsumption cannot prove the validators equal. The verify of the build found the case, and the owner chose to narrow the text of the plan and not to widen the rule. The defaulted leaf has a scenario that pins its verdict; the disjunction with a struct branch was measured and has no scenario. No rewrite of the leaf helps, because the old form names the old import path: such a member passes only while it stays typed against the old import path, or with a later comparison that knows the validators. The dry run of the moved first-party catalog shows 0 refused. The shapes that were measured are in `evidence/03-path-move-leaf-shapes/README.md`.
 - [The real first-party catalog is in no test] → The fixture reproduces the refusal with the same error text. The real case was run once by hand against the rule (`evidence/01-leaf-equal-check/README.md`), and the dry run of the catalog with the released cli shows it again before the catalog releases.
 - [A dependency narrows a type behind an unchanged import path and the gate accepts the build] → The gap is the same before and after this change. Where the import path moves, the new rule compares the values, so it does not widen the gap.
 - [`task test` also runs the integration and the end-to-end programs, which need the kind cluster, and one integration program fails on `main` (issue 402 of the cli repo)] → The change touches no cluster code. The build treats a failure that `main` has too by its own rule.
@@ -163,7 +164,7 @@ Settled at Architecture design.
 | Part | Its tests go through | Catches | Misses | Outside systems |
 | --- | --- | --- | --- | --- |
 | The equal-value rule | `compat.Check`, on pairs of definitions that are compiled from strings in one CUE context | Which leaf pairs report nothing; that every real change of the table is still reported; each case where the rule does not apply | Values that two module builds load; the fast path of the gate | None |
-| The gate verdict | `publish.Run` on a catalog tree, with a predecessor build and two schema modules pushed into the in-process registry | That the move of the schema to another import path passes; that a rewrite to the same value passes; that a real narrowing beside the path move is refused with only its own path | The command line with its exit code; `opm catalog registry check --compat`, which runs the same comparison; the real catalog and the public registry | The registry: the in-process registry of the gate tests |
+| The gate verdict | `publish.Run` on a catalog tree, with a predecessor build and two schema modules pushed into the in-process registry | That the move of the schema to another import path passes for plain scalar leaves; that a rewrite of such a leaf to an equal value passes; that a real narrowing beside the path move is refused with only its own path; that a defaulted leaf typed by the moved schema is still refused | The command line with its exit code; `opm catalog registry check --compat`, which runs the same comparison; the real catalog and the public registry | The registry: the in-process registry of the gate tests |
 | The real first-party catalog | Not proven by a test | Nothing | That the moved first-party catalog passes the gate: a test of it needs the network and a checkout of another repo, and the real-tree test of the package skips without them. A dry run by hand shows 0 refused (`evidence/01-leaf-equal-check/README.md`), and the dry run of the catalog with the released cli shows it again | The public registry, read by a dry run |
 
 ## Interface sheet
@@ -186,8 +187,9 @@ Settled at Program design.
 - **Names:** `publish.Run(ctx, Options) (*Plan, error)` with `Options.Kind` set to a catalog; on the plan, `Go()`, `CatalogGates.CompatCompared`, `CatalogGates.CompatRefused` and `Refusals`, each with its headline and its details. On the command line: `opm catalog publish [path] [--dry-run] [--version <version>]`, exit code 0 for a GO and 2 for a refusal.
 - **What a caller must know:**
   - The gate compares a member with the newest published build that holds its name at its apiVersion. The registry must hold that build and every module that it depends on.
-  - Result: a build whose only change is the import path of a schema with the same types is a GO, with every member compared and none refused.
-  - Result: a build that rewrites a leaf to the same value is a GO.
+  - Result: a build whose only change is the import path of a schema with the same types is a GO, with every member compared and none refused, when each leaf that the move changes is a plain scalar leaf.
+  - Result: a leaf that the rule does not cover keeps the verdict of today under a path move. A leaf with a default whose type is a name type with length validators of the moved schema is refused as `domain narrowed`.
+  - Result: a build that rewrites a plain scalar leaf to an equal value is a GO.
   - Result: a build with a real narrowing is refused. The details of the refusal name the member, the build it was compared with, and one line for each path that narrowed. A leaf that did not change has no line.
   - The change adds no error.
 - **What it hides:** the fast path, the walk and its leaf steps, and the load of the published build.
@@ -208,7 +210,7 @@ none
 
 ### Changed
 
-none
+- `docs/site/diagnostics/publish-refusals.md`: the page-spec comment of the section "The catalog would break a published contract" names the leaves that the gate accepts although their text differs, and the leaves that stay refused. The plan named no doc; the docs pass of the build found this page.
 
 ### Retired
 
@@ -222,7 +224,7 @@ none
 
 ### S1: The equal-value rule, at the comparator and at the gate
 
-Delivers: A name type unified with itself is silent; A length bound written twice is silent; The same operands in another order keep their verdict; A defaulted option list that loses an option is still reported; A default made concrete is still reported; A changed expression that is not yet complete is still reported; A type narrowed inside a branch of a struct disjunction is still reported; A real narrowing of a plain scalar is still reported; A defaulted leaf rewritten to the same value keeps its verdict; The same schema under another import path passes; A name type unified with itself passes; A removed option beside the path move is refused; A tighter pattern beside the path move is refused; A default made concrete beside the path move is refused
+Delivers: A name type unified with itself is silent; A length bound written twice is silent; The same operands in another order keep their verdict; A defaulted option list that loses an option is still reported; A default made concrete is still reported; A changed expression that is not yet complete is still reported; A type narrowed inside a branch of a struct disjunction is still reported; A real narrowing of a plain scalar is still reported; A defaulted leaf rewritten to the same value keeps its verdict; The same schema under another import path passes; A name type unified with itself passes; A removed option beside the path move is refused; A tighter pattern beside the path move is refused; A default made concrete beside the path move is refused; A defaulted leaf typed by the moved schema is still refused
 Seam: The equal-value rule; The gate verdict
 May affect: `internal/compat/compat_test.go`, `internal/publish/compat_test.go`, `internal/publish/check_test.go`, `internal/publish/realtree_test.go`
 Depends on: none
