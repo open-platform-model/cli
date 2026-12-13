@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0-beta.14](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.13...v1.0.0-beta.14) (2026-12-13)
+
+
+### Bug Fixes
+
+* **cmd:** exit 3 on an unreachable cluster and 4 on a denied read ([#403](https://github.com/open-platform-model/cli/issues/403)) ([9a512d2](https://github.com/open-platform-model/cli/commit/9a512d2e76e294c2e21f2cee6b5fb3efa40406c6))
+* **cmd:** list exit code 5 in registry check help ([#391](https://github.com/open-platform-model/cli/issues/391)) ([acea9d9](https://github.com/open-platform-model/cli/commit/acea9d9a6935379be5fb434f2c3f3f0e90323120))
+* **compat:** accept a leaf that holds the same value on both sides ([#417](https://github.com/open-platform-model/cli/issues/417)) ([4c8b2b7](https://github.com/open-platform-model/cli/commit/4c8b2b787c870fa85c95d938c21224259085f07f))
+* **deps:** bump opm-controller module to v0.1.2 and opm catalog to v4.8.0 ([#389](https://github.com/open-platform-model/cli/issues/389)) ([0fec74f](https://github.com/open-platform-model/cli/commit/0fec74fcde8de628a54093474cb22b448ea115f4))
+* **publish:** accept an open identity version in vet and publish ([#406](https://github.com/open-platform-model/cli/issues/406)) ([4edafe6](https://github.com/open-platform-model/cli/commit/4edafe6605015fa4993f26a143ab05383cffaa96))
+
 ## [1.0.0-beta.13](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.12...v1.0.0-beta.13) (2026-10-23)
 
 
