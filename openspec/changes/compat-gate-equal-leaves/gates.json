@@ -7,5 +7,14 @@
     "result": "approve",
     "comments": [],
     "datetime": "2026-12-13T09:18:30Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["fix-round", "report", "open-finding"],
+    "reason": "Verify needed a fix round for the owner's answer to narrow the text, and one more round for a docs sentence, and passed on its third pass. The build report names a stop (verify waited for the owner's answer). Two suggestions and three leads are still in the report. The owner reviewed the diff of the working branch in the Plannotator Inbox, with the leaves that stay refused named first, and approved it.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-13T11:33:28Z"
   }
 }
