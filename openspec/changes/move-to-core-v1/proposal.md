@@ -35,6 +35,7 @@ None.
 - `instance-building`: the builder loads the core that library names, `opmodel.dev/core@v1`; the requirement that named core major 2 goes.
 - `platform-check`: one requirement on the older-core refusal takes the place of two, with a scenario on core `1.1.0`.
 - `platform-resolution`, `instance-init`, `dependency-tidy`, `published-module-resolution`: the examples of their scenarios name core major 1.
+- `instance-inventory`: the requirement on the module identity names core metadata, with no core major in its title or text.
 - `template-modules`: the templates are built on the core major of the kernel (added).
 - `controller-lifecycle`: the pinned controller module is built on the core major of the kernel (added).
 - `test-fixture-lineage`: the current schema line is `opmodel.dev/core@v1`; the frozen entries name the new core key; a test that waits for an older catalog build skips with its reason (added).
