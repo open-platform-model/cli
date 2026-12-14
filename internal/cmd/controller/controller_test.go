@@ -200,13 +200,13 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// mirrorRegistry serves the pinned controller module version and 0.2.0 from
+// mirrorRegistry serves the pinned controller module version and 0.1.5 from
 // an in-memory registry that is the only registry the mapping names.
 func mirrorRegistry(t *testing.T) string {
 	t.Helper()
 	return controllertest.Registry(t,
 		controllertest.Version{Module: ctrllib.PinnedModuleVersion, Controller: strings.TrimPrefix(ctrllib.PinnedControllerVersion, "v")},
-		controllertest.Version{Module: "0.2.0", Controller: "1.0.0-beta.8"},
+		controllertest.Version{Module: "0.1.5", Controller: "1.0.0-beta.8"},
 	)
 }
 
@@ -247,8 +247,8 @@ func TestRunControllerInstall_ResolvesThroughAMirrorOnly(t *testing.T) {
 	assert.Contains(t, logs.String(), "controller module opmodel.dev/modules/opm_controller "+ctrllib.PinnedModuleVersion+" (pinned; deploys opm-controller "+ctrllib.PinnedControllerVersion+")")
 
 	logs.Reset()
-	_ = installWithoutCluster(t, reg, installFlags{version: "0.2.0"})
-	assert.Contains(t, logs.String(), "opm_controller 0.2.0 (--version 0.2.0; deploys opm-controller v1.0.0-beta.8)")
+	_ = installWithoutCluster(t, reg, installFlags{version: "0.1.5"})
+	assert.Contains(t, logs.String(), "opm_controller 0.1.5 (--version 0.1.5; deploys opm-controller v1.0.0-beta.8)")
 }
 
 // An unreachable registry exits 3 and names the mirror fix.
