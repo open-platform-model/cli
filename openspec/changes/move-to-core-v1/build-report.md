@@ -164,3 +164,32 @@ The owner's standing answers of the V1 road cover these past-commit findings of 
 - Answer: past | 42dfc87be40bec7682c503bda716c06448bae7da | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
 - Answer: past | 3fca54b74fa7c5c7f4d49f878b81aa5ba0524490 | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
 - Answer: past | 09e1e3f7cd2731f3f7e925eabf752d85109b99d5 | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
+
+## Second fix round
+
+### Findings and routes
+
+The second verify pass, by another fresh reviewer, kept F1 and F3 open, added a breach of a written standard on the same three messages (they say what is missing but not how to fix it: `AGENTS.md`, Style; `CONSTITUTION.md`, principle IV), and found two doc texts: `references/cascade-wiring.md` said a `.github` change arrives "only" through a pin pull request, and `openspec/specs/instance-inventory/spec.md` named "core-v2 metadata". The owner's standing answer of stage 1 allows this second round.
+
+- The parent session corrected the text findings in `13146790` `docs(cascade): say that a cascade file change also moves the pin` and `33680e20` `docs(openspec): correct three texts of the plan after verify`: `references/cascade-wiring.md`, task 3.4 and the risk line of the design (the full cascade set runs with an empty CUE cache, and S2, S4 and S9 pass only after the merge), and a new delta spec `specs/instance-inventory/spec.md` with one line in the proposal.
+- The three messages (F1 and the breach): route Owner, then fixed in this change by the owner's answer (below).
+  - The fact first: `#IdentityPackage`, `#CatalogMemberFQNGate` and `#TraitOptionalGate` are defined in `opmodel.dev/core` `v1.2.0` and in no release of major 1 before it (read in the extracted modules `v1.1.0` and `v1.2.0` of the CUE module cache).
+  - Tests first: `5cc0a1f5` `test(publish): cover the fix the core schema refusals name` (Tests-For: verify). `TestModVet_CoreSchemaLacksIdentityPackage` in `internal/cmd/module/vet_test.go` and `TestRunPublish_CoreSchemaLacksADefinition` (three subtests) in `internal/cmdutil/publish_test.go` serve a made `opmodel.dev/core` `v1.2.0` from an in-memory registry with only some of the definitions, and assert exit 1 and the fix-naming text. No new seam. Red check: each failed on the assertion of the new text (`... requires a core schema that defines it" does not contain "... requires opmodel.dev/core v1.2.0 or later; check that the registry serves it"`).
+  - Code: `690b58be` `fix(publish): name the core release in the schema refusals`. Each message keeps its first half and ends `<command> requires opmodel.dev/core v1.2.0 or later; check that the registry serves it`. `design.md` and `proposal.md` now name the three messages and the comment in `internal/workflow/render/moduleref.go` as a decision of the owner made at verify. No doc quoted the old text.
+- F3, the three network cases until the merge: accepted in the approved plan (proposal, "A check that is not required stays red until the merge", and task 3.4 as the parent session corrected it).
+
+### Checks of the round
+
+Each check ran alone:
+
+- Test lock against `5cc0a1f5`: no test file differs.
+- `task test:unit` exit 0 (34 packages ok) and `env -u OPM_CONFIG go test ./tests/e2e/... -count=1 -timeout 25m` exit 0 (48 passed, 6 skipped: the two skew tests, and four tests with no reachable cluster). Both ran against a new registry of the build, `registry:2` as container `dc75f868062a` (`cli-move-build-registry3`) on `127.0.0.1:5078`, seeded with the tree's `testing.opmodel.dev` fixtures only.
+- `task check:commit` exit 0 (`0 issues.`, 70 passed) at `690b58be`.
+- The code writer's own `task lint` exited 201 with `panic: file requires newer Go version go1.27 (application built with go1.26)`: its shell ran the machine's golangci-lint 2.11.3 without the build's environment. The session's `task check:commit` ran golangci-lint 2.11.4 from the build's environment and passed.
+
+Check command: `task check:commit`, exit 0 at the fix commit of the second round
+
+### Answers
+
+- The owner's answer of 2026-12-14, in the Plannotator Inbox, to the question "Three error messages of the cli changed outside the plan. Which text do they get?": "Keep the rewording and name the fix: "... requires opmodel.dev/core v1.2.0 or later; check that the registry serves it"". This is the answer Fix it in this change, so it writes no record line; `690b58be` carries it out.
+- The three network cases S2, S4 and S9 of the full cascade set stay red until the merge: accepted in the approved plan, not a new answer.
