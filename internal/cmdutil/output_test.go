@@ -56,7 +56,7 @@ func TestPrintValidationError_KernelErrorGroupsPositions(t *testing.T) {
 	require.NoError(t, schema.Err())
 	src, err := k.LoadSourceFromBytes("values.cue", []byte("{\n\ttest: \"test\"\n\tmedia: test: \"test\"\n}\n"))
 	require.NoError(t, err)
-	_, cfgErr := k.ValidateConfigDetailed(schema, []kernel.Source{src})
+	cfgErr := k.ValidateConfigDetailed(schema, []kernel.Source{src})
 	require.Error(t, cfgErr)
 
 	logs, details := captureOutput(t, func() {

@@ -167,7 +167,7 @@ func run() error {
 		return fmt.Errorf("controller-path render: %w", err)
 	}
 
-	resources, err := object.Export(object.Resources(out.Compiled))
+	resources, err := object.Export(out.Compiled)
 	if err != nil {
 		return fmt.Errorf("controller-path export: %w", err)
 	}

@@ -184,7 +184,7 @@ func TestPrintValidationError_UsesGroupedFormatting(t *testing.T) {
 	}`))
 	require.NoError(t, err)
 
-	_, cfgErr := k.ValidateConfigDetailed(schema, []kernel.Source{src})
+	cfgErr := k.ValidateConfigDetailed(schema, []kernel.Source{src})
 	require.Error(t, cfgErr)
 
 	logs, details := captureValidationOutput(t, cfgErr)

@@ -1,0 +1,948 @@
+idea: "The cli builds on library 1.0.0-beta.13: the render output as JSON bytes and the one-result ValidateConfigDetailed, in one hand-made pull request that moves the pin, the code and the tests"
+idea_history: []
+claims:
+  - id: "c1"
+    claim: "Production code of the cli calls the removed names of the Kubernetes tier only in internal/workflow/render/render.go"
+    mark: true
+    source: "internal/workflow/render/render.go:266"
+    read_at: "c8d62cc8"
+  - id: "c2"
+    claim: "The YAML and JSON that the render commands print, and the objects that apply sends, come from the exported JSON of the tier, so a user sees the same bytes on library 1.0.0-beta.13"
+    mark: true
+    source: "evidence/01-equal-output"
+    read_at: "c8d62cc8"
+  - id: "c3"
+    claim: "The cli maps an export failure by its step to an exit code or a message that a user can see"
+    mark: false
+    source: "internal/workflow/render/render.go:314"
+    read_at: "c8d62cc8"
+  - id: "c4"
+    claim: "task -x deps:cascade moves the Go pin of library in go.mod and go.sum and nothing else when only library has a new release"
+    mark: false
+    source: ".tasks/cascade/cascade.sh:36"
+    read_at: "c8d62cc8"
+  - id: "c5"
+    claim: "The pin of the controller's install module moves by the cascade bot's rolling pull request, and this change builds green without moving it"
+    mark: true
+    source: ".tasks/cascade/cascade.sh:522"
+    read_at: "c8d62cc8"
+  - id: "c6"
+    claim: "Library v1.0.0-beta.13 is published as a Go module version"
+    mark: true
+    source: "go list -m github.com/open-platform-model/library@v1.0.0-beta.13 on 2026-12-14 at build start: the version resolves"
+    read_at: "e9c93c27"
+  - id: "c7"
+    claim: "The cli calls Kernel.ValidateConfigDetailed at two production sites and drops the merged value at both"
+    mark: true
+    source: "internal/cmd/module/vet.go:250"
+    read_at: "c8d62cc8"
+  - id: "c8"
+    claim: "No spec of the cli names object.Resource, Resources, an export step or the merged value of ValidateConfigDetailed"
+    mark: false
+    source: "openspec/specs/resource-conversion/spec.md:108"
+    read_at: "c8d62cc8"
+  - id: "c9"
+    claim: "The render-parity integration program reads kernel.Compiled.Value or the tier's Resource type"
+    mark: true
+    source: "tests/integration/render-parity/main.go:170"
+    read_at: "c8d62cc8"
+  - id: "c10"
+    claim: "The cli builds its printed output and the objects it applies from the decoded object of each exported entry, and reads no JSON bytes of an entry itself"
+    mark: true
+    source: "internal/workflow/render/render.go:274"
+    read_at: "c8d62cc8"
+  - id: "c11"
+    claim: "Two test files of the render workflow build the removed types by hand: digest_test.go builds object.Resource and render_test.go builds kernel.Compiled with a CUE value"
+    mark: true
+    source: "internal/workflow/render/digest_test.go:20"
+    read_at: "c8d62cc8"
+  - id: "c12"
+    claim: "Four tests call ValidateConfigDetailed; two of them read a field of the merged value (module_test.go and render_test.go of the render workflow) and two drop it"
+    mark: true
+    source: "internal/workflow/render/module_test.go:171"
+    read_at: "c8d62cc8"
+  - id: "c13"
+    claim: "Every export failure of the cli exits with the general error code and the words converting rendered resources, whatever the step"
+    mark: true
+    source: "internal/workflow/render/render.go:317"
+    read_at: "c8d62cc8"
+  - id: "c14"
+    claim: "The spec resource-conversion says that the cli wraps the compiled objects with object.Resources, and that an export failure names the failing resource"
+    mark: true
+    source: "openspec/specs/resource-conversion/spec.md:120"
+    read_at: "c8d62cc8"
+  - id: "c15"
+    claim: "The spec pkg-types names object.Resource as the resource wrapper of the library"
+    mark: true
+    source: "openspec/specs/pkg-types/spec.md:42"
+    read_at: "c8d62cc8"
+  - id: "c16"
+    claim: "The controller pin of the cli is module 0.2.0 with controller v1.0.0-beta.11, and module 0.2.1 was not released when the plan was written"
+    mark: true
+    source: "internal/controller/pin.go:8"
+    read_at: "c8d62cc8"
+  - id: "c17"
+    claim: "The check E2E (kind, embedded operator) is required and runs on a pull request that touches internal/controller or templates, on a cascade pull request and on a release pull request"
+    mark: true
+    source: "i2c.yaml:171"
+    read_at: "c8d62cc8"
+  - id: "c18"
+    claim: "The cascade task moves the library pin with go get and go mod tidy"
+    mark: true
+    source: ".tasks/cascade/cascade.sh:509"
+    read_at: "c8d62cc8"
+  - id: "c19"
+    claim: "The spec resource-conversion holds the requirement The CLI exports a render's compiled objects once, with the one scenario The digest and the apply objects come from one export"
+    mark: true
+    source: "openspec/specs/resource-conversion/spec.md"
+    read_at: "c8d62cc8"
+  - id: "c20"
+    claim: "The spec resource-conversion holds the requirement The applied objects and the render digest come from the same exported set, with the one scenario The render digest is the library's"
+    mark: true
+    source: "openspec/specs/resource-conversion/spec.md"
+    read_at: "c8d62cc8"
+  - id: "c21"
+    claim: "The spec resource-conversion holds the requirement An export failure exits with the general error code and names the failing resource, with the one scenario A failed export names the resource"
+    mark: true
+    source: "openspec/specs/resource-conversion/spec.md"
+    read_at: "c8d62cc8"
+  - id: "c22"
+    claim: "The spec pkg-types holds the requirement The Kubernetes object wrapper, the OPM label vocabulary and the kind-class weight table are the library's, with one scenario"
+    mark: true
+    source: "openspec/specs/pkg-types/spec.md"
+    read_at: "c8d62cc8"
+  - id: "c23"
+    claim: "The spec pkg-types holds the requirement There is no pkg/core and no pkg/resourceorder package, with the two scenarios External tool imports pkg/core and External tool imports pkg/resourceorder"
+    mark: true
+    source: "openspec/specs/pkg-types/spec.md"
+    read_at: "c8d62cc8"
+  - id: "c24"
+    claim: "The library's pull request that makes ValidateConfigDetailed return only an error is merged, and the release pull request of library 1.0.0-beta.13 is open"
+    mark: false
+    source: "https://github.com/open-platform-model/library/pull/276"
+    read_at: "e9c93c27"
+  - id: "c25"
+    claim: "The cli's previous pin move took the library with go get and go mod tidy, and listed the library as not checked"
+    mark: true
+    source: "openspec/changes/archive/2026-12-14-move-to-core-v1/tasks.md:19"
+    read_at: "c8d62cc8"
+  - id: "c26"
+    claim: "Library v1.0.0-beta.13 is released: its release pull request is merged and the GitHub release exists"
+    mark: true
+    source: "https://github.com/open-platform-model/library/releases/tag/v1.0.0-beta.13"
+    read_at: "e9c93c27"
+critical:
+  - behaviour: "The CLI exports a render's compiled objects once"
+    criterion: "public-contract"
+    why: "The objects that apply sends and the render digest that a cluster stores come from this read, and the controller compares the same digest."
+    by: "agent"
+    at: "2026-12-14T21:27:50Z"
+    dropped_by: null
+    dropped_why: null
+    dropped_at: null
+  - behaviour: "An export failure exits with the general error code and names the pair of the failing object"
+    criterion: "public-contract"
+    why: "A script that runs the cli reads the exit code of a failed command."
+    by: "agent"
+    at: "2026-12-14T21:27:50Z"
+    dropped_by: "agent"
+    dropped_why: "The requirement got a clearer name in the spec delta."
+    dropped_at: "2026-12-14T21:29:56Z"
+  - behaviour: "An export failure exits with the general error code and names the component and the transformer"
+    criterion: "public-contract"
+    why: "A script that runs the cli reads the exit code of a failed command."
+    by: "agent"
+    at: "2026-12-14T21:29:56Z"
+    dropped_by: null
+    dropped_why: null
+    dropped_at: null
+entries:
+  - id: "q1"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "question"
+    status: "settled"
+    opened_by: "idea"
+    replaces: null
+    asked: "2026-12-14T21:27:50Z"
+    question: "How does the cli follow the breaking releases of library?"
+    background: "Library 1.0.0-beta.12 and 1.0.0-beta.13 each remove Go API that the cli calls. The cascade bot moved the pin in its own pull request, and the bot cannot change code, so that pull request cannot build."
+    options:
+      a: "A hand-made pull request that moves the pin, the code and the tests together"
+      b: "Fix commits pushed to the branch of the bot's pull request"
+    pros:
+      a: "The change gets a plan review and a result review, as each change of this road does"
+      b: "One pull request less in the repo"
+    cons:
+      a: "The bot's pull request stays red until this one merges"
+      b: "A code move of this size rides a pull request that is made for pins, with no plan and no result review"
+    recommended: "a"
+    reason: "The owner decided it for both frontends, and the controller moved the same way."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "One pull request with a fix(deps) title; the bot's pull request closes or shrinks after the merge"
+    answer:
+      choice: "a"
+      text: null
+      why: "Plain pull requests, each with a plan review and a result review in this thread"
+      by: "owner"
+      rule: null
+      at: "2026-12-14T21:27:50Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q2"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "replaced"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-14T21:27:50Z"
+    question: "Which library release does the pull request pin?"
+    options:
+      a: "1.0.0-beta.13, so the cli takes both breaks at once: the render output as JSON bytes, and the validation method that returns only an error"
+      b: "1.0.0-beta.12 now, and 1.0.0-beta.13 in a second pull request"
+    cons:
+      b: "Two pull requests and two betas of the cli for one move, and the approved plan of the library says that the cli takes the second break in the same pull request"
+    recommended: "a"
+    reason: "One move of the pin, one review and one beta. Library 1.0.0-beta.13 was not published when this plan was written, so the build starts after its release."
+    predicted_answer: null
+    predicted_outcome: "go.mod names library v1.0.0-beta.13"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:27:50Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q3"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-14T21:27:50Z"
+    question: "What does a user of the cli see after the move?"
+    options:
+      a: "Nothing: the same printed YAML and JSON, the same applied objects, render digest and inventory, and the same exit codes"
+      b: "A breaking change, with an exclamation mark in the title and a migration note"
+    cons:
+      b: "No command, flag, output or exit code of a case that a user can reach changes; only the words of the error for an export that fails change, and no real render reaches that failure"
+    recommended: "a"
+    reason: "The cli reads only the decoded object of each exported entry, and a compare of four modules gave equal bytes on both library releases."
+    predicted_answer: null
+    predicted_outcome: "The title has no exclamation mark, and the next beta of the cli needs no migration note"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:27:50Z"
+    thoughts: null
+    evidence: "evidence/01-equal-output"
+    leads_to: "none"
+    doubt: "The words of the error for a failed export change, and a tool that matches the old words would miss it, although no real render reaches that failure."
+    observed: null
+  - id: "q4"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-14T21:27:50Z"
+    question: "Which pins does this pull request move?"
+    options:
+      a: "The library pin only; the pin of the controller's install module, with the CRDs that the cli embeds from it, stays for the bot's pull request"
+      b: "Every pin that the cascade task moves on the day of the build: the library, and the controller's install module 0.2.1 with its CRDs when that release is out"
+    cons:
+      b: "A second upstream, generated CRDs and the cluster test would ride a pull request about a library API, and the content of the pull request would depend on what is published on the day of the build"
+    recommended: "a"
+    reason: "The cli builds and its release-pin gate passes with the controller pin as it is. After this merge the bot's pull request holds the controller pin alone and can go green by itself."
+    predicted_answer: null
+    predicted_outcome: "The diff of go.mod holds one line; internal/controller is not touched; the cli's next beta waits for the bot's pull request, so that it ships the CRDs without enhancement citations"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:27:50Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: "The owner may want the controller pin with its clean CRDs in the same pull request, so that the cli needs one merge less before its next beta."
+    observed: null
+  - id: "q5"
+    type: "decision"
+    phase: "idea"
+    scope: "flow"
+    kind: "choice"
+    status: "settled"
+    opened_by: "idea"
+    replaces: null
+    asked: "2026-12-14T21:27:50Z"
+    question: "Where is this work tracked?"
+    options:
+      a: "On the tracker issue of the road to 1.0.0, open-platform-model/.github#38, with no enhancement entry"
+      b: "As an entry in the OpenSpec store of enhancements"
+    cons:
+      b: "The change follows a release of an upstream and designs no feature of several repos"
+    recommended: "a"
+    reason: "Each change of this road is tracked on that issue."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:27:50Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q6"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q2"
+    replaces: null
+    asked: "2026-12-14T21:28:08Z"
+    question: "Which parts does the change have?"
+    options:
+      a: "Four parts: the library pin; the render conversion, which reads the kernel's compiled objects and computes the render digest; the callers of the values validation in the vet command and in the render workflow; and the render-parity program of the integration tests"
+    cons: null
+    recommended: "a"
+    reason: "These are the places of the tree that name the removed API, and the tree builds only when all of them move."
+    predicted_answer: null
+    predicted_outcome: "One slice"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:08Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    kept:
+      - after: "q23"
+        why: "The pinned release is the same one, so the four parts are the same."
+        at: "2026-12-14T21:34:33Z"
+    observed: null
+  - id: "q7"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:08Z"
+    question: "Where do the tests of the render conversion go?"
+    options:
+      a: "Through the two functions of the render workflow package that read a render result: the export with the digest, and the refusal of duplicate identities"
+      b: "Through a full render of a module from a registry"
+    cons:
+      b: "A full render needs a registry, and it cannot make an export fail"
+    recommended: "a"
+    reason: "The unit tests of the package go there today, and they catch the order, the digest and the exit of a failed export."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:08Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q8"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:08Z"
+    question: "Where do the tests of the callers of the values validation go?"
+    options:
+      a: "Through the functions of the render workflow package that load, resolve and validate values, and through the print of a validation error in the command helpers"
+    cons: null
+    recommended: "a"
+    reason: "The tests of both packages go there today; only their calls of the kernel's method change."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:08Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q9"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:09Z"
+    question: "What proves the library pin?"
+    options:
+      a: "The test suite and the checks of the repo on the new pin, and the release-pin gate on the release pull request; the pin has no test of its own"
+    cons: null
+    recommended: "a"
+    reason: "A pin has no behaviour of its own. A wrong pin does not compile, or fails the gate."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:09Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q10"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:09Z"
+    question: "What proves the render-parity program?"
+    options:
+      a: "The program itself, in the fixtures job of every pull request, which compares the digest of a local render with the digest of a render from the registry"
+      b: "A unit test of the program"
+    cons:
+      b: "The program is a main package behind a build tag that the test command does not build; a unit test would test a copy"
+    recommended: "a"
+    reason: "The job runs the real program against a real registry on the pull request."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:09Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q11"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-14T21:28:09Z"
+    question: "What proves that the output keeps its bytes across the two library releases?"
+    options:
+      a: "No test: one compare of four modules, rendered by a binary of each pin, which the build repeats on the built branch against its base commit"
+      b: "A test that holds the output of the old release as golden files"
+    cons:
+      b: "Golden files of rendered objects change with every catalog release, so the test would fail for another reason than the one it names"
+    recommended: "a"
+    reason: "The library holds its own bytes equal to a pure CUE oracle on every shipped case, and the cli reads only the decoded object."
+    predicted_answer: null
+    predicted_outcome: "The seam map says: not proven by a test"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:09Z"
+    thoughts: null
+    evidence: "evidence/01-equal-output"
+    leads_to: "none"
+    doubt: "One compare of four small modules on one day stands in for a test, and a module with unusual numbers or very large objects was not rendered."
+    observed: null
+  - id: "q12"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:09Z"
+    question: "What proves that the cli keeps no object wrapper of its own?"
+    options:
+      a: "The lint rule that refuses the retired package paths, as today; the change corrects the words of two requirements and adds no test"
+    cons: null
+    recommended: "a"
+    reason: "The change alters only the name of the library type in the text of the two requirements."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:09Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q13"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q7"
+    replaces: null
+    asked: "2026-12-14T21:28:37Z"
+    question: "What does the render conversion take, now that the tier has no wrapper type?"
+    options:
+      a: "The export with the digest takes the kernel's compiled objects as the render result holds them, and keeps its name and its three results"
+      b: "A new result type of the cli that copies the fields of a compiled object"
+    cons:
+      b: "A copy of a library type in the cli is what the repo rule on the library forbids"
+    recommended: "a"
+    reason: "The library's export takes that list, and the function has one caller."
+    predicted_answer: null
+    predicted_outcome: "The call in the render workflow passes the list of the render result with no conversion"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:37Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q14"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q7"
+    replaces: null
+    asked: "2026-12-14T21:28:37Z"
+    question: "Which exit code and which words does an export failure get?"
+    options:
+      a: "As today: the general error code and the words converting rendered resources, followed by the library's error, which now names the component and the transformer of the object in place of the resource"
+      b: "The validation error code, because the kernel now makes the JSON and a failure of the read is close to a render failure"
+    cons:
+      b: "It changes an exit code that the spec of the cli fixes, for a failure that no real render reaches"
+    recommended: "a"
+    reason: "The spec fixes the general error code, and the cli passes the library's error on and reads no text of it."
+    predicted_answer: null
+    predicted_outcome: "One requirement of the spec is replaced: it says the component and the transformer where it said the resource"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:37Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q15"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "replaced"
+    opened_by: "q7"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "How do the tests of the render conversion build a compiled object?"
+    options:
+      a: "One helper of the test package keeps the CUE source text of each test and makes the JSON from it with CUE's own JSON export, the call that the kernel uses"
+      b: "Each test writes its object as a JSON literal"
+    cons:
+      b: "Thirteen objects would be written again by hand, and the tests would read less like the objects that a render gives"
+    recommended: "a"
+    reason: "The tests keep their inputs, and the two helpers of today become one."
+    predicted_answer: null
+    predicted_outcome: "digest_test.go and render_test.go share one helper"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q16"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q7"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "How does the test of a failed export make an object that fails?"
+    options:
+      a: "A compiled object whose JSON is a list, which is JSON and no object"
+    cons: null
+    recommended: "a"
+    reason: "Today's test uses a CUE value that is not concrete, and a compiled object holds no CUE value any more. The library names three inputs that fail the read: bytes that are no JSON, JSON that is no object, and a missing entry."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q17"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q8"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "How do the two tests that read a field of the merged value prove their fact, now that the validation returns only an error?"
+    options:
+      a: "Through the validation itself: the expected value goes in as one more values source, so a source that holds another value is refused as a conflict"
+      b: "The schema of the test pins the expected value"
+      c: "The tests drop the check of the value and keep the check that the validation passes"
+    cons:
+      b: "A schema that pins the value passes also when the source is missing, so the test could pass with nothing read"
+      c: "The two tests then no longer show that the values of the source reach the validation"
+    recommended: "a"
+    reason: "The library's own tests prove the same facts this way, and its plan names the trap of the pinned schema."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: "The pinned schema trap shows that a wrong form of this proof can pass with nothing read, and the writer of the tests picks the form for each of the two facts."
+    observed: null
+  - id: "q18"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q4"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "Which command moves the library pin?"
+    options:
+      a: "go get for the library at v1.0.0-beta.13, then task tidy: the two commands that the cascade task runs for the library"
+      b: "The cascade task as a whole, task -x deps:cascade"
+    cons:
+      b: "The task moves every pin that the cascade allows, so it would also move the pin of the controller's install module and the embedded CRDs, which this pull request leaves to the bot"
+    recommended: "a"
+    reason: "The pull request moves the library pin only."
+    predicted_answer: null
+    predicted_outcome: "go.mod changes in the library line, go.sum in the two library lines"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: "The repo rule says that pins move by the cascade task, and the owner may read it as a rule with no exception for a single pin."
+    observed: null
+  - id: "q19"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "Which type do the code commit and the pull request title take?"
+    options:
+      a: "fix(deps), with no exclamation mark: fix(deps): build the cli on library v1.0.0-beta.13"
+      b: "refactor, because no behaviour changes"
+    cons:
+      b: "A shipped pin releases, and a refactor title would cut no beta"
+    recommended: "a"
+    reason: "The release rules type a commit by what ships: a shipped pin is fix(deps), and the title check of the cli refuses a bare deps type."
+    predicted_answer: null
+    predicted_outcome: "The merge cuts cli 1.0.0-beta.16"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "rule"
+      rule: "i2c.yaml"
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q20"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "replaced"
+    opened_by: "q2"
+    replaces: null
+    asked: "2026-12-14T21:28:38Z"
+    question: "Does the new library version get a library check?"
+    options:
+      a: "No: it is OPM's own module, released by this road, and the version was not published when the plan was written; the plan lists it as not checked"
+      b: "Yes, after the release of the version"
+    cons:
+      b: "The check reads public registry facts to judge a library of another party, and the answer for OPM's own release would change nothing in the plan"
+    recommended: "a"
+    reason: "The controller's move of the same library took no check either."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:38Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    second_look: "q23"
+    observed: null
+  - id: "q21"
+    type: "decision"
+    phase: "idea"
+    scope: "slices"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q6"
+    replaces: null
+    asked: "2026-12-14T21:28:39Z"
+    question: "How is the change cut into slices?"
+    options:
+      a: "One slice: the tests first, then the pin, the code and the program in one commit"
+      b: "Two slices, one for each library release"
+    cons:
+      b: "The second slice would move the pin a second time, and the first would ship a pin that the pull request does not keep"
+    recommended: "a"
+    reason: "The tree builds only when every part has moved, so a smaller slice would not end green."
+    predicted_answer: null
+    predicted_outcome: "One task section"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:39Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q22"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "question"
+    status: "settled"
+    opened_by: "q7"
+    replaces: "q15"
+    asked: "2026-12-14T21:28:55Z"
+    question: "How do the tests of the render conversion build a compiled object?"
+    background: "Two test files of the render workflow build rendered objects by hand from CUE source text. The library type that held a CUE value is gone, and a compiled object now holds JSON bytes."
+    options:
+      a: "One helper of the test package keeps the CUE source text of each test and makes the JSON from it with CUE's own JSON export, the call that the kernel uses"
+      b: "Each test writes its object as a JSON literal"
+    pros:
+      a: "The tests keep their inputs, and the two helpers of today become one"
+      b: "No CUE in the tests of a read of JSON"
+    cons:
+      a: "The helper depends on the CUE SDK in a test file"
+      b: "Each object of the two test files would be written again by hand, and the tests would read less like the objects that a render gives"
+    recommended: "a"
+    reason: "The tests keep their inputs, and the two helpers of today become one."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "digest_test.go and render_test.go share one helper"
+    answer:
+      choice: "a"
+      text: null
+      why: "The tests keep their inputs, and the two helpers of today become one."
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:28:55Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q23"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "question"
+    status: "settled"
+    opened_by: "q1"
+    replaces: "q2"
+    asked: "2026-12-14T21:34:25Z"
+    question: "Which library release does the pull request pin?"
+    background: "Library 1.0.0-beta.12 gives each rendered object as JSON bytes. Library 1.0.0-beta.13 makes the validation method of the kernel return only an error. Both are published, and the cli pins 1.0.0-beta.11."
+    options:
+      a: "1.0.0-beta.13, so the cli takes both breaks at once"
+      b: "1.0.0-beta.12 now, and 1.0.0-beta.13 in a second pull request"
+    pros:
+      a: "One move of the pin, one review and one beta of the cli"
+      b: "Each pull request holds one break"
+    cons:
+      a: "One pull request holds two API changes of the library"
+      b: "Two pull requests and two betas of the cli for one move, and the approved plan of the library says that the cli takes the second break in the same pull request"
+    recommended: "a"
+    reason: "One move of the pin, one review and one beta. The version was published while this plan was written, and a trial build on it passed."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "go.mod names library v1.0.0-beta.13"
+    answer:
+      choice: "a"
+      text: null
+      why: "One move of the pin, one review and one beta. The version was published while this plan was written, and a trial build on it passed."
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:34:25Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q24"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "question"
+    status: "settled"
+    opened_by: "q2"
+    replaces: "q20"
+    asked: "2026-12-14T21:34:25Z"
+    question: "Does the new library version get a library check?"
+    background: "The library check reads public registry facts of a library that the design depends on. The library here is OPM's own Go module, and this road released the version."
+    options:
+      a: "No: it is OPM's own module, released by this road; the plan lists it as not checked"
+      b: "Yes, with the check script"
+    pros:
+      a: "No call to an outside service for a module that OPM writes and releases itself"
+      b: "The plan holds a sheet for every changed version"
+    cons:
+      a: "The plan holds no sheet for the version"
+      b: "The check reads public registry facts to judge a library of another party, and the answer for OPM's own release would change nothing in the plan"
+    recommended: "a"
+    reason: "The cli's previous move of the same library took no check either."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: "The cli's previous move of the same library took no check either."
+      by: "agent"
+      rule: null
+      at: "2026-12-14T21:34:25Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null

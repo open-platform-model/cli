@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	cueerrors "cuelang.org/go/cue/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	liberrors "github.com/open-platform-model/library/opm/errors"
 	"github.com/open-platform-model/library/opm/kernel"
 	"github.com/open-platform-model/library/opm/module"
 
@@ -166,13 +166,40 @@ func TestResolveModuleValues_FallbackDebugValues(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, values, 1)
 	assert.Equal(t, filepath.Join("mod", "debugValues"), values[0].Origin)
-	// A Source carries bytes the kernel compiles where it uses them: read the
-	// field's data back through the validation primitive.
-	merged, err := k.ValidateConfigDetailed(mod.ConfigSchema(), values)
+	// A Source carries bytes the kernel compiles where it uses them: prove the
+	// field's data through the validation primitive, with the expected value
+	// as one more source. An equal value unifies; another value conflicts,
+	// which only a debugValues source that reached the validation can cause.
+	schema := mod.ConfigSchema()
+	require.NoError(t, k.ValidateConfigDetailed(schema, values))
+	require.NoError(t, k.ValidateConfigDetailed(schema, withSource(t, k, values, "expect.cue", "replicas: 5")),
+		"the debugValues source holds replicas 5")
+	err = k.ValidateConfigDetailed(schema, withSource(t, k, values, "other.cue", "replicas: 6"))
+	requireConflict(t, err, "debugValues", "other.cue")
+}
+
+// withSource returns the sources followed by one more source built from the
+// given CUE text, in a new slice.
+func withSource(t *testing.T, k *kernel.Kernel, sources []kernel.Source, origin, data string) []kernel.Source {
+	t.Helper()
+	extra, err := k.LoadSourceFromBytes(origin, []byte(data))
 	require.NoError(t, err)
-	replicas, err := merged.LookupPath(cue.ParsePath("replicas")).Int64()
-	require.NoError(t, err)
-	assert.Equal(t, int64(5), replicas)
+	out := make([]kernel.Source, 0, len(sources)+1)
+	out = append(out, sources...)
+	return append(out, extra)
+}
+
+// requireConflict asserts that the validation refused the values as a
+// conflict between two sources, with a position in each named source.
+func requireConflict(t *testing.T, err error, sourceBases ...string) {
+	t.Helper()
+	require.Error(t, err, "a source with another value must be refused")
+	var cfgErr *liberrors.ConfigValidationError
+	require.ErrorAs(t, err, &cfgErr, "the refusal is the validation's, not a load failure")
+	assert.Contains(t, err.Error(), "conflicting values")
+	for _, base := range sourceBases {
+		assert.True(t, positionsName(err, base), "the conflict names a position in %s: %v", base, cueerrors.Positions(err))
+	}
 }
 
 // TestResolveModuleValues_NoDebugValues asserts the actionable error when
