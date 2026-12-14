@@ -7,5 +7,14 @@
     "result": "approve",
     "comments": [],
     "datetime": "2026-12-14T09:02:20Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["fix-round", "report", "open-finding"],
+    "reason": "Verify needed two fix rounds, the second for the three core schema messages by the owner's answer. The build report names one disputed test. One finding stands: the generated platforms CRD cites an enhancement, as main does already; the owner's answer on it is asked beside the review and is awaited before the merge. The owner approved the result in the Plannotator Inbox on 2026-12-14 with no line comment.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-14T13:42:47Z"
   }
 }
