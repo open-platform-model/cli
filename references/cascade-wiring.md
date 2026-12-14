@@ -34,6 +34,11 @@ The references are the two actions, the two reusable workflows, and the `ref:` o
 A `.github` change reaches the cli only through a PR titled `ci(deps): pin the cascade to .github
 <sha7>` that moves all five together. Dependabot ignores them.
 
+The `.github` commit also records the checksums of this repo's cascade files. A PR that changes a
+recorded cascade file moves the pinned commit in the same PR, to a commit that records the new
+checksum. The full cascade set fails, naming the file, when a recorded checksum differs from the
+file in the tree.
+
 ## The wiring check
 
 The wiring-check script in `.tasks/cascade/` is a byte-identical copy of the one in `.github`
