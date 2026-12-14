@@ -31,8 +31,9 @@ Every cascade reference names one `.github` `main` commit SHA, with the comment 
 The references are the two actions, the two reusable workflows, and the `ref:` of
 `cascade-task.yml`'s resolver checkout.
 
-A `.github` change reaches the cli only through a PR titled `ci(deps): pin the cascade to .github
-<sha7>` that moves all five together. Dependabot ignores them.
+A `.github` change reaches the cli through a PR titled `ci(deps): pin the cascade to .github
+<sha7>` that moves every reference together, or in the PR that changes a recorded cascade file (see
+below). Dependabot ignores the references.
 
 The `.github` commit also records the checksums of this repo's cascade files. A PR that changes a
 recorded cascade file moves the pinned commit in the same PR, to a commit that records the new
