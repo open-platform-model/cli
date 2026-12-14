@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0-beta.15](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.14...v1.0.0-beta.15) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* the cli builds on opmodel.dev/core at major 1, through the library release whose kernel is on core 1.2.0. Core 1.2.0 holds the same schema as core 2.0.0-beta.4, and the rendered objects are equal. No command, no flag and no exit code changes. To migrate: first, give each module core major 1 in its dependency list, through its own imports (opmodel.dev/core at major 1, v1.2.0 or later) or through a catalog on core 1 (opmodel.dev/catalogs/opm at v4.9.0 or later); without it a render fails with "import failed" at the instance that the cli makes, or with "cannot find module providing package". Second, move each platform directory, and the cluster Platform, to core 1 and to opmodel.dev/catalogs/opm at 4.9.0 or later; a platform on core 1 with an older catalog fails in the render with "output is not concrete", or does not build, and a platform module on core 1.1.0 is refused with the command that re-pins it. Third, a published module renders with this cli only from a release that holds core major 1, at v1.2.0 or later, in its dependency list; with no version named, the cli can take a release of the old generation, and the error then names an identity mismatch, not the cause. Fourth, "opm controller install" installs the controller that is built on core 1 (install module 0.2.0, controller 1.0.0-beta.11); move the cluster Platform to catalog 4.9.0 or later with it. Fifth, a registry mirror must hold opmodel.dev/core at v1.2.0.
+
+### Features
+
+* build the cli on core 1.2.0 ([#420](https://github.com/open-platform-model/cli/issues/420)) ([6038f46](https://github.com/open-platform-model/cli/commit/6038f46cee02f58ce1f977904a93cf3b8201850f))
+
 ## [1.0.0-beta.14](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.13...v1.0.0-beta.14) (2026-12-13)
 
 
