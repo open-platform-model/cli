@@ -276,7 +276,7 @@ func identitySchemaForVet(cfg *config.GlobalConfig) (*kernel.Kernel, cue.Value, 
 	if !identitySchema.Exists() {
 		return nil, cue.Value{}, &opmexit.ExitError{
 			Code: opmexit.ExitGeneralError,
-			Err:  fmt.Errorf("resolved core schema (%s) does not define #IdentityPackage; vet requires a core v2 schema", k.SchemaCache().ResolvedVersion()),
+			Err:  fmt.Errorf("resolved core schema (%s) does not define #IdentityPackage; vet requires a core schema that defines it", k.SchemaCache().ResolvedVersion()),
 		}
 	}
 	return k, identitySchema, nil

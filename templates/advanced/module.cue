@@ -15,7 +15,7 @@ package advanced
 import (
 	"strings"
 
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 	res "opmodel.dev/catalogs/opm/resources/v1beta1"
 
 	id "opmodel.dev/templates/advanced/identity"

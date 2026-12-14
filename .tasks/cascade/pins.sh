@@ -56,5 +56,5 @@ fi
 rep=templates/minimal/cue.mod/module.cue
 if has "$rep"; then
   row opmodel.dev/catalogs/opm@v4 "opm catalog" "$(read_file "$rep" | cue_dep_v opmodel.dev/catalogs/opm@v4)"
-  row opmodel.dev/core@v2 core "$(read_file "$rep" | cue_dep_v opmodel.dev/core@v2)"
+  row opmodel.dev/core@v1 core "$(read_file "$rep" | cue_dep_v opmodel.dev/core@v1)"
 fi

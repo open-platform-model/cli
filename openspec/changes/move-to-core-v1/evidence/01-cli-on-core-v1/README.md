@@ -154,6 +154,34 @@ All with the trial binary, or with a binary of `main` plus the new library alone
 
 So an older catalog for the skew tests exists only as a platform that is wholly on core 2. That pairing, a platform on core 2 under a kernel on core 1, is what library's planned plain refusal ends.
 
+## 12. The record of the build: the renders of the built branch
+
+`opm module build <dir>` with the cli of `main` on `main`, and with the cli of the built branch on the built branch. Each side resolves the module's dependencies from its own tree.
+
+| Side | Commit | Library | Core | Catalog |
+| --- | --- | --- | --- | --- |
+| `main` | `659500a4` | `v1.0.0-beta.10` | `v2.0.0-beta.4` | `v4.8.0` |
+| built branch | the working tree of the built change | `v1.0.0-beta.11` | `v1.2.0` | `v4.9.0` |
+
+The `main` side resolved every dependency from GHCR. The built side resolved `testing.opmodel.dev` from a registry seeded from the tree's fixtures, and everything else from GHCR. All ten renders exit 0.
+
+| Module | `main` | Built branch | Difference |
+| --- | --- | --- | --- |
+| `tests/integration/module-apply/testdata` | `1200b8d4b01abd25eb659da636e000e90b8e8f698a445556e326811dce71e910` | `1200b8d4b01abd25eb659da636e000e90b8e8f698a445556e326811dce71e910` | none |
+| `tests/fixtures/modules/podinfo` | `bbf282b8000aa6a63790f65a3fa3615d5bc24a917feb5269125568ba39ceabfb` | `445b8f1b0bb377af45a5f8bf6a79855ca33ec033d23d2c455e8e452fa39aad35` | 2 lines |
+| `templates/minimal` | `1a08b9fcfb39e7d011f19e7476865af737c73516e68d86d4fa02bbef596d4794` | `f0a12f5a5b1b3abce2d86dcd956b28ec92db76fdffdd904b12c0aeda9fc9ea78` | 1 line |
+| `templates/standard` | `1dd112d1d439446a0b7cdee07eb7ee5d277382dd16c05e096a5171d6535cca0c` | `f041776366324fac1324750eff31c30fe70c32be971de83fe5e206d1657098e8` | 2 lines |
+| `templates/advanced` | `c16b3c50b0af42200e468e7977da7d568c08aa1d61627cfb41a53155b3dab936` | `57ca82e8dcadea953c6e058f2289789a5aadf9a664e7fa408291018a5e213c4b` | 12 lines |
+
+The lines that differ, as `main` then the built branch:
+
+- `tests/fixtures/modules/podinfo`: `module.opmodel.dev/version: 0.1.15` becomes `0.1.16`, on 2 lines.
+- `templates/minimal`: `module.opmodel.dev/version: 1.0.6` becomes `1.0.7`, on 1 line.
+- `templates/standard`: the same label, `1.0.6` becomes `1.0.7`, on 2 lines.
+- `templates/advanced`: the same label, `1.0.6` becomes `1.0.7`, on 8 lines, and `app.kubernetes.io/version: 1.0.6` becomes `1.0.7`, on 4 lines.
+
+Every line that differs holds the module's own version, which the cascade task advanced by one patch. No other byte differs, and the four hashes of the changed renders are the same as in section 8.
+
 ## Not measured
 
 - The step that writes the two consumers' module files from a registry that holds `podinfo@v0.1.16` (`hack/fixtures.sh seed`, then `consumers` with `FIX=1`). A hand edit stood in for it in the scratch clone.

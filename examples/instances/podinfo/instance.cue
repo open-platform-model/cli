@@ -1,4 +1,4 @@
-// podinfo instance example (opmodel.dev/core@v2).
+// podinfo instance example (opmodel.dev/core@v1).
 // Imports the neutral podinfo test module
 // (testing.opmodel.dev/modules/cli/podinfo@v0) and binds it to a #ModuleInstance.
 // Renders a Deployment + Service with HTTP liveness/readiness probes.
@@ -8,7 +8,7 @@
 package podinfo
 
 import (
-	core "opmodel.dev/core@v2"
+	core "opmodel.dev/core@v1"
 	podinfo "testing.opmodel.dev/modules/cli/podinfo@v0"
 )
 
