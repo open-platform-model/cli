@@ -1,11 +1,11 @@
-// Vet fixture on the current schema line (opmodel.dev/core@v2). A structurally
+// Vet fixture on the current schema line (opmodel.dev/core@v1). A structurally
 // valid #Module that defines #config with a default for every field, pins no
 // catalog and has no components: `opm module vet` passes its identity and
 // #config checks and renders zero objects against a platform generated from
 // its own deps, the verdict build reaches for the same input.
 package simple_module
 
-import m "opmodel.dev/core@v2"
+import m "opmodel.dev/core@v1"
 
 m.#Module
 

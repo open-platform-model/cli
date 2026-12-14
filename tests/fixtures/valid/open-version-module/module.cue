@@ -6,7 +6,7 @@
 package open_version_module
 
 import (
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 
 	id "example.com/modules/open_version_module/identity"
 )

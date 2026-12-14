@@ -9,7 +9,7 @@
 // kernel render paths over the SAME fixture, not from matching the controller's
 // copy.
 //
-// Stateless web example module (opmodel.dev/core@v2). Renders a Deployment +
+// Stateless web example module (opmodel.dev/core@v1). Renders a Deployment +
 // Service via the catalog's deployment- and service-transformers, with an HTTP
 // livenessProbe (/healthz) and readinessProbe (/readyz) on the podinfo HTTP
 // port (9898). Serves as a real-world "getting started" example a newcomer can
@@ -19,7 +19,7 @@ package podinfo
 import (
 	"strings"
 
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 	res "opmodel.dev/catalogs/opm/resources/v1beta1"
 
 	id "testing.opmodel.dev/modules/cli/podinfo/identity"

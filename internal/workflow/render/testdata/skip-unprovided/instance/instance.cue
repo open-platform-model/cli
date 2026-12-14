@@ -4,7 +4,7 @@
 package instance
 
 import (
-	core "opmodel.dev/core@v2"
+	core "opmodel.dev/core@v1"
 	demo "example.com/modules/backup_demo@v0"
 )
 

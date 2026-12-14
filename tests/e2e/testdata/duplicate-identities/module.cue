@@ -8,7 +8,7 @@ package dupidentities
 import (
 	"strings"
 
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 	res "opmodel.dev/catalogs/opm/resources/v1beta1"
 
 	id "test.example.com/dupidentities/identity"

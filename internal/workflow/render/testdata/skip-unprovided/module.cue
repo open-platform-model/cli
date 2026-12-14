@@ -10,7 +10,7 @@
 package backup_demo
 
 import (
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 	bp "opmodel.dev/catalogs/opm/blueprints/v1beta1"
 	res "opmodel.dev/catalogs/opm/resources/v1beta1"
 	tra "opmodel.dev/catalogs/opm/traits/v1alpha1"
