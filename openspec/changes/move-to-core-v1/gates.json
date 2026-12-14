@@ -1,0 +1,11 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["assumption", "contract"],
+    "reason": "The change is breaking, and the plan rested on three choices that no answer of the owner had settled: a local registry for the test fixtures, a first task section that does not leave the default branch releasable by itself, and a misleading error for a fleet module with no version given. The owner approved the plan in the Plannotator Inbox on 2026-12-14 with approve and build the first slice now, gave no line comment, and answered each of the three as the plan had chosen.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-14T09:02:20Z"
+  }
+}
