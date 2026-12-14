@@ -247,7 +247,7 @@ func validateVetValues(k *kernel.Kernel, mod *module.Module, modName string, sou
 			Err:  fmt.Errorf("module does not define #config; values files cannot be validated"),
 		}
 	}
-	if _, cfgErr := k.ValidateConfigDetailed(configSchema, sources); cfgErr != nil {
+	if cfgErr := k.ValidateConfigDetailed(configSchema, sources); cfgErr != nil {
 		err := fmt.Errorf("module %q: values do not satisfy #config: %w", modName, cfgErr)
 		cmdutil.PrintValidationError("values do not satisfy #config", err)
 		return &opmexit.ExitError{

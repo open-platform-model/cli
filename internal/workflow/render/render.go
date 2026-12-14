@@ -263,7 +263,7 @@ func renderInstance(
 		output.Warn(w)
 	}
 
-	exported, renderDigest, err := exportAndDigest(object.Resources(out.Compiled))
+	exported, renderDigest, err := exportAndDigest(out.Compiled)
 	if err != nil {
 		return nil, err
 	}
@@ -308,11 +308,12 @@ func refuseDuplicateIdentities(out *kernel.RenderResult) error {
 // exportAndDigest exports the render's objects with exactly one
 // object.Export and computes the library's shared render digest over the
 // same exported set, so the digest and the apply objects come from one
-// export (enhancement 0012). The exported objects keep the input order. Both
-// failures exit with the general error code; a digest failure is
-// unreachable after a successful export.
-func exportAndDigest(resources []*object.Resource) ([]object.Exported, string, error) {
-	exported, err := object.Export(resources)
+// export (enhancement 0012). The kernel has already made the JSON of each
+// compiled object, so the export only decodes it. The exported objects keep
+// the input order. Both failures exit with the general error code; a digest
+// failure is unreachable after a successful export.
+func exportAndDigest(compiled []*kernel.Compiled) ([]object.Exported, string, error) {
+	exported, err := object.Export(compiled)
 	if err != nil {
 		return nil, "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("converting rendered resources: %w", err)}
 	}

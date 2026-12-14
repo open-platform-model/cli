@@ -258,6 +258,5 @@ func validateValuesFiles(k *kernel.Kernel, configSchema cue.Value, sources []ker
 	if !configSchema.Exists() {
 		return fmt.Errorf("module does not define #config; values files cannot be validated")
 	}
-	_, err := k.ValidateConfigDetailed(configSchema, sources)
-	return err
+	return k.ValidateConfigDetailed(configSchema, sources)
 }
