@@ -135,7 +135,9 @@ Every changed line holds the module's own version, which the cascade task advanc
 | `main` | `Resolved ... -> v1 1.0.6 (highest major on core v2)`, renders |
 | trial | `Resolved ... -> v0 0.1.1 (highest major on core v1)`, `skipped v1: requires core v2`, then `render failed error="identity mismatch at path ..."` |
 
-The walk does what its spec says. Until a module has a release on core 1.2.0, the walk of a cli on core 1 passes its newest major and takes a release of the old generation, which does not render.
+With `--version 1.0.6` the trial binary prints `Resolved ... -> v1 1.0.6 (pinned)` and then fails with `import failed ... opm-synth-instance ... instance.cue:4:2`, exit 2.
+
+The walk does what its spec says. Until a module has a release on core 1.2.0, no release of it renders with a cli on core 1. With no version, the walk passes its newest major and takes a release of the old generation, so the error names an identity mismatch and not the cause.
 
 ## 11. A cli on core 1 with something on core 2
 

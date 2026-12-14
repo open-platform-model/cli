@@ -194,7 +194,7 @@ entries:
     phase: "idea"
     scope: "product"
     kind: "choice"
-    status: "settled"
+    status: "replaced"
     opened_by: "q1"
     replaces: null
     asked: "2026-12-14T08:36:12Z"
@@ -747,6 +747,49 @@ entries:
     evidence: "evidence/01-cli-on-core-v1"
     leads_to: "none"
     doubt: "The skew warning and the skew refusal have no test through a real render until a catalog release after 4.9.0 exists, and nothing forces the tests back on at that point but their own condition."
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q21"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "question"
+    status: "settled"
+    opened_by: "q1"
+    replaces: "q3"
+    asked: "2026-12-14T08:58:06Z"
+    question: "Until a published module has a release on core 1.2.0, a cli on core 1 renders no release of it, and with no version it takes an old release and fails with an identity error. What does the change do about it?"
+    background: "With no version selector, a command walks the majors of a published module and takes the newest one on the core major of the cli. Every fleet release of today names core 2 alone, and old releases of the first generation name core 1."
+    options:
+      a: "Nothing in the code: the walk keeps its rule, and the breaking note says both effects"
+      b: "The walk also passes a release whose core is older than the kernel reads, in this change"
+    pros:
+      a: "The walk does what its spec says, the owner accepted the window for the betas, and the fleets move at the next stage of the road."
+      b: "A user who names no version gets an error that names the cause."
+    cons:
+      a: "Until a fleet module has a release on core 1.2.0, a user who names no version gets an identity error that does not name the cause."
+      b: "It changes a specified command inside a move of pins, and no version of the module renders either way."
+    recommended: "a"
+    reason: "No code change makes a fleet release of today render with a cli on core 1; only the wording of one error is at stake, and it ends for a module with its first release on core 1.2.0."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "The breaking note says that a published module renders only from a release that holds core 1.2.0 or later."
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-14T08:58:06Z"
+    thoughts: null
+    evidence: "evidence/01-cli-on-core-v1"
+    leads_to: "none"
+    doubt: "Until a fleet module has a release on core 1.2.0, a user who names no version gets an old release and an identity error that does not name the cause."
     observed: null
     asked_in:
       via: "chat"

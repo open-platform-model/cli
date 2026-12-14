@@ -10,12 +10,6 @@ The ledger tool printed this file from questions.yaml. Do not edit it: the next 
 
 **Doubt:** The pull request stays open until the controller has released and published its install module on core 1, and the branch can age while main and the catalog move under it.
 
-### With no version selector, a cli on core 1 passes a module major that is built on core 2 and takes an older major. What does the change do about it?
-
-> Nothing in the code: the walk keeps its rule, and the breaking note names the effect and the way around it
-
-**Doubt:** Until a fleet module has a release on core 1.2.0, a user who names no version gets an old release and an identity error that does not name the cause.
-
 ### Where do the tests of the cascade task and the pin report go?
 
 > Through task -x deps:cascade and the pin report script, run by the suite task -x deps:cascade:test, and through the wiring check
@@ -34,15 +28,21 @@ The ledger tool printed this file from questions.yaml. Do not edit it: the next 
 
 **Doubt:** The skew warning and the skew refusal have no test through a real render until a catalog release after 4.9.0 exists, and nothing forces the tests back on at that point but their own condition.
 
+### Until a published module has a release on core 1.2.0, a cli on core 1 renders no release of it, and with no version it takes an old release and fails with an identity error. What does the change do about it?
+
+> Nothing in the code: the walk keeps its rule, and the breaking note says both effects
+
+**Doubt:** Until a fleet module has a release on core 1.2.0, a user who names no version gets an old release and an identity error that does not name the cause.
+
 ## Product design
 
 | Decision | Decided | By |
 | --- | --- | --- |
 | What does the move of the cli to core 1 hold, and in how many pull requests? | One pull request: the library release on core 1, catalog 4.9.0, the templates, the fixtures, the cascade key, the hold removed, and the controller pin on the install module on core 1 | agent |
 | What does the change leave out? | The plain refusal for a tool and a catalog on different core majors, library's render output as plain data, the catalog's pin of the new cli, the fleets and the 1.0.0 release stay out | agent |
-| With no version selector, a cli on core 1 passes a module major that is built on core 2 and takes an older major. What does the change do about it? | Nothing in the code: the walk keeps its rule, and the breaking note names the effect and the way around it | agent |
 | Where does the build get the new version of the podinfo fixture before the merge? | From a registry on the build machine that holds only testing.opmodel.dev fixtures, seeded from the tree, as the repo's own pull request tests do | agent |
 | What do the two e2e tests of version skew use as the older catalog build? | They name catalog 4.9.0 as the older build and skip with that reason while the examples pin 4.9.0; they run again when the examples pin a later catalog | agent |
+| Until a published module has a release on core 1.2.0, a cli on core 1 renders no release of it, and with no version it takes an old release and fails with an identity error. What does the change do about it? | Nothing in the code: the walk keeps its rule, and the breaking note says both effects | agent |
 
 ### What does the move of the cli to core 1 hold, and in how many pull requests?
 
@@ -68,18 +68,6 @@ The ledger tool printed this file from questions.yaml. Do not edit it: the next 
 
 ---
 
-### With no version selector, a cli on core 1 passes a module major that is built on core 2 and takes an older major. What does the change do about it?
-
-> Nothing in the code: the walk keeps its rule, and the breaking note names the effect and the way around it
-
-**Why:** The walk does what its spec says, and the fleets move to core 1 as the next stage of the road. A module release on core 1.2.0 ends the effect for that module.
-
-**Not chosen:**
-
-- The walk refuses when it would pass a newer major on another core major: It changes a specified command inside a move of pins, and it would refuse modules that render today on an older major.
-
----
-
 ### Where does the build get the new version of the podinfo fixture before the merge?
 
 > From a registry on the build machine that holds only testing.opmodel.dev fixtures, seeded from the tree, as the repo's own pull request tests do
@@ -102,6 +90,18 @@ The ledger tool printed this file from questions.yaml. Do not edit it: the next 
 
 - They use the dev build v4.8.0-0.dev.1797176080.gc69a261, which is on core 1 and older than 4.9.0: A test would rest on a dev build, and no rule says that a dev build stays in the registry.
 - They use a platform that is wholly on core 2, with catalog 4.8.0: A platform on core 2 under a kernel on core 1 is the pairing that library's planned plain refusal ends, so the tests would break in a pull request of the cascade bot.
+
+---
+
+### Until a published module has a release on core 1.2.0, a cli on core 1 renders no release of it, and with no version it takes an old release and fails with an identity error. What does the change do about it?
+
+> Nothing in the code: the walk keeps its rule, and the breaking note says both effects
+
+**Why:** No code change makes a fleet release of today render with a cli on core 1; only the wording of one error is at stake, and it ends for a module with its first release on core 1.2.0.
+
+**Not chosen:**
+
+- The walk also passes a release whose core is older than the kernel reads, in this change: It changes a specified command inside a move of pins, and no version of the module renders either way.
 
 ---
 
