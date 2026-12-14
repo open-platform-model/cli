@@ -55,8 +55,8 @@ func testSource(t *testing.T, registry string) Source {
 // path; this pins that the in-memory registry answers the way GHCR does.
 func TestModuleVersions_MajorFreePathListsEveryMajor(t *testing.T) {
 	src := testRegistry(t,
-		testModule{"example.com/modules/web_app@v0", "v0.3.0", "v2"},
-		testModule{"example.com/modules/web_app@v1", "v1.0.4", "v2"},
+		testModule{"example.com/modules/web_app@v0", "v0.3.0", "v1"},
+		testModule{"example.com/modules/web_app@v1", "v1.0.4", "v1"},
 	)
 	versions, err := src.ModuleVersions(context.Background(), "example.com/modules/web_app")
 	require.NoError(t, err)

@@ -39,7 +39,7 @@ func TestRewriteSelfImports(t *testing.T) {
 			"module.cue": `package standard
 
 import (
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 
 	id "opmodel.dev/templates/standard/identity"
 )
@@ -71,7 +71,7 @@ ModulePath: "opmodel.dev/templates/standard@v1"
 		assert.Equal(t, `package standard
 
 import (
-	m "opmodel.dev/core@v2"
+	m "opmodel.dev/core@v1"
 
 	id "example.com/modules/my_app/identity"
 )

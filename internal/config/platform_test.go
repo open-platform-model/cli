@@ -179,7 +179,7 @@ func TestBuildPlatformModule_KeyImportDriftNamesTheEntry(t *testing.T) {
 	cuePath := filepath.Join(dir, "platform.cue")
 	content, err := os.ReadFile(cuePath)
 	require.NoError(t, err)
-	const rekeyed = "opmodel.dev/core@v2"
+	const rekeyed = "opmodel.dev/core@v1"
 	drifted := strings.Replace(string(content), `"`+DefaultCatalogPath+`": #catalog: opm`, `"`+rekeyed+`": #catalog: opm`, 1)
 	require.NotEqual(t, string(content), drifted)
 	require.NoError(t, os.WriteFile(cuePath, []byte(drifted), 0o600))

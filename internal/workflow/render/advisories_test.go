@@ -19,7 +19,7 @@ func TestFormatAdvisories_WordsBothRows(t *testing.T) {
 			"web": {"opmodel.dev/catalogs/opm/traits/expose@v1"},
 		},
 		ResolvedVersions: []kernel.ResolvedVersion{
-			{Path: "opmodel.dev/core@v2", ModuleVersion: "v2.0.0-alpha.6", PlatformVersion: "v2.0.0-alpha.6"},
+			{Path: "opmodel.dev/core@v1", ModuleVersion: "v1.0.0-alpha.6", PlatformVersion: "v1.0.0-alpha.6"},
 			{Path: "opmodel.dev/catalogs/opm@v4", ModuleVersion: "v4.1.0", PlatformVersion: "v4.0.1", Newer: true},
 		},
 	}

@@ -39,7 +39,7 @@ func TestRegistryConfigured(t *testing.T) {
 }
 
 func TestNoRegistryError_NamesTheCauseAndTheNextStep(t *testing.T) {
-	cause := errors.New("module opmodel.dev/core@v2.0.0-beta.4: module not found")
+	cause := errors.New("module opmodel.dev/core@v1.2.0: module not found")
 	dir := t.TempDir()
 
 	missing := NewNoRegistryError("loading core schema", filepath.Join(dir, "config.cue"), cause)

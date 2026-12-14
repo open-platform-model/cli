@@ -17,8 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/semver"
 
-	"github.com/open-platform-model/library/opm/schema"
-
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/platform"
@@ -71,10 +69,23 @@ func makeWritable(dir string) {
 	})
 }
 
-// olderCatalogPin is a published build of the abstraction catalog that is
-// older than the build the examples module requires (examples/cue.mod pins
-// v4.0.1 or newer), so a platform pinning it exhibits catalog version skew.
-const olderCatalogPin = "v4.0.0"
+// olderCatalogPin is the oldest published build of the abstraction catalog
+// that is built on core major 1. A platform pinning it exhibits catalog
+// version skew against an examples module that requires a newer build. Every
+// build before it is on core 2, so while the examples module pins this build
+// or an older one, no build older than the examples' pin exists to skew
+// against.
+const olderCatalogPin = "v4.9.0"
+
+// skipWithoutOlderCatalog skips a skew test while the build the examples
+// module requires is not newer than olderCatalogPin: the skew needs a
+// platform on a build older than the module's.
+func skipWithoutOlderCatalog(t *testing.T, required string) {
+	t.Helper()
+	if semver.Compare(required, olderCatalogPin) <= 0 {
+		t.Skipf("no catalog build older than %s exists on core 1 to skew against (the examples pin %s)", olderCatalogPin, required)
+	}
+}
 
 // hackPlatformPath is the repo's maintained platform module, the one the
 // kind dev flow mirrors into the cluster Platform.
@@ -200,8 +211,9 @@ func TestE2E_InstanceBuild_LayersValuesFile(t *testing.T) {
 func TestE2E_InstanceBuild_SkewWarnsByDefault(t *testing.T) {
 	repoRoot, instanceFile := podinfoExample(t)
 	home := seedRenderHome(t)
-	platformDir := seedSkewPlatform(t)
 	required := examplesCatalogPin(t, repoRoot)
+	skipWithoutOlderCatalog(t, required)
+	platformDir := seedSkewPlatform(t)
 
 	stdout, stderr, err := runOPMWithEnv(t, t.TempDir(), home, 180*time.Second,
 		"instance", "build", instanceFile, "--platform", platformDir)
@@ -223,8 +235,9 @@ func TestE2E_InstanceBuild_SkewWarnsByDefault(t *testing.T) {
 func TestE2E_InstanceBuild_SkewRefusedByConfig(t *testing.T) {
 	repoRoot, instanceFile := podinfoExample(t)
 	home := seedRenderHome(t)
-	platformDir := seedSkewPlatform(t)
 	required := examplesCatalogPin(t, repoRoot)
+	skipWithoutOlderCatalog(t, required)
+	platformDir := seedSkewPlatform(t)
 
 	configPath := filepath.Join(home, ".opm", "config.cue")
 	refusing := strings.Replace(config.DefaultConfigTemplate, `skewPolicy: "warn"`, `skewPolicy: "refuse"`, 1)
@@ -257,11 +270,11 @@ func TestE2E_InstanceBuild_OlderCorePlatformIsARepin(t *testing.T) {
 	platformDir := t.TempDir()
 	writeE2EFile(t, filepath.Join(platformDir, "cue.mod", "module.cue"), `module: "testing.opmodel.dev/platforms/older-core@v0"
 language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "v2.0.0-alpha.11"
+deps: "opmodel.dev/core@v1": v: "v1.1.0"
 `)
 	writeE2EFile(t, filepath.Join(platformDir, "platform.cue"), `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "older-core"
@@ -276,15 +289,16 @@ type: "kubernetes"
 	assert.Empty(t, stdout, "nothing is rendered when the render is refused before staging")
 	assert.Contains(t, stderr, "render failed")
 	assert.Contains(t, stderr, "providedBy")
-	assert.Contains(t, stderr, schema.ProvidedBySince)
+	assert.Contains(t, stderr, "1.2.0")
 	assert.Contains(t, stderr, "the platform module at "+platformDir)
 	// The re-pin names the core release the kernel was verified against.
-	assert.Contains(t, stderr, "cue mod get opmodel.dev/core@"+schema.DefaultSchemaVersion())
+	assert.Contains(t, stderr, "cue mod get opmodel.dev/core@v1.2.0")
 }
 
-// collisionCorePin is the first core release that evaluates a platform whose
-// enabled entries share contract keys, reporting them as collisions.
-const collisionCorePin = "v2.0.0-alpha.13"
+// collisionCorePin is the core release that evaluates a platform whose
+// enabled entries share contract keys, reporting them as collisions. It is
+// the pin of the tree, the floor of core major 1.
+const collisionCorePin = "v1.2.0"
 
 // shadowCatalogEntry is a second registry entry listing a hand-authored
 // member under the opm catalog's container resource FQN. The member is
@@ -323,7 +337,7 @@ func seedCollidingPlatform(t *testing.T) string {
 	modFile := filepath.Join(dir, filepath.FromSlash(config.PlatformModuleFileName))
 	content, err := os.ReadFile(modFile)
 	require.NoError(t, err)
-	corePin := modDeps(t, modFile)["opmodel.dev/core@v2"]
+	corePin := modDeps(t, modFile)["opmodel.dev/core@v1"]
 	require.NotEmpty(t, corePin, "hack/platform must pin core")
 	if semver.Compare(corePin, collisionCorePin) < 0 {
 		repinned := strings.Replace(string(content), `v: "`+corePin+`"`, `v: "`+collisionCorePin+`"`, 1)

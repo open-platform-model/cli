@@ -48,13 +48,13 @@ func (f *fakeModFiles) ModFile(_ context.Context, mv module.Version) (*modfile.F
 func fixtureGraph() *fakeModFiles {
 	return &fakeModFiles{graph: map[string][]platformmodule.Dep{
 		"opmodel.dev/core@" + schema.DefaultSchemaVersion(): nil,
-		"opmodel.dev/core@v2.0.0-alpha.6":                   nil,
+		"opmodel.dev/core@v1.0.0-alpha.6":                   nil,
 		"opmodel.dev/catalogs/opm@v4.0.1": {
 			{Path: "cue.dev/x/k8s.io@v0", Version: "v0.10.0"},
-			{Path: platformmodule.CorePath, Version: "v2.0.0-alpha.6"},
+			{Path: platformmodule.CorePath, Version: "v1.0.0-alpha.6"},
 		},
 		"example.com/catalogs/extra@v1.0.0-alpha.2": {
-			{Path: platformmodule.CorePath, Version: "v2.0.0-alpha.6"},
+			{Path: platformmodule.CorePath, Version: "v1.0.0-alpha.6"},
 		},
 		"cue.dev/x/k8s.io@v0.10.0": nil,
 	}}

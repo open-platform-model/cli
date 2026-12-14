@@ -45,12 +45,12 @@ func writeInitInstance(t *testing.T, k *kernel.Kernel) string {
 	require.NoError(t, err)
 	mf, err := modfile.Parse(data, fixtureModFile)
 	require.NoError(t, err)
-	coreDep, ok := mf.Deps["opmodel.dev/core@v2"]
+	coreDep, ok := mf.Deps["opmodel.dev/core@v1"]
 	require.True(t, ok, "the podinfo fixture pins core")
 
 	modVersion, err := module.NewVersion(coord.ModulePath, coord.Tag())
 	require.NoError(t, err)
-	core, err := module.NewVersion("opmodel.dev/core@v2", coreDep.Version)
+	core, err := module.NewVersion("opmodel.dev/core@v1", coreDep.Version)
 	require.NoError(t, err)
 
 	mod, err := k.AcquireModuleFromRegistry(ctx, coord.ModulePath, coord.Tag())
@@ -86,7 +86,7 @@ func TestInstanceDeps_InitPackageListsItsCatalogsAndRenders(t *testing.T) {
 	ctx := context.Background()
 	k := config.NewKernel(instanceDepsRegistry)
 	if _, err := k.SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	dir := writeInitInstance(t, k)
 
@@ -167,7 +167,7 @@ func TestFromInstanceFile_AbsentClusterPlatformFallsBackToInstanceDeps(t *testin
 	}
 	k := config.NewKernel(instanceDepsRegistry)
 	if _, err := k.SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	dir := writeInitInstance(t, k)
 	logBuf := captureRenderLog(t)

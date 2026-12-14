@@ -205,7 +205,7 @@ func TestModEval_NotAModule(t *testing.T) {
 }
 
 // TestModEval_FixtureModule evaluates the module-with-debug-values fixture,
-// the same module `opm module vet` loads. It imports opmodel.dev/core@v2, so
+// the same module `opm module vet` loads. It imports opmodel.dev/core@v1, so
 // it resolves only when a registry (or a warm CUE cache) is available;
 // without one the load fails and the test skips, as the vet tests do.
 func TestModEval_FixtureModule(t *testing.T) {
@@ -216,7 +216,7 @@ func TestModEval_FixtureModule(t *testing.T) {
 
 	full, err := runEval(t, fixtureDir)
 	if err != nil {
-		t.Skipf("core@v2 not resolvable (registry/cache unavailable?): %v", err)
+		t.Skipf("core@v1 not resolvable (registry/cache unavailable?): %v", err)
 	}
 	assert.Contains(t, full, `"module_with_debug_values"`)
 	assert.Contains(t, full, "#config: {")

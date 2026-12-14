@@ -94,7 +94,7 @@ func assertUnsetValuesNamed(t *testing.T, err error, log, findings string) {
 func TestFromModule_UnsetRequiredValuesAreNamed(t *testing.T) {
 	const registry = "opmodel.dev=ghcr.io/open-platform-model,registry.cue.works"
 	if _, err := config.NewKernel(registry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	dir := filepath.Join(t.TempDir(), "unset")
 	for name, data := range unsetValuesModule(t) {
@@ -134,14 +134,16 @@ func TestFromInstanceFile_UnsetRequiredValuesAreNamed(t *testing.T) {
 	t.Cleanup(reg.Close)
 	registry := "example.com=" + reg.Host() + "+insecure,opmodel.dev=ghcr.io/open-platform-model,registry.cue.works"
 	if _, err := config.NewKernel(registry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 
 	mf, err := modfile.Parse(served["example.com_modules_simple_module_"+modVersion+"/cue.mod/module.cue"].Data, "module.cue")
 	require.NoError(t, err)
 	mod, err := module.NewVersion(modPath, modVersion)
 	require.NoError(t, err)
-	core, err := module.NewVersion("opmodel.dev/core@v2", mf.Deps["opmodel.dev/core@v2"].Version)
+	coreDep := mf.Deps["opmodel.dev/core@v1"]
+	require.NotNil(t, coreDep, "the module pins core at major 1")
+	core, err := module.NewVersion("opmodel.dev/core@v1", coreDep.Version)
 	require.NoError(t, err)
 	files, err := instinit.Render(instinit.Input{
 		Name:              "hello",

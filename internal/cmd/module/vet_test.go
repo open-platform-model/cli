@@ -38,12 +38,12 @@ func TestNewModuleVetCmd_NoLocalVerboseFlag(t *testing.T) {
 }
 
 // TestModVet_ValidModule exercises the module vet path with the simple-module
-// fixture (core@v2 line, no instance.cue, empty debugValues, no catalog, no
+// fixture (core@v1 line, no instance.cue, empty debugValues, no catalog, no
 // components): the identity and #config checks pass, and the render against
 // a platform generated from the module's own deps yields zero objects — the
 // verdict build reaches for the same input. The fixture's module name carries
 // an underscore, which the default instance name hyphenates. The fixture imports
-// opmodel.dev/core@v2, so the run uses the default registry; it skips only
+// opmodel.dev/core@v1, so the run uses the default registry; it skips only
 // when that registry cannot be reached (the connectivity exit code). A
 // NoRegistryError is a test defect, not a skip, because the registry is set.
 func TestModVet_ValidModule(t *testing.T) {

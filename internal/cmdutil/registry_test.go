@@ -12,7 +12,7 @@ import (
 )
 
 func TestNoRegistryError(t *testing.T) {
-	cause := errors.New("module opmodel.dev/core@v2.0.0-beta.4: module not found")
+	cause := errors.New("module opmodel.dev/core@v1.2.0: module not found")
 
 	t.Run("nothing configured exits 2 and points to config init", func(t *testing.T) {
 		t.Setenv("CUE_REGISTRY", "")

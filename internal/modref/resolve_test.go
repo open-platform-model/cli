@@ -14,18 +14,18 @@ const webApp = "example.com/modules/web_app"
 
 func resolve(t *testing.T, src Source, sel Selector) (*Resolution, error) {
 	t.Helper()
-	return Resolve(context.Background(), src, Request{Path: webApp, Selector: sel, CoreMajor: "v2", Registry: "test-registry"})
+	return Resolve(context.Background(), src, Request{Path: webApp, Selector: sel, CoreMajor: "v1", Registry: "test-registry"})
 }
 
 func TestResolve_Float(t *testing.T) {
 	src := testRegistry(t,
-		testModule{webApp + "@v1", "v1.0.3", "v2"},
-		testModule{webApp + "@v1", "v1.0.4", "v2"},
-		testModule{webApp + "@v1", "v1.1.0-alpha.1", "v2"},
-		testModule{webApp + "@v2", "v2.0.0-alpha.1", "v2"},
-		testModule{webApp + "@v2", "v2.0.0-alpha.2", "v2"},
-		testModule{webApp + "@v2", "v2.0.1-0.dev.4.gdeadbee", "v2"},
-		testModule{webApp + "@v3", "v3.0.0-0.dev.1.gabc1234", "v2"},
+		testModule{webApp + "@v1", "v1.0.3", "v1"},
+		testModule{webApp + "@v1", "v1.0.4", "v1"},
+		testModule{webApp + "@v1", "v1.1.0-alpha.1", "v1"},
+		testModule{webApp + "@v2", "v2.0.0-alpha.1", "v1"},
+		testModule{webApp + "@v2", "v2.0.0-alpha.2", "v1"},
+		testModule{webApp + "@v2", "v2.0.1-0.dev.4.gdeadbee", "v1"},
+		testModule{webApp + "@v3", "v3.0.0-0.dev.1.gabc1234", "v1"},
 	)
 
 	t.Run("major float prefers stable", func(t *testing.T) {
@@ -54,9 +54,9 @@ func TestResolve_Float(t *testing.T) {
 
 func TestResolve_Exact(t *testing.T) {
 	src := testRegistry(t,
-		testModule{webApp + "@v1", "v1.0.3", "v2"},
-		testModule{webApp + "@v1", "v1.0.4", "v2"},
-		testModule{webApp + "@v1", "v1.2.0-0.dev.3.gabc1234", "v2"},
+		testModule{webApp + "@v1", "v1.0.3", "v1"},
+		testModule{webApp + "@v1", "v1.0.4", "v1"},
+		testModule{webApp + "@v1", "v1.2.0-0.dev.3.gabc1234", "v1"},
 	)
 
 	t.Run("present", func(t *testing.T) {
@@ -83,22 +83,21 @@ func TestResolve_Exact(t *testing.T) {
 func TestResolve_HighestCompatibleMajor(t *testing.T) {
 	t.Run("skips a major on another core major", func(t *testing.T) {
 		src := testRegistry(t,
-			testModule{webApp + "@v1", "v1.0.4", "v2"},
+			testModule{webApp + "@v1", "v1.0.4", "v1"},
 			testModule{webApp + "@v2", "v2.0.0", "v2"},
 			testModule{webApp + "@v2", "v2.1.0", "v2"},
-			testModule{webApp + "@v3", "v3.0.0", "v3"},
 		)
 		r, err := resolve(t, src, Selector{})
 		require.NoError(t, err)
-		assert.Equal(t, "v2.1.0", r.Version)
+		assert.Equal(t, "v1.0.4", r.Version)
 		assert.Equal(t, HighestCompatibleMajor, r.Strategy)
-		assert.Equal(t, []Skipped{{"v3", "requires core v3"}}, r.Skipped)
+		assert.Equal(t, []Skipped{{"v2", "requires core v2"}}, r.Skipped)
 	})
 	t.Run("skips a major without a core dependency or a selectable release", func(t *testing.T) {
 		src := testRegistry(t,
-			testModule{webApp + "@v1", "v1.0.4", "v2"},
+			testModule{webApp + "@v1", "v1.0.4", "v1"},
 			testModule{webApp + "@v2", "v2.0.0", ""},
-			testModule{webApp + "@v3", "v3.0.0-0.dev.1.gabc1234", "v2"},
+			testModule{webApp + "@v3", "v3.0.0-0.dev.1.gabc1234", "v1"},
 		)
 		r, err := resolve(t, src, Selector{})
 		require.NoError(t, err)
@@ -110,20 +109,20 @@ func TestResolve_HighestCompatibleMajor(t *testing.T) {
 	})
 	t.Run("nothing compatible lists every major", func(t *testing.T) {
 		src := testRegistry(t,
-			testModule{webApp + "@v0", "v0.1.0", "v1"},
+			testModule{webApp + "@v0", "v0.1.0", "v2"},
 			testModule{webApp + "@v1", "v1.0.0", "v3"},
 		)
 		_, err := resolve(t, src, Selector{})
 		r := refusalOf(t, err)
-		assert.Contains(t, r.Refusal.Headline, "builds on core v2")
+		assert.Contains(t, r.Refusal.Headline, "builds on core v1")
 		details := r.Refusal.Details()
 		assert.Contains(t, details, "requires core v3")
-		assert.Contains(t, details, "requires core v1")
+		assert.Contains(t, details, "requires core v2")
 	})
 }
 
 func TestResolve_NoVersions(t *testing.T) {
-	src := testRegistry(t, testModule{"example.com/modules/other@v0", "v0.1.0", "v2"})
+	src := testRegistry(t, testModule{"example.com/modules/other@v0", "v0.1.0", "v1"})
 	_, err := resolve(t, src, Selector{})
 	assert.Contains(t, refusalOf(t, err).Refusal.Headline, "has no published versions")
 }
