@@ -1,0 +1,19 @@
+# Tasks
+
+## 1. The cli builds on library 1.0.0-beta.13
+
+The test files of this section do not compile on the old pin. They compile when tasks 1.5 to 1.8 are done.
+
+No cluster and no local registry is used. Run the suites with `KUBECONFIG` and `OPM_CONFIG` unset, against the registries of the default mapping.
+
+- [ ] 1.1 `internal/workflow/render/digest_test.go` and `render_test.go`: one helper builds a `*kernel.Compiled` from CUE source text, with the bytes of `MarshalJSON` in its `JSON` field; the helper that built `object.Resource` goes, and the tests of the export, of the digest and of the duplicate identities use the one helper. The test of the export with the digest also expects the exported objects in the order of the compiled objects. Covers "The digest and the apply objects come from one export", "The export takes the compiled objects of the render result" and "The render digest is the library's". Verify: `go vet ./internal/workflow/render/` exits 0 after task 1.6.
+- [ ] 1.2 `internal/workflow/render/digest_test.go`: the test of a failed export passes a compiled object whose JSON is a list, with a component and a transformer of its own, and expects the general error code, the words `converting rendered resources`, and both names in the message. Covers "A failed export names the component and the transformer". Verify: the test is in the file and names both values.
+- [ ] 1.3 `internal/workflow/render/module_test.go` (`TestResolveModuleValues_FallbackDebugValues`) and `render_test.go` (`TestLoadValuesSources_InOrderWithFileOrigin`): each proves its value of `replicas` with two calls of the validation, one with a further source that holds the expected value, which passes, and one with a further source that holds another value, which is refused. No schema of a test pins the value. Verify: neither test reads a result value of the validation.
+- [ ] 1.4 `internal/workflow/render/validation_test.go` and `internal/cmdutil/output_test.go`: the call of the validation takes one result. Verify: `go vet ./internal/cmdutil/` exits 0 after task 1.5.
+- [ ] 1.5 The pin: run `go get github.com/open-platform-model/library@v1.0.0-beta.13`, then `task tidy`. Change no line of `go.mod` or `go.sum` by hand. Verify: `git diff --stat` shows `go.mod` with one changed line and `go.sum` with two, all three for the library; when another module moved, stop and report.
+- [ ] 1.6 `internal/workflow/render/render.go`: `exportAndDigest` takes `[]*kernel.Compiled`, and the render workflow passes `out.Compiled` to it with no call of `object.Resources`. The exit code and the words of the error stay. Verify: `go build ./internal/workflow/...` exits 0.
+- [ ] 1.7 `internal/workflow/render/module.go` and `internal/cmd/module/vet.go`: each call of `ValidateConfigDetailed` takes one result. Verify: `go build ./...` exits 0.
+- [ ] 1.8 `tests/integration/render-parity/main.go`: the program calls `object.Export(out.Compiled)`. Verify: `go vet tests/integration/render-parity/main.go` exits 0.
+- [ ] 1.9 The compare of the output: build `opm` from the base commit of the branch and from the branch, and run `opm module build <module> --name cmp` with each binary on `tests/fixtures/modules/podinfo`, `templates/minimal`, `templates/standard` and `templates/advanced`, each with a fresh home folder that holds only the default config. Verify: the standard output of the two binaries is equal byte for byte for each module, and each run exits 0. Write the checksums into the build report.
+- [ ] 1.10 Run `go run tests/integration/render-parity/main.go`. Verify: it exits 0; report a skip as a skip, with its reason.
+- [ ] 1.11 Gates: `task fmt:check`, `task vet`, `task lint` and `task openspec:check` pass; `task test:unit` passes; `env -u OPM_CONFIG go test ./tests/e2e/... -timeout 25m` passes, with each skip for a missing cluster named as a skip; `task docs:bundle:check` passes.

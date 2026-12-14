@@ -1,0 +1,52 @@
+--- a/internal/workflow/render/render.go
++++ b/internal/workflow/render/render.go
+@@ -263,7 +263,7 @@
+ 		output.Warn(w)
+ 	}
+ 
+-	exported, renderDigest, err := exportAndDigest(object.Resources(out.Compiled))
++	exported, renderDigest, err := exportAndDigest(out.Compiled)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -311,7 +311,7 @@
+ // export (enhancement 0012). The exported objects keep the input order. Both
+ // failures exit with the general error code; a digest failure is
+ // unreachable after a successful export.
+-func exportAndDigest(resources []*object.Resource) ([]object.Exported, string, error) {
++func exportAndDigest(resources []*kernel.Compiled) ([]object.Exported, string, error) {
+ 	exported, err := object.Export(resources)
+ 	if err != nil {
+ 		return nil, "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("converting rendered resources: %w", err)}
+--- a/internal/workflow/render/module.go
++++ b/internal/workflow/render/module.go
+@@ -258,6 +258,6 @@
+ 	if !configSchema.Exists() {
+ 		return fmt.Errorf("module does not define #config; values files cannot be validated")
+ 	}
+-	_, err := k.ValidateConfigDetailed(configSchema, sources)
++	err := k.ValidateConfigDetailed(configSchema, sources)
+ 	return err
+ }
+--- a/internal/cmd/module/vet.go
++++ b/internal/cmd/module/vet.go
+@@ -247,7 +247,7 @@
+ 			Err:  fmt.Errorf("module does not define #config; values files cannot be validated"),
+ 		}
+ 	}
+-	if _, cfgErr := k.ValidateConfigDetailed(configSchema, sources); cfgErr != nil {
++	if cfgErr := k.ValidateConfigDetailed(configSchema, sources); cfgErr != nil {
+ 		err := fmt.Errorf("module %q: values do not satisfy #config: %w", modName, cfgErr)
+ 		cmdutil.PrintValidationError("values do not satisfy #config", err)
+ 		return &opmexit.ExitError{
+--- a/tests/integration/render-parity/main.go
++++ b/tests/integration/render-parity/main.go
+@@ -167,7 +167,7 @@
+ 		return fmt.Errorf("controller-path render: %w", err)
+ 	}
+ 
+-	resources, err := object.Export(object.Resources(out.Compiled))
++	resources, err := object.Export(out.Compiled)
+ 	if err != nil {
+ 		return fmt.Errorf("controller-path export: %w", err)
+ 	}
