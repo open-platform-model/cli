@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 41b2be28-7f47-59da-a8ba-04ff60a5e2a8
-    module.opmodel.dev/version: 0.2.0
+    module.opmodel.dev/version: 0.2.1
   name: moduleinstances.opmodel.dev
 spec:
   group: opmodel.dev
@@ -429,8 +429,8 @@ spec:
                 description: |-
                   RequiredContracts lists every contract FQN this instance's components
                   declare, sorted and deduplicated, as the last successful render
-                  reported them. It is the instance side of the removal guard
-                  (enhancement 0015): a TransformerRegistration counts its
+                  reported them. It is the instance side of the removal guard: a
+                  TransformerRegistration counts its
                   dependents by intersecting this with its own spec.provides, so a
                   provider cannot be deleted, or shrink its provides, out from under
                   the instances still demanding what it serves.
