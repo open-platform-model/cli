@@ -64,7 +64,7 @@ The controller made the same move for the first of the two releases and released
 
 ### The pin of the install module
 
-**Context**: The cli holds a second pin of this road: the controller's install module, in `internal/controller/pin.go`, with the CRDs embedded from it. It is at module 0.2.0, which deploys controller v1.0.0-beta.11. Module 0.2.1 was not released when this plan was written.
+**Context**: The cli holds a second pin of this road: the controller's install module, in `internal/controller/pin.go`, with the CRDs embedded from it. It is at module 0.2.0, which deploys controller v1.0.0-beta.11. Module 0.2.1 was released on 2026-12-14, after the first draft of this plan.
 **Explored**: `.tasks/cascade/cascade.sh`, the release-pin gate and the rule of the required cluster check.
 **Options considered**:
 1. This pull request moves the library pin only. The bot's pull request moves the install module.
@@ -161,8 +161,8 @@ Error handling, exit codes and printed text do not change.
 
 1. Library v1.0.0-beta.13 is released, so the build can start.
 2. This pull request merges with the title `fix(deps): build the cli on library v1.0.0-beta.13`.
-3. The cascade builds the bot's branch again. When the install module 0.2.1 is released, the bot's pull request holds that pin and its CRDs.
-4. The cli releases 1.0.0-beta.16. The release-pin gate needs a docs bundle of library v1.0.0-beta.13, which the library's release publishes. A release after the bot's pull request holds both pins; a release before it ships the install module 0.2.0.
+3. The cascade builds the bot's branch again. The install module 0.2.1 was released on 2026-12-14, so the bot's pull request holds that pin and its CRDs. It merges before the cli's release.
+4. The cli releases 1.0.0-beta.16, with both pins. The owner decided that the next beta of the cli brings the CRDs without enhancement citations, so the release waits for the bot's pull request. The release-pin gate needs a docs bundle of library v1.0.0-beta.13, which the library's release publishes.
 5. The cascade opens a pin pull request for the release tool in the catalog and in the controller.
 
 ## Risks / Trade-offs
