@@ -518,21 +518,22 @@ func TestInstall_CRDsOnlyAppliesOverAnAnnotatedCRD(t *testing.T) {
 		fc.mustGet(crdGVR, "", inventory.CRDNameModuleInstances).GetLabels()[opmlabels.ModuleInstanceUUID])
 }
 
-// "CRDs a newer module version installed are not replaced": module version
-// 0.2.0 installed the CRDs (a full install, or --crds-only from a CLI that
-// pins it), so --crds-only at the 0.1.0 pin refuses with exit 2, names both
-// remedies and writes nothing.
+// "CRDs a newer module version installed are not replaced": a module version
+// above the pin (9.0.0, newer than any pin) installed the CRDs (a full
+// install, or --crds-only from a CLI that pins it), so --crds-only at the pin
+// refuses with exit 2, names both remedies and writes nothing.
 func TestPlanCRDsOnly_RefusesCRDsOfANewerModuleVersion(t *testing.T) {
-	newer := labeled(renderedCRDObject(inventory.CRDNameModuleInstances, true), "crds", "0.2.0")
+	const newerVersion = "9.0.0"
+	newer := labeled(renderedCRDObject(inventory.CRDNameModuleInstances, true), "crds", newerVersion)
 	fc := newFakeCluster(t, newer)
 
 	_, err := installCRDsOnly(t, fc, &fakeRender{}, PlanOptions{})
 	var targetErr *TargetError
 	require.ErrorAs(t, err, &targetErr)
 	assert.Contains(t, err.Error(), inventory.CRDNameModuleInstances)
-	assert.Contains(t, err.Error(), "module version 0.2.0")
-	assert.Contains(t, err.Error(), "run --crds-only from a CLI that pins module version 0.2.0 or newer")
-	assert.Contains(t, err.Error(), "opm controller install --version 0.2.0")
+	assert.Contains(t, err.Error(), "module version "+newerVersion)
+	assert.Contains(t, err.Error(), "run --crds-only from a CLI that pins module version "+newerVersion+" or newer")
+	assert.Contains(t, err.Error(), "opm controller install --version "+newerVersion)
 	assert.Empty(t, fc.Writes())
 }
 
