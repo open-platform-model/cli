@@ -103,3 +103,9 @@ Docs commit: none, no doc changed.
 ### Answers
 
 None.
+
+## After verify
+
+Verify gave one finding, marked borderline: the title of the tests commit `ca39dda3` holds the acronym JSON in upper case, and the subject rule says lowercase. The session reads this as no breach: titles on `main` write acronyms in upper case (CRDs, CUE), and the squash drops the branch title. The commit stays as it is, and the owner sees the point at the result gate. No fix round ran, and no code or test changed after verify.
+
+Not run on this machine, in the build or in verify: `task test:integration`, which needs a cluster. The render-parity program ran alone against the public registry and passed.
