@@ -33,10 +33,10 @@ This section starts only when the session that starts the build has named the ve
 
 The cluster check `E2E (kind, embedded operator)` runs on the pull request. The build cannot run it.
 
-- [ ] 2.1 The tests of this section exist: the cluster tests of `tests/e2e/controller_test.go` install the pinned module, and the tests of `internal/controller/crds` read the embedded manifests. They cover the scenario "The cluster check installs the pinned module". Change a test only where it names the old pin as a literal.
-- [ ] 2.2 `task controller:pin VERSION=<the named module version>`. Verify: only `internal/controller/pin.go` and the manifests under `internal/controller/crds/` change, and `PinnedControllerVersion` is the controller release that the session named.
-- [ ] 2.3 `task deps:release-check`. It covers the scenario "The release pin check renders the pinned module". Verify: it exits 0.
-- [ ] 2.4 Gates: `task fmt:check`, `task vet`, `task lint` and `task openspec:check` pass; `task test:unit` and the e2e suite pass as in task 1.15; `CASCADE_TEST_SET=offline task -x deps:cascade:test` passes.
+- [x] 2.1 The tests of this section exist: the cluster tests of `tests/e2e/controller_test.go` install the pinned module, and the tests of `internal/controller/crds` read the embedded manifests. They cover the scenario "The cluster check installs the pinned module". Change a test only where it names the old pin as a literal.
+- [x] 2.2 `task controller:pin VERSION=<the named module version>`. Verify: only `internal/controller/pin.go` and the manifests under `internal/controller/crds/` change, and `PinnedControllerVersion` is the controller release that the session named.
+- [x] 2.3 `task deps:release-check`. It covers the scenario "The release pin check renders the pinned module". Verify: it exits 0.
+- [x] 2.4 Gates: `task fmt:check`, `task vet`, `task lint` and `task openspec:check` pass; `task test:unit` and the e2e suite pass as in task 1.15; `CASCADE_TEST_SET=offline task -x deps:cascade:test` passes.
 
 ## 3. The pin of the org workflows
 
