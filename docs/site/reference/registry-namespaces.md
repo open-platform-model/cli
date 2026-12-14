@@ -15,7 +15,7 @@ The registry model asserts things **only about domains OPM owns** (enhancement 0
 
 | Prefix | What it is | Published by | Enforcement |
 | --- | --- | --- | --- |
-| `opmodel.dev/core` | The OPM core schema module (current line: major v2) | `core` repo release CI | Release automation; the module path is the address (enhancement 0010) |
+| `opmodel.dev/core` | The OPM core schema module (the cli uses major v1, `opmodel.dev/core@v1`) | `core` repo release CI | Release automation; the module path is the address (enhancement 0010) |
 | `opmodel.dev/catalogs/<name>` | First-party catalogs, currently the single consolidated `opm` catalog (enhancement 0010) | `catalog_opm` repo release CI via `opm catalog publish` | The full catalog gate set on every publish ([The Catalog Contract](/catalogs/opm/)) |
 | `opmodel.dev/modules/<name>` | First-party modules. **Flat**: one snake-case leaf, no nesting | Module release pipelines via `opm module publish` | The publish namespace gate refuses nested paths and non-snake leaves (enhancement 0011) |
 | `opmodel.dev/templates/<name>` | Official module templates, the modules `opm mod init` clones | The `cli` repo's release CI, exclusively | Reserved segment (enhancement 0011); the name `index` is reserved within it; publish gates admit the segment as module-kind |
