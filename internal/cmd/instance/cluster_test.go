@@ -112,7 +112,7 @@ func TestInstanceBuild_UnreachableClusterFallsBackToDeps(t *testing.T) {
 		registry = r
 	}
 	if _, err := config.NewKernel(registry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	freshClient(t)
 	buf := captureLog(t)

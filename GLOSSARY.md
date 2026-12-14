@@ -3,7 +3,7 @@
 The `opm` command-line tool. It authors, renders, publishes and deploys OPM modules and their
 instances, and calls the library kernel for all structure. This file fixes one word for each
 concept the CLI deals in. The OPM schema terms (`#Module`, `#Component`, `#ModuleInstance` and the
-like) are defined here as the CLI uses them; the schema itself is `opmodel.dev/core@v2`.
+like) are defined here as the CLI uses them; the schema itself is `opmodel.dev/core@v1`.
 
 ## Language
 

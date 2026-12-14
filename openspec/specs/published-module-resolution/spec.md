@@ -89,8 +89,8 @@ A major SHALL be skipped when it holds no selectable release, declares no `opmod
 
 #### Scenario: Newer major on an incompatible core is skipped
 
-- **WHEN** the CLI renders against core v2, major v3 of a module depends on core v3, and major v2 depends on core v2
-- **THEN** the newest release of v2 is selected, and v3 is reported as skipped because it requires core v3
+- **WHEN** the CLI renders against core v1, major v2 of a module depends on core v2, and major v1 depends on core v1
+- **THEN** the newest release of v1 is selected, and v2 is reported as skipped because it requires core v2
 
 #### Scenario: Major without a core dependency is skipped
 
@@ -110,8 +110,8 @@ After resolving, the command SHALL report one line naming the module path, the s
 
 #### Scenario: Report names the selection
 
-- **WHEN** `opm module build opmodel.dev/modules/web_app` resolves to `1.0.4` in major v1 as the highest major on core v2
-- **THEN** standard error carries a line naming `opmodel.dev/modules/web_app`, `v1`, `1.0.4` and that it is the highest major on core v2, and standard output carries only manifests
+- **WHEN** `opm module build opmodel.dev/modules/web_app` resolves to `1.0.4` in major v1 as the highest major on core v1
+- **THEN** standard error carries a line naming `opmodel.dev/modules/web_app`, `v1`, `1.0.4` and that it is the highest major on core v1, and standard output carries only manifests
 
 ### Requirement: Resolution routes through the CLI's registry configuration and the command exits 3 naming the module path and the registry when the registry cannot be reached
 

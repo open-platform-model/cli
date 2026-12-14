@@ -49,8 +49,8 @@ The exact content `cue mod tidy` of the CUE version the CLI embeds produces for 
 
 #### Scenario: Missing dependency is added
 
-- **WHEN** a module imports `opmodel.dev/core@v2` and its `cue.mod/module.cue` has no `deps` entry for it
-- **THEN** `opm module tidy` adds `"opmodel.dev/core@v2"` pinned to the newest version the registry serves, and exits 0
+- **WHEN** a module imports `opmodel.dev/core@v1` and its `cue.mod/module.cue` has no `deps` entry for it
+- **THEN** `opm module tidy` adds `"opmodel.dev/core@v1"` pinned to the newest version the registry serves, and exits 0
 
 #### Scenario: Unused dependency is removed
 

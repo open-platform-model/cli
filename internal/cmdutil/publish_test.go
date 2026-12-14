@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"cuelang.org/go/mod/modregistrytest"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,6 +114,62 @@ func runPublish(t *testing.T, cfg *config.GlobalConfig) error {
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	return RunPublish(cmd, cfg, publish.KindModule, []string{t.TempDir()}, &PublishFlags{DryRun: true})
+}
+
+// coreLackingRegistry serves a made opmodel.dev/core@v1.2.0 whose only
+// definitions are the ones in defs, from an in-memory registry, and returns
+// its CUE registry mapping.
+func coreLackingRegistry(t *testing.T, defs string) string {
+	t.Helper()
+	cuemodtest.ColdCache(t)
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	dir := "opmodel.dev_core_v1.2.0"
+	reg, err := modregistrytest.New(fstest.MapFS{
+		dir + "/cue.mod/module.cue": {Data: []byte("module: \"opmodel.dev/core@v1\"\nlanguage: version: \"v0.17.0\"\n")},
+		dir + "/core.cue":           {Data: []byte("package core\n\n" + defs)},
+	}, "")
+	require.NoError(t, err)
+	t.Cleanup(reg.Close)
+	return reg.Host() + "+insecure"
+}
+
+// A resolved core schema that lacks a definition the command needs is refused
+// with exit 1, naming the definition and the fix: core v1.2.0 or later.
+func TestRunPublish_CoreSchemaLacksADefinition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind publish.Kind
+		defs string
+		want string
+	}{
+		{
+			"module publish lacks IdentityPackage", publish.KindModule,
+			"#Other: {}\n",
+			"does not define #IdentityPackage; publish requires opmodel.dev/core v1.2.0 or later; check that the registry serves it",
+		},
+		{
+			"catalog publish lacks CatalogMemberFQNGate", publish.KindCatalog,
+			"#IdentityPackage: {}\n",
+			"does not define #CatalogMemberFQNGate; catalog publish requires opmodel.dev/core v1.2.0 or later; check that the registry serves it",
+		},
+		{
+			"catalog publish lacks TraitOptionalGate", publish.KindCatalog,
+			"#IdentityPackage: {}\n#CatalogMemberFQNGate: {}\n",
+			"does not define #TraitOptionalGate; catalog publish requires opmodel.dev/core v1.2.0 or later; check that the registry serves it",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := coreLackingRegistry(t, tc.defs)
+			cmd := &cobra.Command{}
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			err := RunPublish(cmd, &config.GlobalConfig{Registry: registry}, tc.kind, []string{t.TempDir()}, &PublishFlags{DryRun: true})
+			var exitErr *opmexit.ExitError
+			require.ErrorAs(t, err, &exitErr)
+			assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code, "%v", err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
 }
 
 // With no registry configured anywhere, a core schema that cannot be loaded

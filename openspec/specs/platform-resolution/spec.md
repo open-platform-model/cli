@@ -74,10 +74,10 @@ When `opm module build` or `opm module vet` runs without `--platform`, the CLI S
 
 #### Scenario: Catalog pins come from the module
 
-- **WHEN** `opm module build` runs with no `--platform` on a module whose `cue.mod/module.cue` pins `opmodel.dev/catalogs/opm@v4` at `v4.4.0` and `opmodel.dev/core@v2` at `v2.0.0-alpha.10`
-- **AND** the kernel was verified against core `v2.0.0-alpha.10`
-- **THEN** the render SHALL use a generated platform whose `#registry` has one enabled entry for `opmodel.dev/catalogs/opm@v4` at `4.4.0` and whose dependency list pins core at `v2.0.0-alpha.10`
-- **AND** the output SHALL name the source as the module's deps and list `opmodel.dev/catalogs/opm@v4 v4.4.0`
+- **WHEN** `opm module build` runs with no `--platform` on a module whose `cue.mod/module.cue` pins `opmodel.dev/catalogs/opm@v4` at `v4.9.0` and `opmodel.dev/core@v1` at `v1.2.0`
+- **AND** the kernel was verified against core `v1.2.0`
+- **THEN** the render SHALL use a generated platform whose `#registry` has one enabled entry for `opmodel.dev/catalogs/opm@v4` at `4.9.0` and whose dependency list pins core at `v1.2.0`
+- **AND** the output SHALL name the source as the module's deps and list `opmodel.dev/catalogs/opm@v4 v4.9.0`
 - **AND** no version-skew warning SHALL be printed
 
 #### Scenario: A catalog's own dependencies are closed over
@@ -126,7 +126,7 @@ When `opm module build` or `opm module vet` runs without `--platform`, the CLI S
 
 #### Scenario: Core never falls below the kernel's verified release
 
-- **WHEN** the module pins `opmodel.dev/core@v2` at a release older than the one the kernel was verified against
+- **WHEN** the module pins `opmodel.dev/core@v1` at a release older than the one the kernel was verified against
 - **THEN** the generated platform SHALL pin core at the kernel's verified release
 - **AND** no version-skew warning SHALL be printed
 

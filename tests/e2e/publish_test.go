@@ -84,12 +84,12 @@ func runOPMPublish(t *testing.T, workDir string, extraEnv []string, args ...stri
 	return stdoutBuf.String(), stderrBuf.String(), err
 }
 
-// skipWithoutCoreSchema skips when the core v2 schema cannot be resolved
+// skipWithoutCoreSchema skips when the core v1 schema cannot be resolved
 // (offline, no warm cache) — matching the repo's other registry-backed tests.
 func skipWithoutCoreSchema(t *testing.T, stderr string) {
 	t.Helper()
 	if strings.Contains(stderr, "loading core schema") {
-		t.Skipf("core v2 schema unavailable (registry/cache): %s", stderr)
+		t.Skipf("core v1 schema unavailable (registry/cache): %s", stderr)
 	}
 }
 

@@ -95,7 +95,7 @@ func TestWrite_FailureLeavesNothing(t *testing.T) {
 func TestWrite_TidyConnectivityFailure(t *testing.T) {
 	parent := t.TempDir()
 	target := filepath.Join(parent, "web")
-	cause := errors.New(`cannot fetch opmodel.dev/core@v2.0.0: cannot do HTTP request: Get "http://127.0.0.1:1/": dial tcp: connection refused`)
+	cause := errors.New(`cannot fetch opmodel.dev/core@v1.2.0: cannot do HTTP request: Get "http://127.0.0.1:1/": dial tcp: connection refused`)
 	ops := writeOps{tidy: tidyFails(cause), rename: os.Rename}
 
 	err := write(context.Background(), target, testFiles(), "reg", ops)

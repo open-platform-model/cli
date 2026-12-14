@@ -20,7 +20,7 @@ import (
 func TestResolveTarget(t *testing.T) {
 	reg := controllertest.Registry(t,
 		controllertest.Version{Module: PinnedModuleVersion, Controller: PinnedControllerVersion[1:]},
-		controllertest.Version{Module: "0.2.0", Controller: "1.0.0-beta.8"},
+		controllertest.Version{Module: "0.1.5", Controller: "1.0.0-beta.8"},
 		controllertest.Version{Module: "0.3.0", ControllerPackage: "-"},
 	)
 	src := controllertest.Source(t, reg)
@@ -33,9 +33,9 @@ func TestResolveTarget(t *testing.T) {
 	assert.Equal(t, Target{ModuleVersion: "v" + PinnedModuleVersion, ControllerVersion: PinnedControllerVersion, Default: true}, target)
 
 	// "Selecting another version", pinned and floating.
-	_, target, err = ResolveTarget(ctx, src, reg, "0.2.0")
+	_, target, err = ResolveTarget(ctx, src, reg, "0.1.5")
 	require.NoError(t, err)
-	assert.Equal(t, Target{ModuleVersion: "v0.2.0", ControllerVersion: "v1.0.0-beta.8"}, target)
+	assert.Equal(t, Target{ModuleVersion: "v0.1.5", ControllerVersion: "v1.0.0-beta.8"}, target)
 
 	// A major floats to its newest release, 0.3.0, which states no
 	// controller version and is refused.

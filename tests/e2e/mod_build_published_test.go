@@ -71,7 +71,7 @@ func TestE2E_ModBuild_PublishedModuleWithoutVersion(t *testing.T) {
 		"module", "build", path)
 	require.NoError(t, err, "stderr: %s", stderr)
 	assert.Contains(t, stderr, "Resolved "+path+" -> "+major)
-	assert.Contains(t, stderr, "highest major on core v2")
+	assert.Contains(t, stderr, "highest major on core v1")
 	requireYAMLDocuments(t, stdout)
 }
 

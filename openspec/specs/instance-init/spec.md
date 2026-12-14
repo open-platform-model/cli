@@ -26,7 +26,7 @@ The module version SHALL be resolved exactly as the `published-module-resolution
 #### Scenario: Package for a published module
 
 - **WHEN** the user runs `opm instance init cert-manager opmodel.dev/modules/cert_manager --namespace cert-manager` and the newest release of the highest core-compatible major is `2.0.1` in major v2
-- **THEN** `cert-manager/cue.mod/module.cue` declares module `instance.local/cert-manager@v0`, pins `opmodel.dev/modules/cert_manager@v2` at `v2.0.1` and `opmodel.dev/core@v2` at the version cert_manager 2.0.1 declares, and lists the rest of the closure
+- **THEN** `cert-manager/cue.mod/module.cue` declares module `instance.local/cert-manager@v0`, pins `opmodel.dev/modules/cert_manager@v2` at `v2.0.1` and `opmodel.dev/core@v1` at the version cert_manager 2.0.1 declares, and lists the rest of the closure
 - **AND** `cert-manager/instance.cue` embeds `core.#ModuleInstance` with name `cert-manager`, namespace `cert-manager`, and `#module` set to the imported cert_manager package
 
 #### Scenario: Builds with no step in between

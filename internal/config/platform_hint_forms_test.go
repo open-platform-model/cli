@@ -289,7 +289,7 @@ func TestPlatformBuildHint_RefusalNotTypedAsOne_Pinned(t *testing.T) {
 // not there. Under the cli's default mapping a platform on opmodel.dev
 // modules names ghcr.io, although that mapping holds two hosts.
 func TestPlatformRegistryHost(t *testing.T) {
-	const core = "deps: \"opmodel.dev/core@v2\": v: \"v2.0.0\"\n"
+	const core = "deps: \"opmodel.dev/core@v1\": v: \"v1.2.0\"\n"
 	for _, tc := range []struct {
 		name     string
 		deps     string

@@ -10,6 +10,7 @@ mapping itself; that is the workspace `references/registry.md`.
 - How CI resolves them
 - Bumping a fixture
 - Templates
+- The skew tests
 - Pitfalls
 - Check before you finish
 
@@ -72,6 +73,15 @@ release run, before any publish (so the release stays a draft), when a template'
 A brand-new template needs one manual step. After its first publish the owner makes its GHCR package
 (`opmodel.dev/templates/<name>`) public in the package settings, because `opm module init` and the
 gate both read it anonymously. Until then every release fails for that template.
+
+## The skew tests
+
+The two skew tests of the e2e suite (`TestE2E_InstanceBuild_SkewWarnsByDefault` and
+`TestE2E_InstanceBuild_SkewRefusedByConfig`) render the examples against a platform that pins an
+older catalog build than the examples' pin. No catalog build older than `v4.9.0` exists on core 1,
+so while the examples pin `v4.9.0` the two tests skip, and their skip message says why. They run
+again by themselves once the examples pin a newer catalog: the cascade moves the pin, and nobody
+edits the tests. A skip of these two tests is not a failure.
 
 ## Pitfalls
 

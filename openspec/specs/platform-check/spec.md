@@ -177,29 +177,6 @@ When the platform does not build because the registry refused the credentials, `
 - **WHEN** a registry answers 401 and the dependencies the platform declares route to more than one host
 - **THEN** the command prints the registry's 401 answer and the hint `Log in to the registry, then retry:  opm registry login` without a host, and exits with the permission error code 4
 
-### Requirement: A platform whose inventory cannot be read fails naming the missing field and the core release
-
-If the platform builds but its inventory cannot be read, `opm platform check` SHALL fail naming the missing field and the core release that introduced it, rather than reporting a partial inventory.
-
-#### Scenario: A platform built against a core without the inventory
-
-- **WHEN** the resolved platform pins a core release that derives no contract inventory
-- **THEN** the command fails with an error naming the missing field and the core release required, rather than reporting an empty inventory
-
-#### Scenario: A platform built against a core without the comparable-predicate report
-
-- **WHEN** the resolved platform pins a core release that derives the inventory but not its `comparable` report
-- **THEN** the command fails with an error naming the `comparable` field and the core release required, and prints no partial report
-
-### Requirement: A platform module that pins an older core also names the platform directory and the cue mod get command
-
-When the inventory cannot be read because the platform module pins a core release older than one the kernel reads, `opm platform check` SHALL also name the platform directory and the `cue mod get` command that re-pins core there to the release the kernel was verified against. (Requirement: A platform whose inventory cannot be read fails naming the missing field and the core release)
-
-#### Scenario: A platform built against a core without the provider count
-
-- **WHEN** the resolved platform pins core `2.0.0-alpha.11`, which derives the inventory and its `comparable` report but not `providedBy`
-- **THEN** the command fails with the validation error code, naming the `providedBy` field, the core release `2.0.0-alpha.12`, the platform directory, and `cue mod get opmodel.dev/core@v2.0.0-alpha.12` as the command to run in it, and prints no partial report
-
 ### Requirement: A colliding contract key is reported under its own heading and fails the command
 
 A contract key that more than one enabled registry entry's catalog lists SHALL be reported under its own heading with every defining registry key named (catalog path plus major, sorted), ahead of the over-subscribed contracts, and `opm platform check` SHALL exit with the validation error code. The routable verdict SHALL name the colliding count beside the over-subscribed count, and `opm platform check`'s error SHALL name the colliding, over-subscribed and comparable counts.
@@ -236,3 +213,12 @@ The heading SHALL state that a colliding key is left out of the defined, require
 #### Scenario: The fulfilled and discriminated verdicts may read yes on a colliding platform
 - **WHEN** a colliding key is absent from the defined contracts
 - **THEN** the `fulfilled` and `discriminated` verdicts MAY read yes on a colliding platform, and the colliding heading and the exit status carry the refusal
+
+### Requirement: A platform on an older core fails naming the missing field, the core release, the platform directory and the re-pin command
+
+If the platform module pins a core release older than the first one that derives a field the kernel reads, `opm platform check` SHALL fail as a validation failure. The error SHALL name the missing field, the core release that first derives it, the platform directory, and the `cue mod get` command that re-pins core there to the release the kernel was verified against. The command SHALL print no partial report and SHALL give no missing field a default.
+
+#### Scenario: A platform on core 1.1.0 is refused with the re-pin command
+
+- **WHEN** the resolved platform pins `opmodel.dev/core@v1` at `v1.1.0`, which derives no contract inventory
+- **THEN** the command fails with the validation error code, naming `#contracts`, the core release `1.2.0`, the platform directory, and `cue mod get opmodel.dev/core@<version>` with the release the kernel was verified against as the command to run in it, and prints no report

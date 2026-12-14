@@ -35,7 +35,7 @@ func moduleFileWith(t *testing.T, deps map[string]string) []byte {
 }
 
 // newerCore is a core release above the kernel's verified one.
-const newerCore = "v2.99.0"
+const newerCore = "v1.99.0"
 
 // depsGraph extends fixtureGraph with a core release newer than the verified
 // one and a module outside the catalogs namespace.
@@ -78,7 +78,7 @@ func TestModuleDepsRoots(t *testing.T) {
 		},
 		{
 			name:        "older core raised to the verified floor",
-			deps:        map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.0.1", platformmodule.CorePath: "v2.0.0-alpha.6"},
+			deps:        map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.0.1", platformmodule.CorePath: "v1.0.0-alpha.6"},
 			wantEntries: []platformmodule.Entry{{Path: "opmodel.dev/catalogs/opm@v4", Version: "4.0.1", Enable: true}},
 			wantCore:    verified,
 		},
@@ -155,9 +155,9 @@ func TestReplacedModFiles(t *testing.T) {
 
 	t.Run("other paths delegate unchanged", func(t *testing.T) {
 		base.calls = nil
-		_, err := src.ModFile(ctx, module.MustNewVersion(platformmodule.CorePath, "v2.0.0-alpha.6"))
+		_, err := src.ModFile(ctx, module.MustNewVersion(platformmodule.CorePath, "v1.0.0-alpha.6"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"opmodel.dev/core@v2.0.0-alpha.6"}, base.calls)
+		assert.Equal(t, []string{"opmodel.dev/core@v1.0.0-alpha.6"}, base.calls)
 	})
 }
 
@@ -165,7 +165,7 @@ func TestGenerateModuleDepsModule(t *testing.T) {
 	ctx := context.Background()
 	catalogAndCore := map[string]string{
 		"opmodel.dev/catalogs/opm@v4": "v4.0.1",
-		platformmodule.CorePath:       "v2.0.0-alpha.6",
+		platformmodule.CorePath:       "v1.0.0-alpha.6",
 	}
 
 	t.Run("registry entries and transitive pin", func(t *testing.T) {
@@ -253,7 +253,7 @@ func TestGenerateModuleDepsModule(t *testing.T) {
 	t.Run("an unpublished pin served from a checkout generates", func(t *testing.T) {
 		moduleRoot := t.TempDir()
 		writeCheckout(t, filepath.Join(moduleRoot, "checkout"), "opmodel.dev/catalogs/opm@v4", nil)
-		unpublished := map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.9.9", platformmodule.CorePath: "v2.0.0-alpha.6"}
+		unpublished := map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.9.9", platformmodule.CorePath: "v1.0.0-alpha.6"}
 
 		_, entries, _, err := GenerateModuleDepsModule(ctx,
 			ModuleDeps{
@@ -281,7 +281,7 @@ func TestGenerateModuleDepsModule(t *testing.T) {
 	})
 
 	t.Run("an unpublished pin fails naming path and version", func(t *testing.T) {
-		deps := map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.9.9", platformmodule.CorePath: "v2.0.0-alpha.6"}
+		deps := map[string]string{"opmodel.dev/catalogs/opm@v4": "v4.9.9", platformmodule.CorePath: "v1.0.0-alpha.6"}
 		_, _, _, err := GenerateModuleDepsModule(ctx,
 			ModuleDeps{ModFile: moduleFileWith(t, deps), ModFileName: "module.cue"},
 			GenerateOptions{CacheDir: t.TempDir(), ModFiles: depsGraph()})

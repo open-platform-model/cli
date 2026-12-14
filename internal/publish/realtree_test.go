@@ -22,7 +22,7 @@ const realTreeRegistry = "opmodel.dev=ghcr.io/open-platform-model,registry.cue.w
 
 // TestRealTree_CatalogOpm is the registry-backed smoke over the real first
 // -party catalog: the workspace's catalog_opm/src must pass the member and
-// posture gates AS-IS against the real core v2 schema, and the compat walk
+// posture gates AS-IS against the real core v1 schema, and the compat walk
 // over the live GHCR history must run on the prerelease line (the tree ships
 // breaking alphas, so a stable-line comparison cannot hold) without refusals.
 //
@@ -42,7 +42,7 @@ func TestRealTree_CatalogOpm(t *testing.T) {
 	k := kernel.New(kernel.WithRegistry(realTreeRegistry))
 	schemaVal, err := k.SchemaCache().Get()
 	if err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 
 	opts := Options{

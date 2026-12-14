@@ -15,7 +15,7 @@
 package controller_owned_instance
 
 import (
-	core "opmodel.dev/core@v2"
+	core "opmodel.dev/core@v1"
 	podinfo "testing.opmodel.dev/modules/cli/podinfo@v0"
 )
 

@@ -45,7 +45,7 @@ func podinfoInstancePackage(t *testing.T) (dir string, written *modfile.File) {
 	require.NoError(t, err)
 	parsed, err := modfile.Parse(fixtureMod, "module.cue")
 	require.NoError(t, err)
-	coreDep := parsed.Deps["opmodel.dev/core@v2"]
+	coreDep := parsed.Deps["opmodel.dev/core@v1"]
 	require.NotNil(t, coreDep, "the podinfo fixture must pin core")
 
 	written = &modfile.File{
@@ -53,7 +53,7 @@ func podinfoInstancePackage(t *testing.T) (dir string, written *modfile.File) {
 		Language: &modfile.Language{Version: "v0.17.0"},
 		Deps: map[string]*modfile.Dep{
 			coord.ModulePath:      {Version: coord.Tag()},
-			"opmodel.dev/core@v2": {Version: coreDep.Version},
+			"opmodel.dev/core@v1": {Version: coreDep.Version},
 		},
 	}
 	modBytes, err := modfile.Format(written)
@@ -65,7 +65,7 @@ func podinfoInstancePackage(t *testing.T) (dir string, written *modfile.File) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "instance.cue"), []byte(`package instance
 
 import (
-	core "opmodel.dev/core@v2"
+	core "opmodel.dev/core@v1"
 	opmModule "`+coord.ModulePath+`"
 )
 
@@ -194,6 +194,10 @@ func TestE2E_InstanceInit_PublishedFixture(t *testing.T) {
 	entries, err := os.ReadDir(workDir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no staging directory remains beside the package")
+
+	written := readModFile(t, pkgDir)
+	assert.Contains(t, written.Deps, "opmodel.dev/core@v1", "the package pins core at the major the cli builds on")
+	assert.NotContains(t, written.Deps, "opmodel.dev/core@v2", "no core 2 pin is written")
 
 	instanceFile := filepath.Join(pkgDir, "instance.cue")
 	stdout, stderr, err = runOPMWithEnv(t, workDir, home, timeout, "instance", "build", instanceFile)

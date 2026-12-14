@@ -36,7 +36,7 @@ func skipFixture(t *testing.T) string {
 		t.Skip("skipping registry-backed tests")
 	}
 	if _, err := config.NewKernel(skipFixtureRegistry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	dir, err := filepath.Abs(filepath.Join("testdata", "skip-unprovided"))
 	require.NoError(t, err)

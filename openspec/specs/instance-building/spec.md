@@ -15,26 +15,6 @@ The builder SHALL validate the selected values against the module's `#config` sc
 - **WHEN** the selected values contain a field that violates a `#config` constraint (wrong type, out-of-range, missing required field)
 - **THEN** the builder SHALL return an error identifying the offending field and the constraint that was violated
 
-### Requirement: Instance metadata and labels are derived by CUE evaluation
-
-The builder SHALL load `#ModuleInstance` from `opmodel.dev/core@v2` (resolved from the module's own dependency cache) and inject the module, instance name, namespace, and values via `FillPath`. UUID, labels, and derived metadata fields SHALL be computed by CUE evaluation, not by Go code.
-
-#### Scenario: UUID is deterministic
-
-- **WHEN** the same module, instance name, and namespace are provided
-- **THEN** the resulting `ModuleInstance.Metadata.UUID` SHALL be identical across builds
-
-#### Scenario: Labels are populated from CUE evaluation
-
-- **WHEN** the instance is built successfully
-- **THEN** `ModuleInstance.Metadata.Labels` SHALL contain all expected OPM labels as evaluated by `#ModuleInstance`
-
-#### Scenario: Core v2 schema loaded
-
-- **WHEN** the builder loads the core schema
-- **THEN** it SHALL load `opmodel.dev/core@v2` (not `opmodel.dev/core@v1`)
-- **THEN** error messages SHALL reference `opmodel.dev/core@v2`
-
 ### Requirement: The resulting instance must be fully concrete
 The builder SHALL validate that the `#ModuleInstance` value is fully concrete after injection, and return an error if any field remains abstract or unresolved. When the values leave required `#config` values unset, the error SHALL hold one finding for each unset value at `values.<field>`, whether a component reads the value or not, and SHALL NOT hold a finding at the place inside a component that reads it; the cli SHALL print these findings as the kernel returns them.
 
@@ -196,3 +176,23 @@ When an instance package is acquired from its directory (`AcquireInstanceFromDir
 - **WHEN** `AcquireInstanceFromDir` acquires the package holding an instance file
 - **THEN** the `values` field is read from the instance CUE file's inline definition
 - **AND** no `values.cue` file is searched for or loaded
+
+### Requirement: Instance metadata and labels are derived by CUE evaluation of the core that library names
+
+The builder SHALL load `#ModuleInstance` from the core module that library names as its default schema, `opmodel.dev/core@v1`, resolved from the module's own dependency cache, and inject the module, instance name, namespace, and values via `FillPath`. UUID, labels, and derived metadata fields SHALL be computed by CUE evaluation, not by Go code.
+
+#### Scenario: UUID is deterministic
+
+- **WHEN** the same module, instance name, and namespace are provided
+- **THEN** the resulting `ModuleInstance.Metadata.UUID` SHALL be identical across builds
+
+#### Scenario: Labels are populated from CUE evaluation
+
+- **WHEN** the instance is built successfully
+- **THEN** `ModuleInstance.Metadata.Labels` SHALL contain all expected OPM labels as evaluated by `#ModuleInstance`
+
+#### Scenario: The core schema is on the major that library names
+
+- **WHEN** the builder loads the core schema
+- **THEN** it SHALL load `opmodel.dev/core@v1`
+- **AND** a module with no `opmodel.dev/core@v1` in its dependency list SHALL fail at the import of core, and no object SHALL be rendered

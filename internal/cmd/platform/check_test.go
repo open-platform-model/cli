@@ -29,7 +29,7 @@ import (
 // at the release the kernel was verified against.
 var fixtureModule = `module: "testing.opmodel.dev/platforms/check-fixture@v0"
 language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "` + schema.DefaultSchemaVersion() + `"
+deps: "opmodel.dev/core@v1": v: "` + schema.DefaultSchemaVersion() + `"
 `
 
 // fixtureContracts is the shared prelude: one catalog-fulfilled resource, one
@@ -72,7 +72,7 @@ _baseCatalog: c.#Catalog & {
 // contract, so nothing is unfulfilled and nothing over-subscribed.
 const routablePlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "routable"
@@ -105,7 +105,7 @@ _k8upCatalog: c.#Catalog & {
 // and no enabled catalog implements it. Unfulfilled, and still routable.
 const baseOnlyPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "base-only"
@@ -265,7 +265,7 @@ _veleroCatalog: c.#Catalog & {
 // two providers, although both entries are the same catalog.
 const twoMajorsPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "two-majors"
@@ -316,7 +316,7 @@ _k8upV3Catalog: c.#Catalog & {
 // is still over-subscribed.
 const definerDisabledPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "definer-disabled"
@@ -336,7 +336,7 @@ type: "kubernetes"
 // all. The two providers require a contract no registry entry defines.
 const definerAbsentPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "definer-absent"
@@ -348,18 +348,18 @@ type: "kubernetes"
 }
 `
 
-// collisionCoreVersion is the first core release that evaluates a platform
-// whose enabled entries share contract keys, reporting the shared keys as
-// collisions instead of failing the fold. The colliding fixtures pin it
-// explicitly rather than through schema.DefaultSchemaVersion(): a colliding
-// platform pinned to an older core does not build at all, so the report
-// would never be reached.
-const collisionCoreVersion = "v2.0.0-alpha.13"
+// collisionCoreVersion is the core release that evaluates a platform whose
+// enabled entries share contract keys, reporting the shared keys as
+// collisions instead of failing the fold. It is the pin of the tree, the
+// floor of core major 1. The colliding fixtures pin it explicitly rather than
+// through schema.DefaultSchemaVersion(): a colliding platform pinned to an
+// older core does not build at all, so the report would never be reached.
+const collisionCoreVersion = "v1.2.0"
 
 // collisionModule is the module file of the colliding fixtures.
 const collisionModule = `module: "testing.opmodel.dev/platforms/check-fixture@v0"
 language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "` + collisionCoreVersion + `"
+deps: "opmodel.dev/core@v1": v: "` + collisionCoreVersion + `"
 `
 
 // secondMajorContracts declares a second major of the base catalog: one
@@ -389,7 +389,7 @@ _baseCatalogV2ContainerOnly: c.#Catalog & {
 // two enabled definers, so both collide and nothing is defined or provided.
 const collidingMajorsPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "colliding-majors"
@@ -408,7 +408,7 @@ type: "kubernetes"
 // confounds the readout.
 const collidingAndOverSubscribedPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "colliding-and-over-subscribed"
@@ -427,7 +427,7 @@ type: "kubernetes"
 // the first major alone.
 const disabledSecondMajorPlatform = `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "base-only"
@@ -710,7 +710,7 @@ func TestPlatformCheck_PlatformThatDoesNotBuildReportsItsDiagnostic(t *testing.T
 	// conflict carries a source position, so it prints grouped.
 	dir := writePlatformModuleDir(t, fixtureModule, `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: 42
@@ -735,12 +735,13 @@ func TestPlatformCheck_CoreWithoutTheInventoryNamesTheRelease(t *testing.T) {
 	// A platform built against a core release predating the contract
 	// inventory derives no #contracts; the command says so and names the
 	// release that introduced it, rather than printing an empty report.
+	// On core major 1 that release is 1.2.0, so core 1.1.0 is refused.
 	dir := writePlatformModuleDir(t, `module: "testing.opmodel.dev/platforms/check-fixture@v0"
 language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "v2.0.0-alpha.6"
+deps: "opmodel.dev/core@v1": v: "v1.1.0"
 `, `package platform
 
-import c "opmodel.dev/core@v2"
+import c "opmodel.dev/core@v1"
 
 c.#Platform
 metadata: name: "pre-inventory"
@@ -755,57 +756,10 @@ type: "kubernetes"
 	require.ErrorAs(t, err, &exitErr)
 	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 	assert.Contains(t, err.Error(), "#contracts")
-	assert.Contains(t, err.Error(), "2.0.0-alpha.9")
+	assert.Contains(t, err.Error(), "1.2.0")
 	assert.Contains(t, err.Error(), dir)
-	assertCoreTooOld(t, err, dir, "#contracts", "2.0.0-alpha.9")
+	assertCoreTooOld(t, err, dir, "#contracts", "1.2.0")
 	assert.Empty(t, report)
-}
-
-// A report the inventory does not carry is never defaulted: core alpha.9
-// derives the inventory but not its comparable-predicate report, and a
-// missing `discriminated` defaulted to true would read as a pass on exactly
-// the platforms this command now refuses.
-func TestPlatformCheck_CoreWithoutTheComparableReportNamesTheRelease(t *testing.T) {
-	dir := writePlatformModuleDir(t, `module: "testing.opmodel.dev/platforms/check-fixture@v0"
-language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "v2.0.0-alpha.9"
-`, undiscriminatedPlatform)
-
-	report, _, err := runCheck(t, dir)
-	skipIfRegistryUnavailable(t, err)
-	require.Error(t, err)
-
-	var exitErr *opmexit.ExitError
-	require.ErrorAs(t, err, &exitErr)
-	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
-	assert.Contains(t, err.Error(), `"comparable"`)
-	assert.Contains(t, err.Error(), "2.0.0-alpha.10")
-	assert.Contains(t, err.Error(), dir)
-	assertCoreTooOld(t, err, dir, "comparable", "2.0.0-alpha.10")
-	assert.Empty(t, report, "no partial report is printed")
-}
-
-// A platform pinning the core release before the provider count
-// (#contracts.providedBy) is refused naming the field and the release that
-// derives it, with the directory and the re-pin command, rather than
-// reporting a count of the CLI's own.
-func TestPlatformCheck_CoreWithoutTheProviderCountNamesTheRelease(t *testing.T) {
-	dir := writePlatformModuleDir(t, `module: "testing.opmodel.dev/platforms/check-fixture@v0"
-language: version: "v0.17.0"
-deps: "opmodel.dev/core@v2": v: "v2.0.0-alpha.11"
-`, undiscriminatedPlatform)
-
-	report, _, err := runCheck(t, dir)
-	skipIfRegistryUnavailable(t, err)
-	require.Error(t, err)
-
-	var exitErr *opmexit.ExitError
-	require.ErrorAs(t, err, &exitErr)
-	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
-	assert.Contains(t, err.Error(), `"providedBy"`)
-	assert.Contains(t, err.Error(), dir)
-	assertCoreTooOld(t, err, dir, "providedBy", schema.ProvidedBySince)
-	assert.Empty(t, report, "no partial report is printed")
 }
 
 // assertCoreTooOld asserts that err carries the library's older-core

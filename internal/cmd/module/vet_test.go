@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"cuelang.org/go/mod/modregistrytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,12 +40,12 @@ func TestNewModuleVetCmd_NoLocalVerboseFlag(t *testing.T) {
 }
 
 // TestModVet_ValidModule exercises the module vet path with the simple-module
-// fixture (core@v2 line, no instance.cue, empty debugValues, no catalog, no
+// fixture (core@v1 line, no instance.cue, empty debugValues, no catalog, no
 // components): the identity and #config checks pass, and the render against
 // a platform generated from the module's own deps yields zero objects — the
 // verdict build reaches for the same input. The fixture's module name carries
 // an underscore, which the default instance name hyphenates. The fixture imports
-// opmodel.dev/core@v2, so the run uses the default registry; it skips only
+// opmodel.dev/core@v1, so the run uses the default registry; it skips only
 // when that registry cannot be reached (the connectivity exit code). A
 // NoRegistryError is a test defect, not a skip, because the registry is set.
 func TestModVet_ValidModule(t *testing.T) {
@@ -421,6 +423,32 @@ func TestModVet_SchemaFetchFailureIsNamed(t *testing.T) {
 			assert.Equal(t, tc.login, strings.HasSuffix(err.Error(), "opm registry login "+registry), "%v", err)
 		})
 	}
+}
+
+// A resolved core schema that lacks #IdentityPackage is refused with exit 1,
+// naming the definition and the fix: core v1.2.0 or later.
+func TestModVet_CoreSchemaLacksIdentityPackage(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	dir := "opmodel.dev_core_v1.2.0"
+	reg, err := modregistrytest.New(fstest.MapFS{
+		dir + "/cue.mod/module.cue": {Data: []byte("module: \"opmodel.dev/core@v1\"\nlanguage: version: \"v0.17.0\"\n")},
+		dir + "/core.cue":           {Data: []byte("package core\n\n#Other: {}\n")},
+	}, "")
+	require.NoError(t, err)
+	t.Cleanup(reg.Close)
+
+	fixtureDir := filepath.Join("..", "..", "..", "tests", "fixtures", "valid", "simple-module")
+	cmd := NewModuleVetCmd(&config.GlobalConfig{Registry: reg.Host() + "+insecure"})
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{fixtureDir})
+	err = cmd.Execute()
+
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code, "%v", err)
+	assert.Contains(t, err.Error(), "does not define #IdentityPackage; vet requires opmodel.dev/core v1.2.0 or later; check that the registry serves it")
 }
 
 func TestNewModuleVetCmd_HelpStatesTheExitCodes(t *testing.T) {

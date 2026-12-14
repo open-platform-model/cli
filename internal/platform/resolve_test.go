@@ -250,7 +250,7 @@ func moduleDepsOpts(t *testing.T, configPath string) ResolveOptions {
 		Deps: &ModuleDeps{
 			ModFile: moduleFileWith(t, map[string]string{
 				"opmodel.dev/catalogs/opm@v4": "v4.0.1",
-				"opmodel.dev/core@v2":         "v2.0.0-alpha.6",
+				"opmodel.dev/core@v1":         "v1.0.0-alpha.6",
 			}),
 			ModFileName: "/m/cue.mod/module.cue",
 		},

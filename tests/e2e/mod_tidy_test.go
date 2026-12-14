@@ -31,7 +31,7 @@ deps: {}
 	require.NoError(t, os.WriteFile(filepath.Join(modDir, "cue.mod", "module.cue"), []byte(moduleCue), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(modDir, "main.cue"), []byte(`package tidy
 
-import "opmodel.dev/core@v2"
+import "opmodel.dev/core@v1"
 
 _core: core
 `), 0o644))
@@ -42,7 +42,7 @@ _core: core
 	require.Error(t, err, "an unpinned core import must fail the check")
 	assert.Equal(t, opmexit.ExitValidationError, exitCode(t, err), "stderr: %s", stderr)
 	assert.Contains(t, stderr, "module is not tidy")
-	assert.Contains(t, stderr, "opmodel.dev/core@v2")
+	assert.Contains(t, stderr, "opmodel.dev/core@v1")
 	assert.Contains(t, stderr, "opm module tidy")
 	data, readErr := os.ReadFile(filepath.Join(modDir, "cue.mod", "module.cue"))
 	require.NoError(t, readErr)
@@ -53,7 +53,7 @@ _core: core
 	assert.Contains(t, stderr, "updated cue.mod/module.cue")
 	data, readErr = os.ReadFile(filepath.Join(modDir, "cue.mod", "module.cue"))
 	require.NoError(t, readErr)
-	assert.Contains(t, string(data), `"opmodel.dev/core@v2"`)
+	assert.Contains(t, string(data), `"opmodel.dev/core@v1"`)
 
 	_, stderr, err = runOPMWithEnv(t, modDir, homeDir, timeout, "module", "tidy", "--check")
 	require.NoError(t, err, "a freshly tidied module must pass the check; stderr: %s", stderr)

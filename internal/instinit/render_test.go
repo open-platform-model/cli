@@ -22,7 +22,7 @@ func webAppInput(t *testing.T) Input {
 		Namespace:         "demo",
 		PackageModulePath: DefaultPackageModulePath("web"),
 		Module:            mustVersion(t, "opmodel.dev/modules/web_app@v1", "v1.0.4"),
-		Core:              mustVersion(t, "opmodel.dev/core@v2", "v2.0.0-alpha.10"),
+		Core:              mustVersion(t, "opmodel.dev/core@v1", "v1.1.0"),
 		Values: []byte(`{
 	image:    "nginx:1.27"
 	replicas: 2
@@ -41,8 +41,8 @@ language: {
 	version: "v0.17.0"
 }
 deps: {
-	"opmodel.dev/core@v2": {
-		v: "v2.0.0-alpha.10"
+	"opmodel.dev/core@v1": {
+		v: "v1.1.0"
 	}
 	"opmodel.dev/modules/web_app@v1": {
 		v: "v1.0.4"
@@ -53,7 +53,7 @@ deps: {
 	assert.Equal(t, `package instance
 
 import (
-	core "opmodel.dev/core@v2"
+	core "opmodel.dev/core@v1"
 	opmModule "opmodel.dev/modules/web_app@v1"
 )
 

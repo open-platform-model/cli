@@ -81,24 +81,24 @@ func TestReport(t *testing.T) {
 	}{
 		{
 			name: "pinned",
-			res:  Resolution{Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.3", Strategy: Exact, CoreMajor: "v2"},
+			res:  Resolution{Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.3", Strategy: Exact, CoreMajor: "v1"},
 			want: []string{"Resolved opmodel.dev/modules/web_app -> v1 1.0.3 (pinned)"},
 		},
 		{
 			name: "float",
-			res:  Resolution{Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.4", Strategy: FloatMajor, CoreMajor: "v2"},
+			res:  Resolution{Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.4", Strategy: FloatMajor, CoreMajor: "v1"},
 			want: []string{"Resolved opmodel.dev/modules/web_app -> v1 1.0.4 (newest in v1)"},
 		},
 		{
 			name: "highest compatible with skips",
 			res: Resolution{
-				Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.4", Strategy: HighestCompatibleMajor, CoreMajor: "v2",
-				Skipped: []Skipped{{"v3", "declares no opmodel.dev/core dependency"}, {"v2", "requires core v3"}},
+				Path: "opmodel.dev/modules/web_app", Major: "v1", Version: "v1.0.4", Strategy: HighestCompatibleMajor, CoreMajor: "v1",
+				Skipped: []Skipped{{"v3", "declares no opmodel.dev/core dependency"}, {"v2", "requires core v2"}},
 			},
 			want: []string{
-				"Resolved opmodel.dev/modules/web_app -> v1 1.0.4 (highest major on core v2)",
+				"Resolved opmodel.dev/modules/web_app -> v1 1.0.4 (highest major on core v1)",
 				"  skipped v3: declares no opmodel.dev/core dependency",
-				"  skipped v2: requires core v3",
+				"  skipped v2: requires core v2",
 			},
 		},
 	}

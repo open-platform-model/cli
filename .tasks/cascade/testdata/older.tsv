@@ -2,12 +2,15 @@
 # test.sh (openspec change add-deps-cascade-task, design.md D10; checked live
 # 2026-10-04). "older" rows feed S2 and S4, "oldest" rows S9; pin-of rows are
 # copied into the stub tables as they are. test.sh fails when a row is not older.
+# Since the move to core major 1 the pin-of rows are stub rows: every catalog
+# older than the tree pins core at major 2, so each row pairs an older catalog
+# with a published core of major 1 (checked live 2026-12-14).
 # No library row: test.sh makes the older library from the tree's own, because
 # the sandbox must compile against it (openspec change repair-cascade-test).
 older	opmodel.dev/catalogs/opm@v4	v4.4.3
-older	opmodel.dev/core@v2	v2.0.0-alpha.13
+older	opmodel.dev/core@v1	v1.1.0
 oldest	opmodel.dev/catalogs/opm@v4	v4.4.2
-oldest	opmodel.dev/core@v2	v2.0.0-alpha.12
+oldest	opmodel.dev/core@v1	v1.1.0-alpha.1
 oldest	testing.opmodel.dev/modules/cli/podinfo@v0	v0.1.10
-pin-of	opmodel.dev/catalogs/opm@v4	v4.4.3	opmodel.dev/core@v2	v2.0.0-alpha.13
-pin-of	opmodel.dev/catalogs/opm@v4	v4.4.2	opmodel.dev/core@v2	v2.0.0-alpha.12
+pin-of	opmodel.dev/catalogs/opm@v4	v4.4.3	opmodel.dev/core@v1	v1.1.0
+pin-of	opmodel.dev/catalogs/opm@v4	v4.4.2	opmodel.dev/core@v1	v1.1.0-alpha.1

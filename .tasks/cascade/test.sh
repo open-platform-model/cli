@@ -80,7 +80,7 @@ LIB=github.com/open-platform-model/library
 OP=github.com/open-platform-model/opm-controller
 MOD=opmodel.dev/modules/opm_controller@v0
 CAT=opmodel.dev/catalogs/opm@v4
-CORE=opmodel.dev/core@v2
+CORE=opmodel.dev/core@v1
 POD=testing.opmodel.dev/modules/cli/podinfo@v0
 PODDIR=tests/fixtures/modules/podinfo
 ADV_DIRS=(templates/minimal templates/standard templates/advanced "$PODDIR")
@@ -277,16 +277,16 @@ fi
 d=$(sandbox s7)
 current_rows "$d" >"$TMP/s7/table"
 f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
-perl -0pi -e 's/("opmodel\.dev\/core\@v2": \{\n\s*v:\s*)"[^"]+"/$1"v2.0.0-beta.99"/' "$f"
+perl -0pi -e 's/("opmodel\.dev\/core\@v1": \{\n\s*v:\s*)"[^"]+"/$1"v1.99.0"/' "$f"
 commit_setup "$d"
 run "$d" "$TMP/s7/table" "$TMP/s7/log"
-if [ "$(cue_dep_v "$f" "$CORE")" != v2.0.0-beta.99 ]; then
+if [ "$(cue_dep_v "$f" "$CORE")" != v1.99.0 ]; then
   fail "S7 core ahead" "the setup edit did not apply"
 elif [ "$RUN_RC" != 3 ]; then
   fail "S7 core ahead" "exit $RUN_RC, want 3: $(why)"
 elif ! clean "$d"; then
   fail "S7 core ahead" "the tree changed"
-elif ! warned "$d" "core \`v2.0.0-beta.99\` is ahead of the core"; then
+elif ! warned "$d" "core \`v1.99.0\` is ahead of the core"; then
   fail "S7 core ahead" "no core-ahead warning"
 else
   pass "S7 core ahead"
@@ -297,7 +297,7 @@ fi
 d=$(sandbox s8)
 tree_core=$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CORE")
 { printf 'newest\tcue\t%s\tv4.99.0\n' "$CAT"
-  printf 'pin-of\t%s\tv4.99.0\t%s\tv2.0.0-beta.99\n' "$CAT" "$CORE"
+  printf 'pin-of\t%s\tv4.99.0\t%s\tv1.99.0\n' "$CAT" "$CORE"
   current_rows "$d"; } >"$TMP/s8/table"
 printf 'holds:\n  - pin: "%s"\n    max: "%s"\n    reason: "test hold"\n    expires: "2026-12-31"\n' \
   "$CORE" "$tree_core" >"$d/.cascade-hold"
@@ -307,7 +307,7 @@ if [ "$RUN_RC" != 3 ]; then
   fail "S8 core hold" "exit $RUN_RC, want 3: $(why)"
 elif ! clean "$d"; then
   fail "S8 core hold" "the tree changed"
-elif ! warned "$d" "catalog \`v4.99.0\` needs core \`v2.0.0-beta.99\`, above the hold"; then
+elif ! warned "$d" "catalog \`v4.99.0\` needs core \`v1.99.0\`, above the hold"; then
   fail "S8 core hold" "no catalog-held warning"
 else
   pass "S8 core hold"
@@ -383,9 +383,9 @@ f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
 tree_core=$(cue_dep_v "$f" "$CORE")
 { printf 'language-of\t%s\t%s\tv0.99.0\n' "$CORE" "$tree_core"; current_rows "$d"; } >"$TMP/s13/table"
 cp "$f" "$TMP/s13/module.cue"
-perl -0pi -e 's/("opmodel\.dev\/core\@v2": \{\n\s*v:\s*)"[^"]+"/$1"v2.0.0-alpha.1"/' "$f"
+perl -0pi -e 's/("opmodel\.dev\/core\@v1": \{\n\s*v:\s*)"[^"]+"/$1"v1.0.0-alpha.1"/' "$f"
 setup_ok=0
-if [ "$(cue_dep_v "$f" "$CORE")" = v2.0.0-alpha.1 ]; then setup_ok=1; fi
+if [ "$(cue_dep_v "$f" "$CORE")" = v1.0.0-alpha.1 ]; then setup_ok=1; fi
 commit_setup "$d"
 cp "$TMP/s13/module.cue" "$f"
 g "$d" commit -q -am "a human moves core"
@@ -760,6 +760,46 @@ if [ "$SET" = all ]; then
           pass "S9 second move"
         fi
       fi
+    fi
+  fi
+
+  # W1: the org workflow repo records this repo's cascade files at the pinned commit. Reads the
+  # one pinned .github commit from the workflows, fetches wiring/lib.sh at that commit (the org
+  # repo is public: plain curl, no GitHub token, no gh), takes the cli lines of mirror_sources,
+  # and compares each sha256 with the file in the tree.
+  w1_pins=$(cd "$ROOT" && grep -rhoE '(open-platform-model/\.github/[^@ ]+@|ref: )[0-9a-f]{40}( # \.github)?' .github/workflows |
+    grep -oE '[0-9a-f]{40}' | LC_ALL=C sort -u)
+  w1_sha=$w1_pins
+  w1_name="W1 the pinned commit records the tree's cascade files"
+  if [ -z "$w1_pins" ] || [ "$(printf '%s\n' "$w1_pins" | wc -l)" != 1 ]; then
+    fail "$w1_name" "the workflows do not name exactly one .github commit: $(printf '%s' "$w1_pins" | tr '\n' ' ')"
+  elif ! curl -fsSL \
+      "https://raw.githubusercontent.com/open-platform-model/.github/$w1_sha/.github/scripts/cascade/wiring/lib.sh" \
+      >"$TMP/w1.lib.sh" 2>"$TMP/w1.err"; then
+    fail "$w1_name" "could not fetch wiring/lib.sh at $w1_sha: $(tail -n 3 "$TMP/w1.err" | tr '\n' ' ')"
+  else
+    # The lines '<path> <sha256>' of the cli case of mirror_sources.
+    awk '/^mirror_sources\(\)/ { f = 1 } f && /^}/ { exit }
+      f && /^    cli\)/ { c = 1 }
+      c { while (match($0, /\.tasks\/cascade\/[A-Za-z.]+ [0-9a-f]{64}/)) {
+            print substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH) } }
+      c && /;;/ { exit }' "$TMP/w1.lib.sh" >"$TMP/w1.recorded"
+    w1_bad=
+    if [ ! -s "$TMP/w1.recorded" ]; then
+      w1_bad="no checksum recorded for cli at $w1_sha"
+    else
+      while read -r w1_path w1_want; do
+        w1_have=$(sha256sum "$ROOT/$w1_path" 2>/dev/null | awk '{print $1}')
+        if [ "$w1_have" != "$w1_want" ]; then
+          w1_have=${w1_have:-missing}
+          w1_bad="$w1_bad $w1_path (recorded ${w1_want:0:12}, tree ${w1_have:0:12}),"
+        fi
+      done <"$TMP/w1.recorded"
+    fi
+    if [ -n "$w1_bad" ]; then
+      fail "$w1_name" "at ${w1_sha:0:8}:${w1_bad%,}"
+    else
+      pass "$w1_name"
     fi
   fi
 else

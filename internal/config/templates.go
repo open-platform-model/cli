@@ -73,7 +73,7 @@ const DefaultCatalogPath = "opmodel.dev/catalogs/opm@v4"
 
 // DefaultCorePath is the major-qualified module path of the core schema,
 // the import an instance package names core by.
-const DefaultCorePath = "opmodel.dev/core@v2"
+const DefaultCorePath = "opmodel.dev/core@v1"
 
 // PlatformModuleFileName and PlatformCUEFileName are the two files a
 // platform module directory consists of, relative to the directory.

@@ -1,0 +1,124 @@
+diff --git a/.tasks/cascade/cascade.sh b/.tasks/cascade/cascade.sh
+index ce09c0f2..05ee6823 100755
+--- a/.tasks/cascade/cascade.sh
++++ b/.tasks/cascade/cascade.sh
+@@ -36,7 +36,7 @@ LIB=github.com/open-platform-model/library
+ MOD=opmodel.dev/modules/opm_controller@v0
+ PIN=internal/controller/pin.go
+ CAT=opmodel.dev/catalogs/opm@v4
+-CORE=opmodel.dev/core@v2
++CORE=opmodel.dev/core@v1
+ POD=testing.opmodel.dev/modules/cli/podinfo@v0
+ REP=templates/minimal # the representative file for the catalog (design.md D2)
+ KIND=hack/kind-platform.yaml
+diff --git a/.tasks/cascade/pins.sh b/.tasks/cascade/pins.sh
+index 0cbab178..1f0023d0 100755
+--- a/.tasks/cascade/pins.sh
++++ b/.tasks/cascade/pins.sh
+@@ -56,5 +56,5 @@ fi
+ rep=templates/minimal/cue.mod/module.cue
+ if has "$rep"; then
+   row opmodel.dev/catalogs/opm@v4 "opm catalog" "$(read_file "$rep" | cue_dep_v opmodel.dev/catalogs/opm@v4)"
+-  row opmodel.dev/core@v2 core "$(read_file "$rep" | cue_dep_v opmodel.dev/core@v2)"
++  row opmodel.dev/core@v1 core "$(read_file "$rep" | cue_dep_v opmodel.dev/core@v1)"
+ fi
+diff --git a/.tasks/cascade/test.sh b/.tasks/cascade/test.sh
+index 9fd0b03d..eddaa34b 100755
+--- a/.tasks/cascade/test.sh
++++ b/.tasks/cascade/test.sh
+@@ -80,7 +80,7 @@ LIB=github.com/open-platform-model/library
+ OP=github.com/open-platform-model/opm-controller
+ MOD=opmodel.dev/modules/opm_controller@v0
+ CAT=opmodel.dev/catalogs/opm@v4
+-CORE=opmodel.dev/core@v2
++CORE=opmodel.dev/core@v1
+ POD=testing.opmodel.dev/modules/cli/podinfo@v0
+ PODDIR=tests/fixtures/modules/podinfo
+ ADV_DIRS=(templates/minimal templates/standard templates/advanced "$PODDIR")
+@@ -277,16 +277,16 @@ fi
+ d=$(sandbox s7)
+ current_rows "$d" >"$TMP/s7/table"
+ f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
+-perl -0pi -e 's/("opmodel\.dev\/core\@v2": \{\n\s*v:\s*)"[^"]+"/$1"v2.0.0-beta.99"/' "$f"
++perl -0pi -e 's/("opmodel\.dev\/core\@v1": \{\n\s*v:\s*)"[^"]+"/$1"v1.99.0"/' "$f"
+ commit_setup "$d"
+ run "$d" "$TMP/s7/table" "$TMP/s7/log"
+-if [ "$(cue_dep_v "$f" "$CORE")" != v2.0.0-beta.99 ]; then
++if [ "$(cue_dep_v "$f" "$CORE")" != v1.99.0 ]; then
+   fail "S7 core ahead" "the setup edit did not apply"
+ elif [ "$RUN_RC" != 3 ]; then
+   fail "S7 core ahead" "exit $RUN_RC, want 3: $(why)"
+ elif ! clean "$d"; then
+   fail "S7 core ahead" "the tree changed"
+-elif ! warned "$d" "core \`v2.0.0-beta.99\` is ahead of the core"; then
++elif ! warned "$d" "core \`v1.99.0\` is ahead of the core"; then
+   fail "S7 core ahead" "no core-ahead warning"
+ else
+   pass "S7 core ahead"
+@@ -297,7 +297,7 @@ fi
+ d=$(sandbox s8)
+ tree_core=$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CORE")
+ { printf 'newest\tcue\t%s\tv4.99.0\n' "$CAT"
+-  printf 'pin-of\t%s\tv4.99.0\t%s\tv2.0.0-beta.99\n' "$CAT" "$CORE"
++  printf 'pin-of\t%s\tv4.99.0\t%s\tv1.99.0\n' "$CAT" "$CORE"
+   current_rows "$d"; } >"$TMP/s8/table"
+ printf 'holds:\n  - pin: "%s"\n    max: "%s"\n    reason: "test hold"\n    expires: "2026-12-31"\n' \
+   "$CORE" "$tree_core" >"$d/.cascade-hold"
+@@ -307,7 +307,7 @@ if [ "$RUN_RC" != 3 ]; then
+   fail "S8 core hold" "exit $RUN_RC, want 3: $(why)"
+ elif ! clean "$d"; then
+   fail "S8 core hold" "the tree changed"
+-elif ! warned "$d" "catalog \`v4.99.0\` needs core \`v2.0.0-beta.99\`, above the hold"; then
++elif ! warned "$d" "catalog \`v4.99.0\` needs core \`v1.99.0\`, above the hold"; then
+   fail "S8 core hold" "no catalog-held warning"
+ else
+   pass "S8 core hold"
+@@ -383,9 +383,9 @@ f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
+ tree_core=$(cue_dep_v "$f" "$CORE")
+ { printf 'language-of\t%s\t%s\tv0.99.0\n' "$CORE" "$tree_core"; current_rows "$d"; } >"$TMP/s13/table"
+ cp "$f" "$TMP/s13/module.cue"
+-perl -0pi -e 's/("opmodel\.dev\/core\@v2": \{\n\s*v:\s*)"[^"]+"/$1"v2.0.0-alpha.1"/' "$f"
++perl -0pi -e 's/("opmodel\.dev\/core\@v1": \{\n\s*v:\s*)"[^"]+"/$1"v1.0.0-alpha.1"/' "$f"
+ setup_ok=0
+-if [ "$(cue_dep_v "$f" "$CORE")" = v2.0.0-alpha.1 ]; then setup_ok=1; fi
++if [ "$(cue_dep_v "$f" "$CORE")" = v1.0.0-alpha.1 ]; then setup_ok=1; fi
+ commit_setup "$d"
+ cp "$TMP/s13/module.cue" "$f"
+ g "$d" commit -q -am "a human moves core"
+diff --git a/.tasks/cascade/testdata/older.tsv b/.tasks/cascade/testdata/older.tsv
+index 20738de0..4a2b6aa0 100644
+--- a/.tasks/cascade/testdata/older.tsv
++++ b/.tasks/cascade/testdata/older.tsv
+@@ -2,12 +2,15 @@
+ # test.sh (openspec change add-deps-cascade-task, design.md D10; checked live
+ # 2026-10-04). "older" rows feed S2 and S4, "oldest" rows S9; pin-of rows are
+ # copied into the stub tables as they are. test.sh fails when a row is not older.
++# Since the move to core major 1 the pin-of rows are stub rows: every catalog
++# older than the tree pins core at major 2, so each row pairs an older catalog
++# with a published core of major 1 (checked live 2026-12-14).
+ # No library row: test.sh makes the older library from the tree's own, because
+ # the sandbox must compile against it (openspec change repair-cascade-test).
+ older	opmodel.dev/catalogs/opm@v4	v4.4.3
+-older	opmodel.dev/core@v2	v2.0.0-alpha.13
++older	opmodel.dev/core@v1	v1.1.0
+ oldest	opmodel.dev/catalogs/opm@v4	v4.4.2
+-oldest	opmodel.dev/core@v2	v2.0.0-alpha.12
++oldest	opmodel.dev/core@v1	v1.1.0-alpha.1
+ oldest	testing.opmodel.dev/modules/cli/podinfo@v0	v0.1.10
+-pin-of	opmodel.dev/catalogs/opm@v4	v4.4.3	opmodel.dev/core@v2	v2.0.0-alpha.13
+-pin-of	opmodel.dev/catalogs/opm@v4	v4.4.2	opmodel.dev/core@v2	v2.0.0-alpha.12
++pin-of	opmodel.dev/catalogs/opm@v4	v4.4.3	opmodel.dev/core@v1	v1.1.0
++pin-of	opmodel.dev/catalogs/opm@v4	v4.4.2	opmodel.dev/core@v1	v1.1.0-alpha.1
+diff --git a/.tasks/cascade/testdata/s1-calls.txt b/.tasks/cascade/testdata/s1-calls.txt
+index 9bb2cdd9..20842706 100644
+--- a/.tasks/cascade/testdata/s1-calls.txt
++++ b/.tasks/cascade/testdata/s1-calls.txt
+@@ -1,6 +1,6 @@
+ check-files --repo-root .
+-hold opmodel.dev/core@v2 --repo-root .
++hold opmodel.dev/core@v1 --repo-root .
+ newest cue opmodel.dev/catalogs/opm@v4 --current V --repo-root .
+ newest cue opmodel.dev/modules/opm_controller@v0 --current V --repo-root .
+ newest go github.com/open-platform-model/library --current V --repo-root .
+-pin-of opmodel.dev/catalogs/opm@v4 V opmodel.dev/core@v2
++pin-of opmodel.dev/catalogs/opm@v4 V opmodel.dev/core@v1

@@ -1,6 +1,6 @@
 # Examples
 
-Deployable `#ModuleInstance` examples on the OPM v2 line, importing this
+Deployable `#ModuleInstance` examples on the core 1 line (`opmodel.dev/core@v1`), importing this
 repo's own `testing.opmodel.dev/modules/cli/*` fixture modules. Those are
 published to GHCR by `.github/workflows/publish-fixtures.yml`, so the examples
 build against a public registry — no local registry, no sibling checkout.

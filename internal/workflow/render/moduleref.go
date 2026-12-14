@@ -4,7 +4,7 @@ import "github.com/open-platform-model/library/opm/module"
 
 // CanonicalModuleRef returns the module's canonical registry import path and
 // pinned version — the reference a consumer would import or a
-// ModuleInstance.spec.module would pin. Under core v2 metadata.modulePath is
+// ModuleInstance.spec.module would pin. Under core 1 metadata.modulePath is
 // already the complete major-suffixed registry address, so the path is read
 // verbatim — no leaf or major tag is composed. The version is the declared
 // semver with a "v" prefix (e.g. "v0.1.4"). It is never a filesystem path, so
