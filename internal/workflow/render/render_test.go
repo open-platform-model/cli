@@ -10,7 +10,6 @@ import (
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
-	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -215,14 +214,16 @@ func TestLoadValuesSources_InOrderWithFileOrigin(t *testing.T) {
 	assert.Equal(t, f1, sources[0].Origin, "each source is attributed to its file")
 	assert.Equal(t, f2, sources[1].Origin)
 	// A Source carries bytes the kernel compiles where it uses them; the
-	// top-level values field is unwrapped at that point.
+	// top-level values field is unwrapped at that point. The expected value
+	// goes in as one more source: an equal value unifies, and another value
+	// conflicts, which only a.cue's replicas can cause.
 	schema := cuecontext.New().CompileString(`{replicas: int, image: string}`)
 	require.NoError(t, schema.Err())
-	merged, err := k.ValidateConfigDetailed(schema, sources)
-	require.NoError(t, err, "the top-level values field is unwrapped")
-	replicas, err := merged.LookupPath(cue.ParsePath("replicas")).Int64()
-	require.NoError(t, err)
-	assert.Equal(t, int64(3), replicas)
+	require.NoError(t, k.ValidateConfigDetailed(schema, sources), "the top-level values field is unwrapped")
+	require.NoError(t, k.ValidateConfigDetailed(schema, withSource(t, k, sources, "expect.cue", "replicas: 3")),
+		"a.cue's source holds replicas 3")
+	err = k.ValidateConfigDetailed(schema, withSource(t, k, sources, "other.cue", "replicas: 4"))
+	requireConflict(t, err, "a.cue", "other.cue")
 }
 
 func TestLoadValuesSources_MissingFileNamesIt(t *testing.T) {
@@ -269,13 +270,16 @@ func TestModuleContextRoot_NoModuleIsEmpty(t *testing.T) {
 }
 
 // compiledObject builds one rendered object the way the kernel hands it to
-// the render workflow: a concrete CUE value plus its component provenance.
+// the render workflow: the JSON of a concrete CUE value, made with the CUE
+// call the kernel uses, plus its component provenance.
 func compiledObject(t *testing.T, component, src string) *kernel.Compiled {
 	t.Helper()
 	v := cuecontext.New().CompileString(src)
 	require.NoError(t, v.Err())
+	data, err := v.MarshalJSON()
+	require.NoError(t, err)
 	return &kernel.Compiled{
-		Value:       v,
+		JSON:        data,
 		Instance:    "backup-system",
 		Component:   component,
 		Transformer: "opmodel.dev/catalogs/opm/transformers/transformer-registration-transformer@4.4.0",

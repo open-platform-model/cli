@@ -29,8 +29,8 @@ claims:
   - id: "c6"
     claim: "Library v1.0.0-beta.13 is published as a Go module version"
     mark: true
-    source: "go list -m github.com/open-platform-model/library@v1.0.0-beta.13 on 2026-12-14: the version resolves"
-    read_at: "c8d62cc8"
+    source: "go list -m github.com/open-platform-model/library@v1.0.0-beta.13 on 2026-12-14 at build start: the version resolves"
+    read_at: "e9c93c27"
   - id: "c7"
     claim: "The cli calls Kernel.ValidateConfigDetailed at two production sites and drops the merged value at both"
     mark: true
@@ -120,7 +120,7 @@ claims:
     claim: "The library's pull request that makes ValidateConfigDetailed return only an error is merged, and the release pull request of library 1.0.0-beta.13 is open"
     mark: false
     source: "https://github.com/open-platform-model/library/pull/276"
-    read_at: "c8d62cc8"
+    read_at: "e9c93c27"
   - id: "c25"
     claim: "The cli's previous pin move took the library with go get and go mod tidy, and listed the library as not checked"
     mark: true
@@ -130,7 +130,7 @@ claims:
     claim: "Library v1.0.0-beta.13 is released: its release pull request is merged and the GitHub release exists"
     mark: true
     source: "https://github.com/open-platform-model/library/releases/tag/v1.0.0-beta.13"
-    read_at: "c8d62cc8"
+    read_at: "e9c93c27"
 critical:
   - behaviour: "The CLI exports a render's compiled objects once"
     criterion: "public-contract"
