@@ -23,7 +23,7 @@ func TestPickValues_AcquiredModule(t *testing.T) {
 	require.NoError(t, err)
 	k := config.NewKernel(config.DefaultRegistry)
 	if _, err := k.SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	mod, err := k.AcquireModuleFromDir(context.Background(), dir)
 	require.NoError(t, err)

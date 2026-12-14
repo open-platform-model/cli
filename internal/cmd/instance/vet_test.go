@@ -27,7 +27,7 @@ func TestInstanceVet_OPMNamespaceOverrideRefused(t *testing.T) {
 		t.Skip("skipping registry-backed tests")
 	}
 	if _, err := config.NewKernel(skipUnprovidedRegistry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	instanceDir, err := filepath.Abs(filepath.Join("..", "..", "workflow", "render", "testdata", "skip-unprovided", "instance"))
 	require.NoError(t, err)

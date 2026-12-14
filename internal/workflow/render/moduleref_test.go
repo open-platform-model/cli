@@ -16,7 +16,7 @@ func TestCanonicalModuleRef(t *testing.T) {
 		wantVersion string
 	}{
 		{
-			// Core v2: metadata.modulePath is the complete registry address;
+			// Core: metadata.modulePath is the complete registry address;
 			// the CLI composes nothing on top of it.
 			name:        "path read verbatim",
 			meta:        module.ModuleMetadata{ModulePath: "opmodel.dev/modules/cert_manager@v0", Name: "cert_manager", Version: "0.1.0"},

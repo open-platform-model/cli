@@ -257,7 +257,7 @@ func TestFromModule_RendersAgainstModuleDeps(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "tests", "fixtures", "valid", "module-with-debug-values"))
 	require.NoError(t, err)
 	if _, err := config.NewKernel(registry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	configPath := filepath.Join(t.TempDir(), "config.cue")
 
@@ -294,7 +294,7 @@ func TestFromModule_AbsentClusterPlatformFallsBackToModuleDeps(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "tests", "fixtures", "valid", "module-with-debug-values"))
 	require.NoError(t, err)
 	if _, err := config.NewKernel(registry).SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 	logBuf := captureRenderLog(t)
 
@@ -323,7 +323,7 @@ func TestModuleSource_CarriesCommittedModFile(t *testing.T) {
 	require.NoError(t, err)
 	k := config.NewKernel("opmodel.dev=ghcr.io/open-platform-model,registry.cue.works")
 	if _, err := k.SchemaCache().Get(); err != nil {
-		t.Skipf("core v2 schema unavailable (registry/cache): %v", err)
+		t.Skipf("core v1 schema unavailable (registry/cache): %v", err)
 	}
 
 	mod, err := k.AcquireModuleFromDir(context.Background(), dir)
