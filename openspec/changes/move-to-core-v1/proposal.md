@@ -46,7 +46,7 @@ None.
 
 **SemVer: MAJOR after GA; on the beta line it ships as the next beta, 1.0.0-beta.15.** The title is `feat!: build the cli on core 1.2.0`.
 
-**Commands and packages:** no command, no flag and no exit code changes. One Go value outside the tests changes: the constant `DefaultCorePath` in `internal/config`. The core major of the kernel and of the walk of a published module comes from library. `internal/controller/pin.go` and the embedded CRD manifests change through `task controller:pin`.
+**Commands and packages:** no command, no flag and no exit code changes. One Go value outside the tests changes: the constant `DefaultCorePath` in `internal/config`. Three error messages outside the tests change as well: the refusal of a core schema that lacks `#IdentityPackage` in `opm module vet` and `opm module publish`, and the refusal of one that lacks `#CatalogMemberFQNGate` or `#TraitOptionalGate` in `opm catalog publish`. They named core 2. They now name `opmodel.dev/core` `v1.2.0` or later and tell the user to check that the registry serves it. A comment in `internal/workflow/render/moduleref.go` also changed from core 2 to core 1. This is a decision of the owner, made at verify on 2026-12-14. The core major of the kernel and of the walk of a published module comes from library. `internal/controller/pin.go` and the embedded CRD manifests change through `task controller:pin`.
 
 **What a consumer must change (the note of the pull request body):**
 

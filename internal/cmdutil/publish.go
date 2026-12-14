@@ -54,7 +54,7 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 	if !identitySchema.Exists() {
 		return &opmexit.ExitError{
 			Code: opmexit.ExitGeneralError,
-			Err:  fmt.Errorf("resolved core schema (%s) does not define #IdentityPackage; publish requires a core schema that defines it", k.SchemaCache().ResolvedVersion()),
+			Err:  fmt.Errorf("resolved core schema (%s) does not define #IdentityPackage; publish requires opmodel.dev/core v1.2.0 or later; check that the registry serves it", k.SchemaCache().ResolvedVersion()),
 		}
 	}
 
@@ -86,7 +86,7 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 			if !def.Exists() {
 				return &opmexit.ExitError{
 					Code: opmexit.ExitGeneralError,
-					Err:  fmt.Errorf("resolved core schema (%s) does not define #%s; catalog publish requires a core schema that defines it", k.SchemaCache().ResolvedVersion(), s.name),
+					Err:  fmt.Errorf("resolved core schema (%s) does not define #%s; catalog publish requires opmodel.dev/core v1.2.0 or later; check that the registry serves it", k.SchemaCache().ResolvedVersion(), s.name),
 				}
 			}
 			*s.dst = def

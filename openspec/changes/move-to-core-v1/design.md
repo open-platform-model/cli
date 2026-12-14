@@ -6,7 +6,7 @@ The cli requires library `v1.0.0-beta.10`, whose kernel is on `opmodel.dev/core@
 
 Core 1.2.0, catalog 4.9.0 and library `v1.0.0-beta.11`, whose kernel is on core 1.2.0, are released. The controller moves before the cli. The cli pins the controller's install module, and a cli on core 1 renders only an install module that is built on core 1. So the cli is the last repo of this stage: it needs the controller's release and the install module that follows it.
 
-The cli takes its core major from library. One Go value outside the tests names it: the constant `DefaultCorePath`.
+The cli takes its core major from library. One Go value outside the tests names the core major: the constant `DefaultCorePath`. Three error messages also name the core release `opmodel.dev/core` `v1.2.0`.
 
 ## Goals / Non-Goals
 
@@ -79,7 +79,7 @@ The decisions of this change stand in `decisions.md`.
 const DefaultCorePath = "opmodel.dev/core@v1"
 ```
 
-No other Go file outside the tests changes. `cmdutil.CoreMajor` derives the major from library's `schema.DefaultSchemaVersion()`, and `internal/modref`, `internal/cmd/instance` and `internal/cmdutil` hold the major-free path `opmodel.dev/core`.
+Three error messages outside the tests change as well: the refusal of a core schema that lacks `#IdentityPackage` in `opm module vet` and `opm module publish`, and the refusal of one that lacks `#CatalogMemberFQNGate` or `#TraitOptionalGate` in `opm catalog publish`. They named core 2. They now name `opmodel.dev/core` `v1.2.0` or later and tell the user to check that the registry serves it. A comment in `internal/workflow/render/moduleref.go` also changed from core 2 to core 1. This is a decision of the owner, made at verify on 2026-12-14. No other Go file outside the tests changes. `cmdutil.CoreMajor` derives the major from library's `schema.DefaultSchemaVersion()`, and `internal/modref`, `internal/cmd/instance` and `internal/cmdutil` hold the major-free path `opmodel.dev/core`.
 
 ### The cascade files
 
