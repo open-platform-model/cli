@@ -39,7 +39,12 @@ This report covers the whole build. It ran in two runs. The first run built S1 a
 
 ## The full cascade set
 
-`task -x deps:cascade:test`, at `492d3643`, with `CUE_REGISTRY` on the mixed mapping of the build's registry and `CASCADE_RESOLVER_REAL` on the resolver of the org workflow commit `7069e467`: exit 0, 22 PASS, 0 FAIL, 0 SKIP: stub checksum, pins.sh WORKTREE equals HEAD, older.tsv, S1 no-op, S3 error, S6 dirty tree, S7 core ahead, S8 core hold, S10 allowed dirty tree, S11 never lower, S12 kind ahead, S13 warning against the base, S14 frozen unpublished podinfo, S16 module-only move, S5 title and body, S5 classes, S2 older pins, S17 module pin moves, S4 frozen, S9 second move, W1 the pinned commit records the tree's cascade files, checkout untouched. S2, S4 and S9 resolve the tree's podinfo fixture `v0.1.16`: they pass against the seeded registry, and on GHCR they pass only after the merge publishes it.
+`task -x deps:cascade:test`, at `492d3643`, with `CUE_REGISTRY` on the mixed mapping of the build's registry and `CASCADE_RESOLVER_REAL` on the resolver of the org workflow commit `7069e467`.
+
+- With a cold CUE cache (a new `HOME`): exit 1, 17 PASS and 3 FAIL. S2 older pins, S4 frozen and S9 second move fail with `cannot determine module graph: testing.opmodel.dev/modules/cli/podinfo@v0.1.16: module ... not found`. Every other case passes, among them S16 module-only move, S17 module pin moves and W1 the pinned commit records the tree's cascade files.
+- The cause: `.tasks/cascade/cascade.sh` sets `CUE_REGISTRY` to a fixed GHCR mapping for `testing.opmodel.dev` and `opmodel.dev`, so the task does not read the seeded registry, and GHCR holds podinfo `v0.1.16` only after the merge publishes it. This is the state that `proposal.md` expects for the check `Cascade task (network)` until the merge.
+- The first run of the build exited 0 with 22 PASS. It ran in a `HOME` whose CUE cache already held podinfo `v0.1.16` from the unit and e2e runs against the seeded registry, so that pass came from the cache and does not show that the three cases pass against the seeded registry. Verify found this (finding F3 of the first pass).
+- So the last gate of task 3.4, "the full set passes against the seeded registry", does not hold as worded before the merge. The finding is with the owner (section Fix round).
 
 ## Decisions of the build session
 
@@ -123,3 +128,39 @@ Docs commit: `fe85f40b` `docs: name core 1 in the examples and the cascade key`.
 ### Answers
 
 None.
+
+## Fix round
+
+Base: main (ranges on `origin/main` `659500a4`). The first verify pass, by a fresh reviewer, ran the verify rules of `openspec/verify.md` and found two warnings, one docs finding and three suggestions.
+
+### Findings and routes
+
+- F1, unasked work and a design divergence (verify.md check 2; OpenSpec Coherence W1). The diff rewords three error messages, in `internal/cmd/module/vet.go` and twice in `internal/cmdutil/publish.go`, from "requires a core v2 schema" to "requires a core schema that defines it", and a comment in `internal/workflow/render/moduleref.go`. No task asks for it, and `design.md` says that no other Go file outside the tests changes. Route: Owner. The old words are false after the move, so the session judges the change worth keeping; only the owner can add it to the plan or ask for it back. Open, with the owner.
+- F2, docs check. `docs/site/reference/registry-namespaces.md` said that `opmodel.dev/core` is on "(current line: major v2)". Route: Fix. Fixed in `0d12ce58` `docs(site): name core major 1 in the registry namespaces page`; a search of the other docs found no other stale text of that kind.
+- F3, task 3.4 and this report (OpenSpec Completeness and Correctness W2). The full cascade set does not pass against the seeded registry before the merge: S2, S4 and S9 fail on podinfo `v0.1.16`, because `cascade.sh` fixes its own GHCR mapping. The report said they passed. Route: the report sentence is text, fixed in this commit (section The full cascade set). The task claim is an Owner finding: task 3.4 asks for a pass that cannot happen before the merge, by the design of `cascade.sh`. Open, with the owner, who can accept it as known until the merge or change the task.
+- S1, S2 and S3 of the OpenSpec report are suggestions with no cited rule: a re-pin branch of `seedCollidingPlatform` in `tests/e2e/instance_build_test.go` that no longer runs, the scenario "No retired-schema imports outside legacy" that names a grep and not imports, and the literals `1.2.0` in two test files that the next core release of library will break. Leads.
+
+### Leads
+
+- The regenerated `internal/controller/crds/platforms.opmodel.dev.yaml` keeps "(enhancement 0010)" in a generated file; the pin tool writes it from opm-controller, and `main` carries the same text.
+- The reworded messages of F1 say what is missing but name no fix.
+- The literal `"opmodel.dev/core@v1"` stands in about 40 test sites, where `config.DefaultCorePath` exists.
+- `references/cascade-wiring.md` counts five `.github` SHA pins; the workflows hold six references in five files, as before the change.
+
+### Checks of the round
+
+Test lock against `64f803da`: no test file differs. `task test:unit` exit 0; the e2e suite exit 0 (48 passed, 6 skipped as before); `task docs:bundle:check` exit 0 (`cli OK (21 pages)`); `task check:commit` exit 0 (70 passed) at `0d12ce58`.
+
+Check command: `task check:commit`, exit 0 at the fix commit
+
+### Answers
+
+The owner's standing answers of the V1 road cover these past-commit findings of the first verify pass. Each is recorded, and none is asked again.
+
+- Answer: past | 65de0493454eeab109b1ace6aa3b0198d3408b0f | keep | commit mixes pin classes (shipped go.mod and templates with test-class examples and hack files), owner's standing answer on mixed pin classes | 2026-12-14T13:00Z
+- Answer: past | 65de0493454eeab109b1ace6aa3b0198d3408b0f | keep | commit has no scope, owner's standing answer on a branch commit with no scope | 2026-12-14T13:00Z
+- Answer: past | fe85f40b2b166afe84df6827de766c4692911859 | keep | commit has no scope, owner's standing answer on a branch commit with no scope | 2026-12-14T13:00Z
+- Answer: past | 42dfc87be40bec7682c503bda716c06448bae7da | keep | scope kernel does not cover the cascade suite, owner's standing answer on branch commit scopes | 2026-12-14T13:00Z
+- Answer: past | 42dfc87be40bec7682c503bda716c06448bae7da | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
+- Answer: past | 3fca54b74fa7c5c7f4d49f878b81aa5ba0524490 | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
+- Answer: past | 09e1e3f7cd2731f3f7e925eabf752d85109b99d5 | keep | a tests commit whose title says what the commit does, owner's standing answer of 2026-12-14 on branch commit titles | 2026-12-14T13:00Z
