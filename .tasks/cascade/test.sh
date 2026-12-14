@@ -762,6 +762,46 @@ if [ "$SET" = all ]; then
       fi
     fi
   fi
+
+  # W1: the org workflow repo records this repo's cascade files at the pinned commit. Reads the
+  # one pinned .github commit from the workflows, fetches wiring/lib.sh at that commit (the org
+  # repo is public: plain curl, no GitHub token, no gh), takes the cli lines of mirror_sources,
+  # and compares each sha256 with the file in the tree.
+  w1_pins=$(cd "$ROOT" && grep -rhoE '(open-platform-model/\.github/[^@ ]+@|ref: )[0-9a-f]{40}( # \.github)?' .github/workflows |
+    grep -oE '[0-9a-f]{40}' | LC_ALL=C sort -u)
+  w1_sha=$w1_pins
+  w1_name="W1 the pinned commit records the tree's cascade files"
+  if [ -z "$w1_pins" ] || [ "$(printf '%s\n' "$w1_pins" | wc -l)" != 1 ]; then
+    fail "$w1_name" "the workflows do not name exactly one .github commit: $(printf '%s' "$w1_pins" | tr '\n' ' ')"
+  elif ! curl -fsSL \
+      "https://raw.githubusercontent.com/open-platform-model/.github/$w1_sha/.github/scripts/cascade/wiring/lib.sh" \
+      >"$TMP/w1.lib.sh" 2>"$TMP/w1.err"; then
+    fail "$w1_name" "could not fetch wiring/lib.sh at $w1_sha: $(tail -n 3 "$TMP/w1.err" | tr '\n' ' ')"
+  else
+    # The lines '<path> <sha256>' of the cli case of mirror_sources.
+    awk '/^mirror_sources\(\)/ { f = 1 } f && /^}/ { exit }
+      f && /^    cli\)/ { c = 1 }
+      c { while (match($0, /\.tasks\/cascade\/[A-Za-z.]+ [0-9a-f]{64}/)) {
+            print substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH) } }
+      c && /;;/ { exit }' "$TMP/w1.lib.sh" >"$TMP/w1.recorded"
+    w1_bad=
+    if [ ! -s "$TMP/w1.recorded" ]; then
+      w1_bad="no checksum recorded for cli at $w1_sha"
+    else
+      while read -r w1_path w1_want; do
+        w1_have=$(sha256sum "$ROOT/$w1_path" 2>/dev/null | awk '{print $1}')
+        if [ "$w1_have" != "$w1_want" ]; then
+          w1_have=${w1_have:-missing}
+          w1_bad="$w1_bad $w1_path (recorded ${w1_want:0:12}, tree ${w1_have:0:12}),"
+        fi
+      done <"$TMP/w1.recorded"
+    fi
+    if [ -n "$w1_bad" ]; then
+      fail "$w1_name" "at ${w1_sha:0:8}:${w1_bad%,}"
+    else
+      pass "$w1_name"
+    fi
+  fi
 else
   skip "network scenarios" "CASCADE_TEST_SET=offline"
 fi
