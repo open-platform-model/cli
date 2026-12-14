@@ -1,0 +1,11 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["assumption", "contract"],
+    "reason": "The words of an error of a cli command change. The plan rested on choices that no answer of the owner covered: this pull request moves the library pin only and the bot's pull request moves the install module before the cli's release, and the pin moves with the two commands of the cascade task for library, not with the whole task.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-14T21:52:00Z"
+  }
+}
