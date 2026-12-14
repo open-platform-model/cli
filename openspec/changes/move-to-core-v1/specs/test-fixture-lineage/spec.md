@@ -15,7 +15,7 @@ Fixtures and examples consumed by tests or presented as current documentation SH
 
 #### Scenario: No tracked module file pins core 2
 
-- **WHEN** the tracked `cue.mod/module.cue` files are searched for `opmodel.dev/core@v2`
+- **WHEN** the tracked `cue.mod/module.cue` files outside `openspec/changes/archive/` are searched for `opmodel.dev/core@v2`
 - **THEN** none is found
 
 ### Requirement: A test pin is moved to the release cascade's target unless `.cascade-frozen` lists it with a reason
