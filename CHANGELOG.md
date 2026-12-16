@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.17](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.16...v1.0.0-beta.17) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump library to v1.0.0-beta.14, opm-controller to v1.0.0-beta.13 and opm-controller module to v0.2.2 ([#426](https://github.com/open-platform-model/cli/issues/426)) ([9b967b6](https://github.com/open-platform-model/cli/commit/9b967b6472ef7f9b7f5159c1631ca9680448a759))
+
 ## [1.0.0-beta.16](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.15...v1.0.0-beta.16) (2026-12-14)
 
 
