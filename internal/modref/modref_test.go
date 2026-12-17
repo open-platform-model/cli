@@ -65,10 +65,12 @@ func TestParseSelector(t *testing.T) {
 		assert.Equal(t, want, got, in)
 	}
 
-	for _, in := range []string{"v1.0.4", "1", "1.0", "v01", "latest", "1.0.4+build", "V1"} {
+	// A refusal names both accepted forms by an example: v1 floats, 1.1.0 pins
+	// a release of web_app built on this CLI's core major.
+	for _, in := range []string{"v1.1.0", "v1.0.4", "1", "1.0", "v01", "latest", "1.0.4+build", "V1"} {
 		_, err := ParseSelector(in)
 		r := refusalOf(t, err)
-		assert.Contains(t, r.Refusal.Headline, "v1 or 1.0.4", in)
+		assert.Contains(t, r.Refusal.Headline, "v1 or 1.1.0", in)
 		assert.Contains(t, r.Refusal.Headline, in, in)
 	}
 }
