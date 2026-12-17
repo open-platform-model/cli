@@ -1,0 +1,11 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["assumption"],
+    "reason": "The plan rests on choices that no answer of the owner covered: the whole message of the kernel on one long line with no hint of the cli, and the unordered read of the core major left out of the change. No public contract changes: the exit code and the commands stay as they are.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-17T10:28:25Z"
+  }
+}
