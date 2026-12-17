@@ -71,3 +71,26 @@ Check command: `task check:commit`, exit 0, "Totals: 70 passed, 0 failed (70 ite
 ## The docs pass
 
 No doc changed, so the build made no docs commit. The docs writer found `--version 1.0.4` twice in `README.md` on this branch. Both lines come from the older base: on `origin/main` the install page change already replaced them with `X.Y.Z` and `<version>`, and this change does not touch `README.md`. The command reference of the docs site is built from the help.
+
+## Fix round
+
+Base: main (every comparison used `origin/main` at `601edb40`, because the local `main` is older than the remote).
+
+The first verify pass had one finding, F1: six tests fail on this machine because they need the fixture registry `testing.opmodel.dev`, and no `base` record answered them. Each fails the same way, alone, on a clean worktree of `origin/main`, and the change touches no file of these tests.
+
+- F1, route Owner (a base failure). The owner answered on 2026-12-17: "Keep them out, here and for the same failure in the later V1 changes". The failure is tracked in open-platform-model/cli#433. Outcome: kept out, one record line per test below. The pull request checks on GitHub, where CI serves the fixture registry, still pass.
+- No finding went to Fix or Test first, so this round started no writer and made no tests commit and no code commit.
+- Leads of the first pass, for the owner: the number `1.1.0` in four strings and four tests goes stale again at the next core major (Shotgun Surgery, judgement call); the help test of `instance init` captures the help inline while the module tests use a helper (Duplicated Code, judgement call); the scope `cmd` of the tests commit and the code commit also covers `internal/modref` (judgement call); the two failing unit tests pass with a warm CUE cache, so their result depends on the order of the tests (also on the base).
+
+### Answers
+
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestInstanceBuild_UnreachableClusterFallsBackToDeps (internal/cmd/instance), testing.opmodel.dev/modules/cli/podinfo@v0.1.16 module not found, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestResolveInstanceArg_RegistryBackedInstancePackage (internal/cmdutil), testing.opmodel.dev/modules/cli/podinfo@v0.1.16 module not found, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestE2E_InstanceInit_PublishedFixture (tests/e2e), testing.opmodel.dev/modules/cli/podinfo has no published versions, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestE2E_ModBuild_PublishedModuleWithMajor (tests/e2e), testing.opmodel.dev/modules/cli/podinfo has no published versions, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestE2E_ModBuild_PublishedModuleWithoutVersion (tests/e2e), testing.opmodel.dev/modules/cli/podinfo has no published versions, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+- Answer: base | 601edb404d09d81b5a031935cc348d417c3f100e | keep | TestE2E_ModBuild_PublishedModulePinnedWithValues (tests/e2e), testing.opmodel.dev/modules/cli/podinfo has no published versions, tracked in open-platform-model/cli#433 | 2026-12-17T18:14Z
+
+Project rules: i2c.yaml repo.rules.commit, repo.rules.release, AGENTS.md ## Text rules
+
+Check command: `task check:commit`, exit 0, "Totals: 70 passed, 0 failed (70 items)", before the commit of this section
