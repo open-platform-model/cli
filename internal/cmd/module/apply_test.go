@@ -40,6 +40,13 @@ func TestNewModuleApplyCmd_Long_HasUsageExamples(t *testing.T) {
 	assert.Contains(t, long, "--dry-run", "Long must include a --dry-run example")
 }
 
+func TestNewModuleApplyCmd_HelpPinsAReleaseOnCore1(t *testing.T) {
+	help := helpOf(t, NewModuleApplyCmd(&config.GlobalConfig{}))
+
+	assert.Contains(t, help, "1.1.0: that release")
+	assert.NotContains(t, help, "1.0.4", "1.0.4 is built on core major 2, which this CLI refuses")
+}
+
 func TestNewModuleApplyCmd_Flags(t *testing.T) {
 	cmd := NewModuleApplyCmd(&config.GlobalConfig{})
 

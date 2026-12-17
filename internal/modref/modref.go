@@ -143,6 +143,6 @@ func ParseSelector(s string) (Selector, error) {
 		return Selector{Exact: s}, nil
 	}
 	return Selector{}, refuse(publish.Refusal{
-		Headline: fmt.Sprintf("--version %q must be vN (float) or X.Y.Z (pin), e.g. v1 or 1.0.4", s),
+		Headline: fmt.Sprintf("--version %q must be vN (float) or X.Y.Z (pin), e.g. v1 or 1.1.0", s),
 	})
 }

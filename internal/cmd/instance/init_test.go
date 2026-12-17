@@ -305,6 +305,18 @@ func TestNewInstanceInitCmd_Flags(t *testing.T) {
 	}
 }
 
+func TestNewInstanceInitCmd_HelpPinsAReleaseOnCore1(t *testing.T) {
+	cmd := NewInstanceInitCmd(&config.GlobalConfig{})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+	require.NoError(t, cmd.Execute())
+	help := out.String()
+
+	assert.Contains(t, help, "opm instance init web opmodel.dev/modules/web_app --version 1.1.0 -n demo --dir deploy/web")
+	assert.NotContains(t, help, "1.0.4", "1.0.4 is built on core major 2, which this CLI refuses")
+}
+
 func TestInstanceHelp_ListsInit(t *testing.T) {
 	cmd := NewInstanceCmd(&config.GlobalConfig{})
 	var out bytes.Buffer

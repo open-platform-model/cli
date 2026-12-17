@@ -1,0 +1,25 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["assumption"],
+    "reason": "The plan rested on choices that no answer of the owner settled: which release the examples name, which texts change, and that no test reads the registry. The owner saw them under the least confident decisions in the review and approved the plan. One question, whether the refusal of a malformed version value changes too, was still open at the approval; the owner then answered yes, before the build started.",
+    "result": "approve",
+    "comments": [
+      {
+        "comment": "The refusal of a malformed version value names 1.1.0 too, so every text of the cli shows one number.",
+        "change": "No change: the plan already changed the refusal and its requirement."
+      }
+    ],
+    "datetime": "2026-12-17T16:18:00Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["fix-round", "open-finding"],
+    "reason": "Verify needed a fix round: it recorded the owner's answer that keeps out six tests that need the fixture registry and fail on the default branch too, and the second pass found nothing. Leads stay in the report, among them that the named release goes stale at the next core major with no test that reads the registry. The owner saw the result and approved it.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-17T18:23:00Z"
+  }
+}

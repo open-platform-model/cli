@@ -84,7 +84,7 @@ Examples:
   opm instance init cert-manager opmodel.dev/modules/cert_manager -n cert-manager
 
   # Pin a release and choose the directory
-  opm instance init web opmodel.dev/modules/web_app --version 1.0.4 -n demo --dir deploy/web
+  opm instance init web opmodel.dev/modules/web_app --version 1.1.0 -n demo --dir deploy/web
 
   # Name the module with --from
   opm instance init web --from opmodel.dev/modules/web_app -n demo`,

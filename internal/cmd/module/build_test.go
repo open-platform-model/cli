@@ -1,10 +1,12 @@
 package modulecmd
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,6 +38,24 @@ func TestNewModuleBuildCmd_PlatformFlagNamesTheModuleDeps(t *testing.T) {
 		cmd.Flags().Lookup("platform").Usage)
 	assert.Contains(t, cmd.Long, "module's own")
 	assert.Contains(t, cmd.Long, "--platform <dir>")
+}
+
+// helpOf returns the help that `--help` prints for cmd.
+func helpOf(t *testing.T, cmd *cobra.Command) string {
+	t.Helper()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+	require.NoError(t, cmd.Execute())
+	return out.String()
+}
+
+func TestNewModuleBuildCmd_HelpPinsAReleaseOnCore1(t *testing.T) {
+	help := helpOf(t, NewModuleBuildCmd(&config.GlobalConfig{}))
+
+	assert.Contains(t, help, "--version 1.1.0 pins that release")
+	assert.Contains(t, help, "opm module build opmodel.dev/modules/web_app --version 1.1.0 -f values.cue")
+	assert.NotContains(t, help, "1.0.4", "1.0.4 is built on core major 2, which this CLI refuses")
 }
 
 func TestRunModuleBuild_RejectsFileArgument(t *testing.T) {
