@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.19](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.18...v1.0.0-beta.19) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cmd:** name a release on core 1 in the version examples ([#432](https://github.com/open-platform-model/cli/issues/432)) ([b6ef95a](https://github.com/open-platform-model/cli/commit/b6ef95ab8fe0688d8b41bf626a34f982969bb2d4))
+
 ## [1.0.0-beta.18](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.17...v1.0.0-beta.18) (2026-12-17)
 
 
