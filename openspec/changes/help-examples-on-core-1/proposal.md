@@ -22,12 +22,6 @@ The command reference of the docs site is generated from the help, so it shows t
 - The refusal of a malformed `--version` value ends with "e.g. v1 or 1.1.0".
 - No command, no flag, no exit code and no other text changes.
 
-Not in this pull request, each with its reason:
-
-- `README.md` names `1.0.4` twice. The pull request of the install page takes every release number out of the README, so this one leaves the file alone.
-- The example `opm controller install --version 0.2.0` names a release of the controller module that exists. It changes when the cli pins version 1 of that module.
-- Spec scenarios that say which releases a registry holds (`1.0.3`, `1.0.4`) state their own premise and stay true.
-
 SemVer class: PATCH, a correction of texts. On the beta line it ships as 1.0.0-beta.19. The commit type is `fix`, because a help text is a Go string in the binary and reaches users, and the command reference of the site, only through a release.
 
 ## User stories
