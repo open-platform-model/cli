@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/mod/modfile"
@@ -335,22 +337,27 @@ func corePin(ctx context.Context, src modref.Source, mv module.Version, route st
 			Err: err,
 		}
 	}
-	for dep, d := range mf.Deps {
-		if p, _, ok := strings.Cut(dep, "@"); ok && p == corePath {
-			return module.NewVersion(dep, d.Version)
-		}
-	}
-	return module.Version{}, &modref.RefusalError{Refusal: publish.Refusal{
-		Headline: fmt.Sprintf("%s declares no %s dependency", mv, corePath),
-		Action:   "Choose a release of an OPM module; every one depends on core.",
-	}}
+	return corePinOf(mf, mv, cmdutil.CoreMajor())
 }
 
 // corePinOf picks the core of an instance package from the module file of
 // the selected release: the core major of the cli when the file lists it,
-// else the highest core major that it lists.
+// else the highest core major that it lists. The version is read by the key
+// of the picked major.
 func corePinOf(mf *modfile.File, mv module.Version, cliMajor string) (module.Version, error) {
-	panic("not implemented")
+	majors := modref.CoreMajors(maps.Keys(mf.Deps))
+	if len(majors) == 0 {
+		return module.Version{}, &modref.RefusalError{Refusal: publish.Refusal{
+			Headline: fmt.Sprintf("%s declares no %s dependency", mv, corePath),
+			Action:   "Choose a release of an OPM module; every one depends on core.",
+		}}
+	}
+	picked := majors[len(majors)-1]
+	if slices.Contains(majors, cliMajor) {
+		picked = cliMajor
+	}
+	key := corePath + "@" + picked
+	return module.NewVersion(key, mf.Deps[key].Version)
 }
 
 // report prints what was written and the next step.
