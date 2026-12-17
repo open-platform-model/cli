@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"cuelang.org/go/mod/modfile"
 	"cuelang.org/go/mod/module"
 	"github.com/open-platform-model/library/opm/kernel"
 	libmodule "github.com/open-platform-model/library/opm/module"
@@ -343,6 +344,13 @@ func corePin(ctx context.Context, src modref.Source, mv module.Version, route st
 		Headline: fmt.Sprintf("%s declares no %s dependency", mv, corePath),
 		Action:   "Choose a release of an OPM module; every one depends on core.",
 	}}
+}
+
+// corePinOf picks the core of an instance package from the module file of
+// the selected release: the core major of the cli when the file lists it,
+// else the highest core major that it lists.
+func corePinOf(mf *modfile.File, mv module.Version, cliMajor string) (module.Version, error) {
+	panic("not implemented")
 }
 
 // report prints what was written and the next step.

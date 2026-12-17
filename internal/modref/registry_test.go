@@ -19,17 +19,40 @@ type testModule struct {
 	path, version, coreMajor string
 }
 
+// testModuleCores is one published version whose module file lists
+// opmodel.dev/core at every major of coreMajors (in the given order), each at
+// the version <major>.0.0.
+type testModuleCores struct {
+	path, version string
+	coreMajors    []string
+}
+
 // testRegistry serves the given module versions from an in-memory registry
 // and returns a Source over it whose module cache lives in a temp directory.
 func testRegistry(t *testing.T, mods ...testModule) Source {
+	t.Helper()
+	cores := make([]testModuleCores, 0, len(mods))
+	for _, m := range mods {
+		var majors []string
+		if m.coreMajor != "" {
+			majors = []string{m.coreMajor}
+		}
+		cores = append(cores, testModuleCores{m.path, m.version, majors})
+	}
+	return testRegistryCores(t, cores...)
+}
+
+// testRegistryCores is testRegistry for module files that list core at any
+// number of majors.
+func testRegistryCores(t *testing.T, mods ...testModuleCores) Source {
 	t.Helper()
 	fsys := fstest.MapFS{}
 	for _, m := range mods {
 		root, _, _ := strings.Cut(m.path, "@")
 		dir := strings.ReplaceAll(root, "/", "_") + "_" + m.version
 		modFile := "module: \"" + m.path + "\"\nlanguage: version: \"v0.17.0\"\n"
-		if m.coreMajor != "" {
-			modFile += "deps: \"opmodel.dev/core@" + m.coreMajor + "\": v: \"" + m.coreMajor + ".0.0\"\n"
+		for _, major := range m.coreMajors {
+			modFile += "deps: \"opmodel.dev/core@" + major + "\": v: \"" + major + ".0.0\"\n"
 		}
 		fsys[dir+"/cue.mod/module.cue"] = &fstest.MapFile{Data: []byte(modFile)}
 		fsys[dir+"/module.cue"] = &fstest.MapFile{Data: []byte("package m\n")}
