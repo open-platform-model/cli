@@ -12,5 +12,14 @@
       }
     ],
     "datetime": "2026-12-17T16:18:00Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["fix-round", "open-finding"],
+    "reason": "Verify needed a fix round: it recorded the owner's answer that keeps out six tests that need the fixture registry and fail on the default branch too, and the second pass found nothing. Leads stay in the report, among them that the named release goes stale at the next core major with no test that reads the registry. The owner saw the result and approved it.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-17T18:23:00Z"
   }
 }
