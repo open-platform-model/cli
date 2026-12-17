@@ -151,7 +151,7 @@ Use `opm controller` to put the opm-controller (and its CRDs) onto a cluster —
 
 - **Install needs a registry.** The module is pulled from the configured registry (`--registry`, `OPM_REGISTRY` or the config file). An air-gapped cluster installs from a mirror that serves the module and its dependencies.
 - **`--crds-only` needs no registry.** It applies the CRDs of the module version this CLI pins, which the CLI carries, and talks only to the cluster. It takes no `--version`, `-f` or `--reset-values`, and refuses CRDs a newer module version installed (run `--crds-only` from a CLI that pins that version or newer, or install that version in full). A CRD that exists is judged as on a full install: one the controller's instance record lists is applied (a denied read of the record is a warning, and the CRDs are then judged without it); one without OPM's managed-by label, or with another instance's identity, is refused, and the refusal prints the annotation to set on it. `--crds-only` adopts nothing by itself and writes no ModuleInstance.
-- **`--version` takes a controller module version**: `--version 0.2.0` pins, `--version v0` floats. Without it, install uses the module version this CLI pins. Install prints the controller release the module deploys.
+- **`--version` takes a controller module version**: `--version X.Y.Z` pins that release, `--version vN` floats within major N. Without it, install uses the module version this CLI pins. Install prints the controller release the module deploys.
 - **Settings are instance values, not Deployment patches.** `-f/--values` files are layered over the values recorded on the controller's instance, so a reinstall keeps every recorded value it does not change; `--reset-values` starts from the module's defaults. The module's `#config` holds `registry` (the controller's own `--registry` mapping), `image.repository` (for a mirror), `defaultServiceAccount`, `resources`, `replicas` and `extraArgs`.
 - **Install does not take over a controller applied from an earlier release manifest.** An object the module renders that already exists passes when the instance's record lists it, when it carries OPM's managed-by label and no other instance's UUID (a stopped install, a `--crds-only` install), or when it carries the annotation `opmodel.dev/adopt=<instance UUID>`; otherwise install refuses with exit 2, changes nothing, and prints the annotation to set for each object. The earlier manifest used other names and another namespace, so only its four CRDs are refused. Remove that controller first (its Deployment, Namespace and role objects, by hand: install does not delete or report objects the module does not render), then annotate the CRDs; with the CRDs annotated and the earlier controller left in place, two controllers run.
 - **Uninstall deletes what the instance recorded**, except the CRDs and the Namespace, then the record. A controller with no record, applied with kubectl or by an older CLI, is refused: delete its objects by hand, or annotate them as install's refusal prints and install it with this CLI first.
@@ -183,7 +183,7 @@ opm controller uninstall
 
 `module build` and `module apply` take a published module by its module path,
 without a major. `--version v1` takes the newest release of major 1,
-`--version 1.0.4` pins that release, and no `--version` takes the newest
+`--version X.Y.Z` pins that release, and no `--version` takes the newest
 release of the highest major built on this CLI's core. The chosen version is
 reported on standard error, so manifests on standard output stay parseable.
 
@@ -192,7 +192,7 @@ reported on standard error, so manifests on standard output stay parseable.
 opm module build opmodel.dev/modules/web_app > manifests.yaml
 
 # Render a pinned release with your own values
-opm module build opmodel.dev/modules/web_app --version 1.0.4 -f values.cue
+opm module build opmodel.dev/modules/web_app --version <version> -f values.cue
 
 # Deploy the newest v1 release; without -f this applies the module's
 # debugValues and warns about it
@@ -231,6 +231,8 @@ opm instance status web -n demo
 
 ## Documentation
 
+To install a released `opm`, follow [Install the CLI](docs/site/start/install-the-cli.md). The docs site fills `{{opm:cli.version}}` on that page with a release number; in the source, read it as the release that you install.
+
 For development guidelines, architecture details, and agent instructions, see `AGENTS.md`.
 
 ## Build And Test
@@ -257,10 +259,10 @@ task test:coverage
 Each release publishes a multi-arch (linux/amd64, linux/arm64) distroless image to GHCR, usable as a CI job or Kubernetes `Job` image. It runs as a non-root user and carries a CA bundle for HTTPS registries; registry configuration and credentials come from the pipeline.
 
 ```bash
-docker run --rm ghcr.io/open-platform-model/opm:1.0.0-beta.2 version
+docker run --rm ghcr.io/open-platform-model/opm:<version> version
 ```
 
-Every release is tagged with its version (no `v` prefix); stable releases also move `latest` and the major tag (`v1`).
+Replace `<version>` with a release number from the [releases page](https://github.com/open-platform-model/cli/releases). Every release is tagged with its version (no `v` prefix); stable releases also move `latest` and the major tag (`v1`).
 
 ## Requirements
 
