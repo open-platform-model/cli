@@ -120,7 +120,7 @@ One check that `opm module publish` or `opm catalog publish` runs before a push.
 _Avoid_: validation, lint, precheck
 
 **Core-compatible walk**:
-The selection of a published module version: the newest release of the highest major whose core dependency major equals the CLI's core major.
+The selection of a published module version: the newest release of the highest major whose dependency list holds the CLI's core major. A release that lists several core majors counts as built on each of them.
 _Avoid_: latest, newest version
 
 **Local override**:
