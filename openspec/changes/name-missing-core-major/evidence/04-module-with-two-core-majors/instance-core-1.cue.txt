@@ -1,0 +1,15 @@
+package inst1
+
+import (
+	core "opmodel.dev/core@v1"
+	opmModule "opmodel.dev/modules/web_app@v1"
+)
+
+core.#ModuleInstance
+
+metadata: {
+	name:      "web"
+	namespace: "demo"
+}
+
+#module: opmModule
