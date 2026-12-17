@@ -74,7 +74,7 @@ checked. The provenance line names the source (`module deps` or `instance deps` 
   render, with the library's message plus a hint naming the directory and the
   `cue mod get` re-pin command.
 - A module that lists no core at the major of the kernel is refused before the render, with the
-  library's message and exit code 2. The message names the core path the module lists.
+  library's message and exit code 2. The message names the core paths that the module lists, if any.
 - There is no local default platform. `opm config init` writes `~/.opm/config.cue` only, and no
   command reads a platform from the OPM home. `opm config vet` warns about a platform directory an
   older release left there. The repo's maintained platform module is `hack/platform/`, passed with

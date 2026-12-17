@@ -280,7 +280,7 @@ Settled at Slices and tests.
 
 ### Changed
 
-none
+- `GLOSSARY.md`, the entry "Core-compatible walk": a release counts as built on each core major that it lists.
 
 ### Retired
 
@@ -292,7 +292,7 @@ none
 
 No page of `docs/site/`, and neither the README nor the quickstart, names the old text of this failure.
 
-The read of the core major changes no doc. The README and the help of the commands say that no `--version` takes the newest release of the highest major built on this CLI's core, which stays true: a release is built on each core major that it lists.
+The read of the core major changes one doc, the glossary entry above. The README and the help of the commands say that no `--version` takes the newest release of the highest major built on this CLI's core, which stays true: a release is built on each core major that it lists.
 
 ## Slices
 
