@@ -1,0 +1,11 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["assumption"],
+    "reason": "The plan rested on choices that no answer of the owner settled: which release the examples name, which texts change, and that no test reads the registry. The owner saw them under the least confident decisions in the review and approved the plan. One question, whether the refusal of a malformed version value changes too, was still open at the approval; the build waits for its answer.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-17T16:18:00Z"
+  }
+}
