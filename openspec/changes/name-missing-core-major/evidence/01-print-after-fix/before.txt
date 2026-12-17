@@ -1,0 +1,22 @@
+$ opm module vet .    (web_app 1.0.6, released cli 1.0.0-beta.17, exit 2)
+INFO m:web_app: ✔ Identity conforms to #IdentityPackage  identity/identity.cue
+INFO m:web_app: ✔ Coordinates agree                 opmodel.dev/modules/web_app@v1
+INFO m:web_app: ✔ Version matches path major        1.0.6
+INFO m:web_app: ✔ Values satisfy #config            debugValues
+INFO m:web_app: ✔ Module config valid
+INFO Building synthetic instance "web-app-debug" for module "web_app"
+ERRO render failed: 1 issue
+
+import failed
+  values.opmodel.dev/modules/web_app/opm-synth-instance@v1
+    > instance.cue:4:2
+
+
+$ opm module build .    (web_app 1.0.6, released cli 1.0.0-beta.17, exit 2)
+INFO Building synthetic instance "web-app-debug" for module "web_app"
+ERRO render failed: 1 issue
+
+import failed
+  values.opmodel.dev/modules/web_app/opm-synth-instance@v1
+    > instance.cue:4:2
+

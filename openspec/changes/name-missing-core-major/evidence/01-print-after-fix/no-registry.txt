@@ -1,0 +1,3 @@
+$ opm module build no-core-module    (trial build, registry address that refuses every connection, empty cache, empty home, exit 2)
+INFO Building synthetic instance "no-core-debug" for module "no_core"
+ERRO render failed: module example.com/modules/no_core@v0 lists no opmodel.dev/core@v1 in its dependencies, and the kernel makes an instance on opmodel.dev/core@v1: pin a release of a catalog that is built on opmodel.dev/core@v1, or add opmodel.dev/core@v1 to the dependencies of the module: instance synthesis: loading instance package from <scratch>/nocore (./opm-synth-instance): import failed: <scratch>/nocore/opm-synth-instance/instance.cue:4:2: cannot find package "opmodel.dev/core@v1": cannot find module providing package opmodel.dev/core@v1

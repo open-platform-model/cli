@@ -1,0 +1,16 @@
+diff --git a/internal/workflow/render/validation.go b/internal/workflow/render/validation.go
+index f1f2744..6763885 100644
+--- a/internal/workflow/render/validation.go
++++ b/internal/workflow/render/validation.go
+@@ -57,6 +57,11 @@ func printValidationError(err error) {
+ 		output.Error(fmt.Sprintf("%s: %s", renderFailedMsg, err))
+ 		return
+ 	}
++	var missingCore *liberrors.ModuleCoreMissingError
++	if errors.As(err, &missingCore) {
++		output.Error(fmt.Sprintf("%s: %s", renderFailedMsg, missingCore))
++		return
++	}
+ 	var dupErr *object.DuplicateIdentitiesError
+ 	if errors.As(err, &dupErr) {
+ 		// The type decides. The library's error exposes its header and its

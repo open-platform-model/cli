@@ -1,0 +1,621 @@
+idea: "A failed render of a module that lists no core at the major of the cli prints the kernel's plain message, which names the missing core major; today the cli prints only 'import failed' and a position"
+idea_history: []
+claims:
+  - id: "c1"
+    claim: "The released cli 1.0.0-beta.17 prints only 'render failed: 1 issue', 'import failed' and the position instance.cue:4:2 for a module that lists no core at major 1, and exits 2"
+    mark: true
+    source: "evidence/01-print-after-fix"
+    read_at: "634a65a6"
+  - id: "c2"
+    claim: "The pinned library returns a typed error for this case: Kernel.SynthesizeInstance wraps the load failure in a ModuleCoreMissingError whose message names the module, the core package of the kernel and the core paths that the module lists"
+    mark: true
+    source: "go.mod:14"
+    read_at: "634a65a6"
+  - id: "c3"
+    claim: "The message is lost in the cli: the shared funnel groups the CUE errors inside the error chain by message and position and prints only those, so the wrapper's message never prints"
+    mark: true
+    source: "internal/cmdutil/output.go:53"
+    read_at: "634a65a6"
+  - id: "c4"
+    claim: "One function prints every failure of a module render: printValidationError of the render workflow; module vet, module build, module apply and controller install all reach it through FromModule"
+    mark: true
+    source: "internal/workflow/render/module.go:76"
+    read_at: "634a65a6"
+  - id: "c5"
+    claim: "That function already prints two typed refusals of the library whole, the skew refusal and the older-core refusal, ahead of the shared funnel"
+    mark: true
+    source: "internal/workflow/render/validation.go:50"
+    read_at: "634a65a6"
+  - id: "c6"
+    claim: "The exit code of a failed synthesis is the validation code 2, set where the workflow returns the error, with no read of the error type"
+    mark: true
+    source: "internal/workflow/render/module.go:77"
+    read_at: "634a65a6"
+  - id: "c7"
+    claim: "Non-test cli code may read error text only in three listed cases, none of which is a resolution failure, and a test refuses a fourth"
+    mark: true
+    source: "openspec/specs/errors-domain/spec.md:68"
+    read_at: "634a65a6"
+  - id: "c8"
+    claim: "The instance commands never reach this error: they render a package the user wrote, with no instance synthesis"
+    mark: true
+    source: "internal/workflow/render/module.go:69"
+    read_at: "634a65a6"
+  - id: "c9"
+    claim: "A failed render that the kernel explains with the catalog pairing error prints in full today, because it travels inside a RenderError whose cause the cli prints whole"
+    mark: true
+    source: "internal/workflow/render/validation.go:44"
+    read_at: "634a65a6"
+  - id: "c10"
+    claim: "With the planned print, a module command prints one error line that holds the kernel's whole message, and the exit code stays 2"
+    mark: true
+    source: "evidence/01-print-after-fix"
+    read_at: "634a65a6"
+  - id: "c11"
+    claim: "A module directory that lists no dependency at all reaches the same typed error through the real kernel with no registry"
+    mark: true
+    source: "evidence/01-print-after-fix"
+    read_at: "634a65a6"
+  - id: "c12"
+    claim: "coreMajorOf returns the first core entry of a Go map, so for a release that lists two core majors its answer can differ between runs"
+    mark: true
+    source: "evidence/02-core-major-read"
+    read_at: "634a65a6"
+  - id: "c13"
+    claim: "The repo freezes no error text: a changed message of a failed command needs no breaking mark"
+    mark: true
+    source: "CONSTITUTION.md:99"
+    read_at: "634a65a6"
+  - id: "c14"
+    claim: "The print of the catalog pairing error does not change with the planned print: the released cli and a trial build print the same text"
+    mark: true
+    source: "evidence/01-print-after-fix"
+    read_at: "634a65a6"
+  - id: "c15"
+    claim: "An instance package on core 2 fails in the instance commands before any render, in the build of the generated platform, with 'field not allowed' at the provides field of the catalog entry; the kernel gives no typed error that names the core major there"
+    mark: true
+    source: "evidence/03-instance-package-on-core-2"
+    read_at: "634a65a6"
+  - id: "c16"
+    claim: "The help and the README of the cli name --version 1.0.4 of web_app, a release on core 2; its new value exists only after web_app 1.1.0 is released"
+    mark: true
+    source: "internal/cmd/module/build.go:71"
+    read_at: "634a65a6"
+  - id: "c17"
+    claim: "The spec kernel-render holds no requirement on a module that lists no core at the major of the kernel; the change adds one and modifies none"
+    mark: true
+    source: "openspec/specs/kernel-render/spec.md"
+    read_at: "634a65a6"
+critical: []
+entries:
+  - id: "q1"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "question"
+    status: "settled"
+    opened_by: "idea"
+    replaces: null
+    asked: "2026-12-17T10:07:02Z"
+    question: "The cli hides the cause when a module is still on another core major. Is it fixed now?"
+    background: "For a module that lists no core at the major of the cli, the module commands print only 'import failed' and a position in a file that the cli makes. The library returns a plain error for this case, and the cli does not print it. The owner got this question in the Plannotator Inbox on 2026-12-17, with the design of the fleet moves."
+    options:
+      a: "Yes, one cli change and a beta"
+      b: "No, an issue for later"
+    pros:
+      a: "Every user who runs the new cli on a module of the core 2 line sees the cause"
+      b: "No cli release before the fleet moves"
+    cons:
+      a: "One more cli beta and the bot pins that follow it"
+      b: "The cause stays hidden while the fleets move"
+    recommended: "a"
+    reason: "Every user of a module of the core 2 line meets the hidden cause."
+    stakes: null
+    stopped: null
+    holds_up: null
+    predicted_answer: "a"
+    predicted_outcome: "One change in the cli with one slice, and the next cli beta"
+    answer:
+      choice: "a"
+      text: null
+      why: "recommendation: Every user of a module of the core 2 line meets the hidden cause."
+      by: "owner"
+      rule: null
+      at: "2026-12-17T10:07:03Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+    asked_in:
+      via: "chat"
+      message: null
+      key: null
+  - id: "q2"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:18Z"
+    question: "What does the cli print when a module lists no core at the major of the kernel?"
+    options:
+      a: "The kernel's whole message on the one error line, under the header 'render failed'"
+      b: "The kernel's message cut before the load failure, with the load failure as details below it"
+      c: "Words of the cli, made from the fields of the error"
+    cons:
+      b: "The cut reads the text of an error, and the repo allows that in three listed cases only, none of them a resolution failure"
+      c: "The cli and the controller would name one fault in different words, and the cli would hold a copy of the library's wording"
+    recommended: "a"
+    reason: "The type alone decides the print, and the cli reads no error text. The skew refusal and the older-core refusal of the library print the same way."
+    predicted_answer: null
+    predicted_outcome: "One error line that starts with 'render failed: module' and holds the core paths; the test of the print compares it with the message of the error"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:18Z"
+    thoughts: null
+    evidence: "evidence/01-print-after-fix"
+    leads_to: "none"
+    doubt: "The line is long and ends with the load failure, which names a file inside a staged copy of the module that the user never wrote; a shorter line needs an accessor from the library."
+    observed: null
+  - id: "q3"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:19Z"
+    question: "Which commands print the message?"
+    options:
+      a: "Every command that renders a module, through the one function that prints a failed module render"
+      b: "Module vet and module build only, each in its own command file"
+    cons:
+      b: "Two places to keep in step, and module apply and controller install would still hide the cause"
+    recommended: "a"
+    reason: "One place prints every failure of a module render, so one case there reaches all four commands."
+    predicted_answer: null
+    predicted_outcome: "One production file changes"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:19Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q4"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:19Z"
+    question: "Does the exit code of the refused render change?"
+    options:
+      a: "No, it stays 2, the code of a validation failure"
+    cons: null
+    recommended: "a"
+    reason: "The spec of module vet gives a render refusal the exit code 2, and the fault is in the module, not in the registry or the cluster."
+    predicted_answer: null
+    predicted_outcome: "The flow test reads exit code 2"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "rule"
+      rule: "openspec/specs/mod-vet/spec.md"
+      at: "2026-12-17T10:07:19Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q5"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:19Z"
+    question: "Does the cli add a hint of its own beside the kernel's message?"
+    options:
+      a: "No hint: the kernel's message is the whole print"
+      b: "A hint for a published module: use a release of the module that is built on this core major, or an opm of the core line the module needs"
+    cons:
+      b: "A second text to keep true beside the library's, for a case that the message already explains: it says which core the module lists and which core the kernel uses"
+    recommended: "a"
+    reason: "The owner asked for the kernel's plain message. The message names both core majors, which is the fact that the user of a published module needs."
+    predicted_answer: null
+    predicted_outcome: "No hint line in the output"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:19Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: "A user who renders a published module of another author can follow neither of the two actions that the kernel's message names, and may need the hint after all."
+    observed: null
+  - id: "q6"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:19Z"
+    question: "Is the change breaking?"
+    options:
+      a: "No: a fix, with no breaking mark"
+    cons: null
+    recommended: "a"
+    reason: "The constitution counts a breaking command, flag or behaviour change as a break, and a bug fix as a patch. The command, its flags and its exit code stay; only the text of one failure changes, and no rule of the repo freezes an error text."
+    predicted_answer: null
+    predicted_outcome: "The title type is fix and the next release is the next beta"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "rule"
+      rule: "CONSTITUTION.md"
+      at: "2026-12-17T10:07:19Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q7"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:31Z"
+    question: "Do the instance commands get a plain message for an instance package on another core major in this change?"
+    options:
+      a: "No: it stays out, and the session reports it as a lead for the library"
+      b: "Yes: the cli reads the failure and names the core major"
+    cons:
+      b: "The cli would decide from the text of an error, which the repo refuses, and it would hold kernel logic that belongs to the library"
+    recommended: "a"
+    reason: "The cli calls the kernel and nothing else: a cause that the library does not name is a gap of the library, to fix there."
+    predicted_answer: null
+    predicted_outcome: "No change to the instance commands; the lead is in the report"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:31Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: "A user who follows the cli's own first steps on a module of the core 2 line meets the instance commands next, and their failure stays without a cause until the library names it."
+    observed: null
+  - id: "q8"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:31Z"
+    question: "Does this change correct the example '--version 1.0.4' of web_app in the help and the README?"
+    options:
+      a: "No: it stays out until web_app 1.1.0 is released"
+      b: "Yes, with the new version"
+    cons:
+      b: "The new value does not exist yet: web_app 1.1.0 is released in a later step of the same stage"
+    recommended: "a"
+    reason: "An example must name a release that exists and that this cli can render."
+    predicted_answer: null
+    predicted_outcome: "No help text and no README line changes"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:31Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q9"
+    type: "decision"
+    phase: "idea"
+    scope: "product"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q1"
+    replaces: null
+    asked: "2026-12-17T10:07:31Z"
+    question: "The cli reads the core major of a published release from an unordered list. Is that fixed in this change?"
+    options:
+      a: "No: an issue in the cli repo now, and its own small change before 1.0.0"
+      b: "Yes: a second slice of this change"
+    cons:
+      b: "It is another behaviour with a spec rule of its own, in another package, and the one changelog line of this change would not name it"
+    recommended: "a"
+    reason: "An assumption: the owner has not answered this. The owner asked for one change that names the hidden cause; the read is a second fault with its own rule to settle, and no module of the fleets meets it after a full move."
+    predicted_answer: null
+    predicted_outcome: "No change to the published-module resolution; the question is in the report"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:31Z"
+    thoughts: null
+    evidence: "evidence/02-core-major-read"
+    leads_to: "none"
+    doubt: "The owner may want the unordered read fixed in this change, to spare a second round and a second beta before 1.0.0."
+    observed: null
+  - id: "q10"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q3"
+    replaces: null
+    asked: "2026-12-17T10:07:44Z"
+    question: "Which part of the cli holds the new print?"
+    options:
+      a: "The function of the render workflow that prints a failed render, beside the skew refusal and the older-core refusal"
+      b: "The shared funnel of the command helpers"
+      c: "Each command that renders a module"
+    cons:
+      b: "The funnel also serves the platform check and the publish refusals, which never see this error, and the two other typed refusals of the library are not there"
+      c: "Four places to keep in step"
+    recommended: "a"
+    reason: "The error comes only from the making of a synthetic instance, which only the render workflow does, and that function already holds the typed refusals of the library."
+    predicted_answer: null
+    predicted_outcome: "One production file changes: the file of the render workflow that prints a failed render"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:44Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q11"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q10"
+    replaces: null
+    asked: "2026-12-17T10:07:44Z"
+    question: "Where do the tests of the print go?"
+    options:
+      a: "The function that prints a failed render, called with a missing-core error that the test makes; the test reads the log stream"
+    cons: null
+    recommended: "a"
+    reason: "It is the seam where the repo tests the print of the skew refusal, the older-core refusal and the duplicate identities. Catches: that the whole message prints under the header, with the core paths that the module lists, and that the grouped print is gone for this error. Misses: that the kernel gives this error for a real module, and the exit code; the seam of the module render catches both."
+    predicted_answer: null
+    predicted_outcome: "A test beside the tests of the skew and older-core prints"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:44Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q12"
+    type: "decision"
+    phase: "idea"
+    scope: "architecture"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q10"
+    replaces: null
+    asked: "2026-12-17T10:07:44Z"
+    question: "Where do the tests of the whole path go, from a real module to the exit code?"
+    options:
+      a: "The function of the render workflow that renders a module, called with a module that the test writes with no dependency; the test reads the returned error and the log stream"
+      b: "The built binary in the end-to-end suite, with a fixture module that pins core 2"
+    cons:
+      b: "It adds a module file that pins a core 2 beta to a repo that holds none, it needs the registry, and the end-to-end suite needs the fixtures job"
+    recommended: "a"
+    reason: "Catches: that the kernel's error reaches the print for a real module, exit code 2, and that the error is marked as printed. Misses: the form of the message for a module that lists another core major, which needs a core 2 pin; the seam of the print catches that form. Outside systems: none, the kernel runs for real and no registry is read."
+    predicted_answer: null
+    predicted_outcome: "A flow test in the tests of the module render, with no skip for a missing registry"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:07:44Z"
+    thoughts: null
+    evidence: "evidence/01-print-after-fix"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q13"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q2"
+    replaces: null
+    asked: "2026-12-17T10:08:02Z"
+    question: "Which error value does the print take its text from?"
+    options:
+      a: "The missing-core error itself, found in the chain by its type"
+      b: "The whole chain, as the two other typed refusals print"
+    cons:
+      b: "The line would start with 'Kernel.SynthesizeInstance:', the name of a Go function that tells a user nothing"
+    recommended: "a"
+    reason: "The message of the typed error is the kernel's plain message; the prefix before it is a call path."
+    predicted_answer: null
+    predicted_outcome: "The printed line starts with 'render failed: module', with no name of a kernel verb"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:08:02Z"
+    thoughts: null
+    evidence: "evidence/01-print-after-fix"
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q14"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q10"
+    replaces: null
+    asked: "2026-12-17T10:08:02Z"
+    question: "Where do the new case and its tests stand in the files?"
+    options:
+      a: "The case stands in the function that prints a failed render, after the older-core case and before the duplicate identities; its doc comment names the case; the test of the print stands beside the tests of the skew and older-core prints, and the flow test beside the tests of the module render"
+    cons: null
+    recommended: "a"
+    reason: "Each piece goes where its nearest relative stands, so a reader finds the typed refusals of the library in one run of the function and their tests in one file."
+    predicted_answer: null
+    predicted_outcome: "One production file and two test files change"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:08:02Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q15"
+    type: "decision"
+    phase: "idea"
+    scope: "program-design"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q12"
+    replaces: null
+    asked: "2026-12-17T10:08:02Z"
+    question: "Is the module of the flow test a file of the repo or a module that the test writes?"
+    options:
+      a: "The test writes it into a temporary folder: one module file with no dependency and one package file"
+      b: "A fixture folder in the repo"
+    cons:
+      b: "One more module file in the tree for the pin tools to list or to leave out, for two short files that no other test needs"
+    recommended: "a"
+    reason: "The module is two short files, and the test that owns them is the only reader."
+    predicted_answer: null
+    predicted_outcome: "No new folder under the fixtures"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:08:02Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q16"
+    type: "decision"
+    phase: "idea"
+    scope: "slices"
+    kind: "choice"
+    status: "settled"
+    opened_by: "q10"
+    replaces: null
+    asked: "2026-12-17T10:08:02Z"
+    question: "How is the change cut into slices?"
+    options:
+      a: "One slice: the print of the missing-core error, with the test of the print and the flow test"
+    cons: null
+    recommended: "a"
+    reason: "The change is one case in one function. A change of one slice is not cut."
+    predicted_answer: null
+    predicted_outcome: "One task section and one code commit"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:08:02Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
+  - id: "q17"
+    type: "decision"
+    phase: "idea"
+    scope: "flow"
+    kind: "choice"
+    status: "settled"
+    opened_by: "idea"
+    replaces: null
+    asked: "2026-12-17T10:08:40Z"
+    question: "Which name do the run and the change take?"
+    options:
+      a: "name-missing-core-major"
+    cons: null
+    recommended: "a"
+    reason: "No active change and no branch of the repo held the name, and it says what the change does."
+    predicted_answer: null
+    predicted_outcome: "none"
+    answer:
+      choice: "a"
+      text: null
+      why: null
+      by: "agent"
+      rule: null
+      at: "2026-12-17T10:08:40Z"
+    thoughts: null
+    evidence: null
+    leads_to: "none"
+    doubt: null
+    observed: null
