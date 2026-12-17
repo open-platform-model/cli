@@ -3,9 +3,14 @@
     "outcome": "reviewed",
     "source": "criteria",
     "criteria": ["assumption"],
-    "reason": "The plan rests on choices that no answer of the owner covered: the whole message of the kernel on one long line with no hint of the cli, and the unordered read of the core major left out of the change. No public contract changes: the exit code and the commands stay as they are.",
-    "result": "approve",
-    "comments": [],
-    "datetime": "2026-12-17T10:28:25Z"
+    "reason": "The first plan rested on choices that no answer of the owner covered: the whole message of the kernel on one long line with no hint of the cli, and the unordered read of the core major left out. The owner approved it on 2026-12-17 at 10:28Z, then asked for that read as a second slice. The refine added the slice, with two choices of its own: the init command joins it, and the skip reason names each listed core major. The owner approved the added part.",
+    "result": "approve-with-changes",
+    "comments": [
+      {
+        "comment": "The unordered read of the core major is fixed in this change, as a second slice; the owner sees only the added part of the plan.",
+        "change": "A refine added slice 2: one shared reader of the listed core majors, used by the walk over the majors of a module and by the init command; two spec deltas; a new pull request title."
+      }
+    ],
+    "datetime": "2026-12-17T11:05:21Z"
   }
 }
