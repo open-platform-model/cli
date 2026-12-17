@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.18](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.17...v1.0.0-beta.18) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cmd:** name a missing core major and read every listed core major ([#428](https://github.com/open-platform-model/cli/issues/428)) ([d7fd980](https://github.com/open-platform-model/cli/commit/d7fd9804d7759506175cb395e5a996d5f0dbaeae))
+
 ## [1.0.0-beta.17](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.16...v1.0.0-beta.17) (2026-12-16)
 
 
