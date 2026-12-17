@@ -12,5 +12,14 @@
       }
     ],
     "datetime": "2026-12-17T11:05:21Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": ["report", "open-finding"],
+    "reason": "Verify passed in one pass with no finding, so no fix round ran. The build report names one disputed test, ruled for the code writer from the spec, and a stop between the two slices. Leads stand in the reports. After verify the session fixed two texts: a line of the render reference, and the Docs section of the design. The owner saw the result and approved it.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-17T11:45:51Z"
   }
 }
