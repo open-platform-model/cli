@@ -5,12 +5,12 @@ type: how-to
 weight: 15
 ---
 
-The `opm` CLI ships as a prebuilt binary on each [GitHub release](https://github.com/open-platform-model/cli/releases) of `open-platform-model/cli`. This page installs [v1.0.0-beta.5](https://github.com/open-platform-model/cli/releases/tag/v1.0.0-beta.5) on Linux or macOS, then covers Windows, building from source and shell completion.
+The `opm` CLI ships as a prebuilt binary on each [GitHub release](https://github.com/open-platform-model/cli/releases) of `open-platform-model/cli`. This page installs [v{{opm:cli.version}}](https://github.com/open-platform-model/cli/releases/tag/v{{opm:cli.version}}) on Linux or macOS, then covers Windows, building from source and shell completion.
 
-> [!WARNING]
-> **GitHub's Latest release is not the current CLI**
+> [!NOTE]
+> **Use a tagged URL**
 >
-> GitHub's Latest label points at the old v0.6.0, which has no binaries, and every v1.0.0 beta is marked Pre-release. A `releases/latest/download/...` URL returns 404. Use a tagged URL, as on this page. Newer releases appear at the top of the [releases page](https://github.com/open-platform-model/cli/releases) with the Pre-release label.
+> Every command on this page names one release by its tag. A `releases/latest/download/...` URL follows GitHub's Latest label instead. That label never names a pre-release, and it can name an older or a newer release than this page installs. Every release is on the [releases page](https://github.com/open-platform-model/cli/releases).
 
 ## Before you begin
 
@@ -35,7 +35,7 @@ The CLI is not published to Homebrew or any other package manager.
 Set the version and your system, then download the archive and the release's checksum file:
 
 ```sh
-OPM_VERSION=v1.0.0-beta.5
+OPM_VERSION=v{{opm:cli.version}}
 OS=linux      # linux or darwin
 ARCH=amd64    # amd64 or arm64
 curl -fsSLO "https://github.com/open-platform-model/cli/releases/download/${OPM_VERSION}/opm-${OS}-${ARCH}.tar.gz"
@@ -74,11 +74,11 @@ Any other result means the download is damaged or is not the released file. Dele
 > ```
 >
 > ```text
-> Calculated digest for opm-linux-amd64.tar.gz: sha256:1debc482cf1a432f7183993dda637b5c0a6af123e1089644574b4b9efee11ec1
-> Resolved tag v1.0.0-beta.5 to sha1:7c10dfb7d4c01cce3029f92596888c0474da77d4
+> Calculated digest for opm-linux-amd64.tar.gz: sha256:<digest>
+> Resolved tag v{{opm:cli.version}} to sha1:<commit>
 > Loaded attestation from GitHub API
 >
-> ✓ Verification succeeded! opm-linux-amd64.tar.gz is present in release v1.0.0-beta.5
+> ✓ Verification succeeded! opm-linux-amd64.tar.gz is present in release v{{opm:cli.version}}
 > ```
 >
 > The releases carry no other signature or build provenance.
@@ -112,8 +112,8 @@ opm version
 The output should look similar to this:
 
 ```text
-opm version 1.0.0-beta.5 (7c10dfb7d4c01cce3029f92596888c0474da77d4) built 2026-10-01T20:02:54Z with go1.26.0
-CUE SDK: v0.17.1
+opm version {{opm:cli.version}} (<commit>) built <build time> with <Go version>
+CUE SDK: <CUE version>
 ```
 
 The first line names the release, the commit it was built from, the build time and the Go version. The second names the CUE SDK built into the CLI. If your shell reports `opm: command not found`, the install directory from step 3 is not on your `PATH`.
@@ -123,7 +123,7 @@ The first line names the release, the commit it was built from, the build time a
 The Windows archive holds `opm.exe`. In PowerShell, download it and the checksum file, and compare the sums:
 
 ```powershell
-$Version = "v1.0.0-beta.5"
+$Version = "v{{opm:cli.version}}"
 $Base = "https://github.com/open-platform-model/cli/releases/download/$Version"
 Invoke-WebRequest "$Base/opm-windows-amd64.tar.gz" -OutFile opm-windows-amd64.tar.gz
 Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
@@ -143,7 +143,7 @@ tar -xzf opm-windows-amd64.tar.gz
 With Go 1.26 or newer, `go install` builds the same release from its tag:
 
 ```sh
-go install github.com/open-platform-model/cli/cmd/opm@v1.0.0-beta.5
+go install github.com/open-platform-model/cli/cmd/opm@v{{opm:cli.version}}
 ```
 
 The binary lands in `$(go env GOPATH)/bin`, or in `$GOBIN` when it is set. Put that directory on your `PATH`. A binary built this way reports `opm version dev (unknown) built unknown`, because only the release build stamps the version in.
@@ -177,4 +177,4 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 - [Quickstart](/docs/start/quickstart/), which starts with `opm config init` to configure the CLI
 - [Install the controller](/docs/start/install-the-controller/)
 
-<!-- Tested on 2026-10-03 against the v1.0.0-beta.5 release (Pre-release, immutable; GitHub's Latest resolves to v0.6.0, which has no assets, so releases/latest/download/opm-linux-amd64.tar.gz returns 404). Linux amd64: steps 1 to 4 run as written on Fedora (install into a scratch directory instead of /usr/local/bin), the checksum and `gh release verify-asset` outputs are from that run; the checksum line for darwin-arm64 and windows-amd64 also verified with sha256sum. The linux-amd64 binary is dynamically linked against glibc and fails to start on alpine:3 (missing dynamic library); linux-arm64 is statically linked. The PowerShell block ran in the mcr.microsoft.com/powershell container on Linux (prints OK; tar extracts opm.exe), not on Windows. macOS steps, the shasum line and the Gatekeeper note were not run on a Mac; .goreleaser.yml has no signing or notarization. `go install ...@v1.0.0-beta.5` built with go1.26.5 and printed `opm version dev (unknown) built unknown with go1.26.5`; the same install in golang:1.26-alpine builds and runs. bash, zsh (with compinit) and fish completion load (bash `complete -p opm` shows `__start_opm`, zsh `_comps[opm]` is `_opm`). Re-verified on 2026-10-03 at v1.0.0-beta.5: Linux amd64 steps 1 to 4 (checksum, `gh release verify-asset`, `opm version`) and `go install` ran and the outputs above come from that run; the windows archive holds `opm.exe`. The Alpine, PowerShell, macOS and completion checks are from the beta.4 run and were not repeated. Re-run every step and update the outputs when the named release changes. -->
+<!-- The site fills the version placeholder of this page with the release of the docs bundle, so the samples hold no digest, commit, build time or tool version, and nothing on the page changes at a release. The steps are tested against a release. Last run on 2026-12-17 against v1.0.0-beta.18, Linux amd64 on Fedora: steps 1 to 4 ran as written (install into a scratch directory instead of /usr/local/bin), and the checksum line, `gh release verify-asset` and `opm version` printed the forms that the samples show; `go install ...@v1.0.0-beta.18` built with go1.26.10 and printed `opm version dev (unknown) built unknown with go1.26.10`; the linux-amd64 binary is dynamically linked against glibc; the windows archive holds `opm.exe`; GitHub's Latest named v0.6.0, which has no assets, so releases/latest/download/opm-linux-amd64.tar.gz returned 404. From the earlier runs against v1.0.0-beta.4 and v1.0.0-beta.5 (2026-10-03), not repeated: the checksum line for darwin-arm64 and windows-amd64, verified with sha256sum; the linux-amd64 binary fails to start on alpine:3 (missing dynamic library), and linux-arm64 is statically linked; the PowerShell block ran in the mcr.microsoft.com/powershell container on Linux (prints OK; tar extracts opm.exe), not on Windows; the macOS steps, the shasum line and the Gatekeeper note were not run on a Mac, and .goreleaser.yml has no signing or notarization; the same `go install` in golang:1.26-alpine builds and runs; bash, zsh (with compinit) and fish completion load (bash `complete -p opm` shows `__start_opm`, zsh `_comps[opm]` is `_opm`). Run the steps again when the release process, the archive names or the output of `opm version` change. -->
