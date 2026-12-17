@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cuelang.org/go/cue/cuecontext"
@@ -17,6 +18,7 @@ import (
 	"github.com/open-platform-model/library/opm/module"
 
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod/cuemodtest"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/platform"
 	"github.com/open-platform-model/cli/pkg/loader"
@@ -338,6 +340,60 @@ func TestFromModule_AbsentClusterPlatformFallsBackToModuleDeps(t *testing.T) {
 	assert.NotEmpty(t, result.Platform.Warning)
 	assert.Contains(t, logBuf.String(), "cluster Platform not used (no Platform CR in the cluster) — rendering against the module's own deps")
 	assert.Contains(t, logBuf.String(), "platform: module deps (")
+}
+
+// A module with no dependency at all is refused by the kernel for a missing
+// core major, with no registry read: the registry address refuses every
+// connection and the module needs nothing from it. The command prints the
+// library's message on one error line, exits with the validation code, and
+// returns no result.
+func TestFromModule_NoCoreDependencyIsRefusedWithTheLibraryMessage(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "cue.mod"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cue.mod", "module.cue"), []byte(`module: "example.com/modules/no_core@v0"
+language: version: "v0.17.0"
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "module.cue"), []byte(`package no_core
+
+kind:       "Module"
+apiVersion: "opmodel.dev/core@v1"
+metadata: {
+	name:       "no_core"
+	modulePath: "example.com/modules/no_core@v0"
+	version:    "0.1.0"
+}
+#config:     {}
+#components: {}
+debugValues: {}
+`), 0o644))
+	logBuf := captureRenderLog(t)
+
+	result, err := FromModule(context.Background(), ModuleOpts{
+		ModulePath: dir,
+		Config:     &config.GlobalConfig{ConfigPath: filepath.Join(t.TempDir(), "config.cue"), Registry: cuemodtest.UnreachableRegistry},
+		K8sConfig:  &config.ResolvedKubernetesConfig{},
+	})
+
+	assert.Nil(t, result)
+	require.Error(t, err)
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
+	assert.True(t, exitErr.Printed, "the failure is printed once and not again by the caller")
+	var missing *liberrors.ModuleCoreMissingError
+	require.ErrorAs(t, err, &missing, "the chain holds the library's typed error")
+
+	var errLines []string
+	for _, line := range strings.Split(logBuf.String(), "\n") {
+		if strings.Contains(line, "ERRO") || strings.Contains(line, "render failed") {
+			errLines = append(errLines, line)
+		}
+	}
+	require.Len(t, errLines, 1, "one error line: %s", logBuf.String())
+	assert.Contains(t, errLines[0], "render failed: "+missing.Error())
+	assert.Contains(t, errLines[0], "example.com/modules/no_core@v0")
+	assert.Contains(t, errLines[0], "opmodel.dev/core@v1")
+	assert.NotContains(t, logBuf.String(), "import failed\n", "no grouped load-failure form")
 }
 
 // TestModuleSource_CarriesCommittedModFile pins the input the module-deps
