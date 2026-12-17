@@ -50,7 +50,7 @@ are the module author's test values: apply warns when it deploys them, and
 'opm instance init' writes an editable instance package instead.
 
 A published module is fetched from the registry at the version --version
-selects (v1: newest in major 1; 1.0.4: that release; none: newest release of
+selects (v1: newest in major 1; 1.1.0: that release; none: newest release of
 the highest major built on this CLI's core), resolved before the cluster is
 contacted.
 

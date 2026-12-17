@@ -41,7 +41,7 @@ against a platform module instead, for example one pulled with
 
 A published module is fetched from the registry; nothing is written to disk
 except CUE's module cache. --version v1 takes the newest release of major 1,
---version 1.0.4 pins that release, and no --version takes the newest release
+--version 1.1.0 pins that release, and no --version takes the newest release
 of the highest major built on this CLI's core. The chosen version is reported
 on standard error.
 
@@ -68,7 +68,7 @@ Examples:
   opm module build opmodel.dev/modules/web_app
 
   # Build a pinned release of a published module with custom values
-  opm module build opmodel.dev/modules/web_app --version 1.0.4 -f values.cue`,
+  opm module build opmodel.dev/modules/web_app --version 1.1.0 -f values.cue`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return runModuleBuild(args, cfg, &rf, nameFlag, versionFlag, outputFlag, splitFlag, outDirFlag)
