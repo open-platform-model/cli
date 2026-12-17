@@ -3,6 +3,7 @@ package modref
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -25,7 +26,8 @@ const (
 	// FloatMajor took the newest release within the named major.
 	FloatMajor
 	// HighestCompatibleMajor walked the majors from the highest down to the
-	// first one on the CLI's core major.
+	// first one that lists the CLI's core major. A release counts as built
+	// on each core major that it lists.
 	HighestCompatibleMajor
 )
 
@@ -136,15 +138,15 @@ func resolveHighestCompatible(ctx context.Context, src Source, req Request, byMa
 			skipped = append(skipped, Skipped{Major: major, Reason: "holds only development builds"})
 			continue
 		}
-		coreMajor, err := coreMajorOf(ctx, src, req, major, v)
+		coreMajors, err := coreMajorsOf(ctx, src, req, major, v)
 		if err != nil {
 			return nil, err
 		}
-		switch coreMajor {
-		case "":
+		switch {
+		case len(coreMajors) == 0:
 			skipped = append(skipped, Skipped{Major: major, Reason: "declares no " + corePath + " dependency"})
 			continue
-		case req.CoreMajor:
+		case slices.Contains(coreMajors, req.CoreMajor):
 			return &Resolution{
 				Path:      req.Path,
 				Major:     major,
@@ -154,7 +156,7 @@ func resolveHighestCompatible(ctx context.Context, src Source, req Request, byMa
 				Skipped:   skipped,
 			}, nil
 		}
-		skipped = append(skipped, Skipped{Major: major, Reason: "requires core " + coreMajor})
+		skipped = append(skipped, Skipped{Major: major, Reason: "requires core " + strings.Join(coreMajors, " or ")})
 	}
 	evidence := [][]string{{"registry", req.Registry}}
 	for _, s := range skipped {
@@ -167,26 +169,22 @@ func resolveHighestCompatible(ctx context.Context, src Source, req Request, byMa
 	})
 }
 
-// coreMajorOf reads one release's module file and returns the major of its
-// opmodel.dev/core dependency, "" when it declares none.
-func coreMajorOf(ctx context.Context, src Source, req Request, major, version string) (string, error) {
+// coreMajorsOf reads one release's module file and returns the majors of its
+// opmodel.dev/core dependencies, lowest first, empty when it declares none. A
+// release counts as built on each core major that it lists.
+func coreMajorsOf(ctx context.Context, src Source, req Request, major, version string) ([]string, error) {
 	mv, err := module.NewVersion(req.Path+"@"+major, version)
 	if err != nil {
-		return "", fmt.Errorf("forming module version %s@%s: %w", req.Path, version, err)
+		return nil, fmt.Errorf("forming module version %s@%s: %w", req.Path, version, err)
 	}
 	mf, err := src.ModFile(ctx, mv)
 	if err != nil {
-		return "", &publish.ConnectivityError{
+		return nil, &publish.ConnectivityError{
 			Op:  fmt.Sprintf("reading the module file of %s (registry %s)", mv, req.Registry),
 			Err: err,
 		}
 	}
-	for dep := range mf.Deps {
-		if p, m, ok := strings.Cut(dep, "@"); ok && p == corePath {
-			return m, nil
-		}
-	}
-	return "", nil
+	return CoreMajors(maps.Keys(mf.Deps)), nil
 }
 
 // Newest is the float rule (enhancement 0016): the newest stable version, else the

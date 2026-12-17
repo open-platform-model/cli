@@ -1,0 +1,7 @@
+module: "example.com/modules/no_core@v0"
+language: {
+	version: "v0.17.0"
+}
+source: {
+	kind: "self"
+}

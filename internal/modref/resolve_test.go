@@ -142,3 +142,35 @@ func TestNewest(t *testing.T) {
 	assert.Equal(t, "", Newest([]string{"v3.0.0-0.dev.1.gabc1234"}))
 	assert.Equal(t, "", Newest(nil))
 }
+
+func TestResolve_ReleaseWithSeveralCoreMajors(t *testing.T) {
+	resolveOn := func(t *testing.T, src Source, coreMajor string) (*Resolution, error) {
+		t.Helper()
+		return Resolve(context.Background(), src, Request{Path: webApp, CoreMajor: coreMajor, Registry: "test-registry"})
+	}
+
+	t.Run("a release that lists core v1 and v2 is selected by a CLI on either", func(t *testing.T) {
+		src := testRegistryCores(t,
+			testModuleCores{webApp + "@v1", "v1.0.0", []string{"v1"}},
+			testModuleCores{webApp + "@v2", "v2.0.0", []string{"v1", "v2"}},
+		)
+		for _, coreMajor := range []string{"v1", "v2"} {
+			r, err := resolveOn(t, src, coreMajor)
+			require.NoError(t, err, "core %s", coreMajor)
+			assert.Equal(t, "v2", r.Major, "core %s", coreMajor)
+			assert.Equal(t, "v2.0.0", r.Version, "core %s", coreMajor)
+			assert.Equal(t, HighestCompatibleMajor, r.Strategy, "core %s", coreMajor)
+			assert.Empty(t, r.Skipped, "core %s", coreMajor)
+		}
+	})
+	t.Run("the skip reason names every core major that the release lists", func(t *testing.T) {
+		src := testRegistryCores(t,
+			testModuleCores{webApp + "@v1", "v1.0.0", []string{"v1"}},
+			testModuleCores{webApp + "@v2", "v2.0.0", []string{"v3", "v2"}},
+		)
+		r, err := resolveOn(t, src, "v1")
+		require.NoError(t, err)
+		assert.Equal(t, "v1.0.0", r.Version)
+		assert.Equal(t, []Skipped{{"v2", "requires core v2 or v3"}}, r.Skipped)
+	})
+}

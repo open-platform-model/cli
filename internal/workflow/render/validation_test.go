@@ -125,6 +125,30 @@ func TestPrintValidationError_CoreTooOldVerbatim(t *testing.T) {
 	assert.Contains(t, logs, tooOld.Error(), "the library's message names the platform, the field and the release")
 }
 
+// A module that lists no core at the kernel's major prints the library's
+// message whole on one error line, with the core path that the module lists.
+// The load failure inside the error carries a source position, so a print
+// that took only CUE errors with positions would show a grouped block and a
+// count of issues instead.
+func TestPrintValidationError_ModuleCoreMissingPrintsTheLibraryMessage(t *testing.T) {
+	loadFailure := cuecontext.New().CompileString("a: 1\na: 2\n", cue.Filename("instance.cue")).Err()
+	require.Error(t, loadFailure)
+	missing := &liberrors.ModuleCoreMissingError{
+		Module: "example.com/modules/app@v0",
+		Core:   "opmodel.dev/core@v1",
+		Listed: []string{"opmodel.dev/core@v2"},
+		Err:    loadFailure,
+	}
+
+	logs, details := captureValidationOutput(t, fmt.Errorf("instance synthesis: %w", missing))
+
+	assert.Contains(t, logs, "render failed")
+	assert.Contains(t, logs, missing.Error(), "the library's message is printed whole")
+	assert.Contains(t, logs, "opmodel.dev/core@v2", "the message names the core path that the module lists")
+	assert.NotContains(t, logs, "issue", "no count of issues")
+	assert.Empty(t, details, "no grouped block of messages and positions")
+}
+
 // A collision refuses the render first, platform-wide, and its fix comes
 // before any other: its rows print ahead of every other refusing row,
 // naming the registry entries defining each key as the kernel carries them.

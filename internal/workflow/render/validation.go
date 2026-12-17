@@ -28,7 +28,10 @@ const renderFailedMsg = "render failed"
 // prints the kernel's message verbatim: it already names the path and both
 // versions. An older-core refusal (*liberrors.PlatformCoreTooOldError, before
 // staging) prints verbatim too: the library's message names the platform,
-// the missing field and the core release required. A duplicate-identity refusal (*object.DuplicateIdentitiesError,
+// the missing field and the core release required. A missing-core refusal (*liberrors.ModuleCoreMissingError,
+// a module that lists no core at the kernel's major, raised while the instance
+// is synthesized) prints verbatim too, on one error line: the library's message
+// names the module, the core path and the core paths the module lists. A duplicate-identity refusal (*object.DuplicateIdentitiesError,
 // raised by the CLI from the library's helper after the render) is the
 // library's message split at its first newline: the header under the
 // render-failed header, the identity rows as details, so the CLI and the
@@ -55,6 +58,11 @@ func printValidationError(err error) {
 	var tooOld *liberrors.PlatformCoreTooOldError
 	if errors.As(err, &tooOld) {
 		output.Error(fmt.Sprintf("%s: %s", renderFailedMsg, err))
+		return
+	}
+	var missingCore *liberrors.ModuleCoreMissingError
+	if errors.As(err, &missingCore) {
+		output.Error(fmt.Sprintf("%s: %s", renderFailedMsg, missingCore))
 		return
 	}
 	var dupErr *object.DuplicateIdentitiesError

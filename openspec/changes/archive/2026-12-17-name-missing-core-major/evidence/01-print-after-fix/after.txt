@@ -1,0 +1,21 @@
+$ opm module vet .    (web_app 1.0.6, trial build, exit 2)
+INFO m:web_app: ✔ Identity conforms to #IdentityPackage  identity/identity.cue
+INFO m:web_app: ✔ Coordinates agree                 opmodel.dev/modules/web_app@v1
+INFO m:web_app: ✔ Version matches path major        1.0.6
+INFO m:web_app: ✔ Values satisfy #config            debugValues
+INFO m:web_app: ✔ Module config valid
+INFO Building synthetic instance "web-app-debug" for module "web_app"
+ERRO render failed: module opmodel.dev/modules/web_app@v1 lists no opmodel.dev/core@v1 in its dependencies (it lists opmodel.dev/core@v2), and the kernel makes an instance on opmodel.dev/core@v1: pin a release of a catalog that is built on opmodel.dev/core@v1, or add opmodel.dev/core@v1 to the dependencies of the module: instance synthesis: loading instance package from <scratch>/web_app (./opm-synth-instance): import failed: <scratch>/web_app/opm-synth-instance/instance.cue:4:2: cannot find package "opmodel.dev/core@v1": cannot find module providing package opmodel.dev/core@v1
+
+$ opm module build .    (web_app 1.0.6, trial build, exit 2)
+INFO Building synthetic instance "web-app-debug" for module "web_app"
+ERRO render failed: module opmodel.dev/modules/web_app@v1 lists no opmodel.dev/core@v1 in its dependencies (it lists opmodel.dev/core@v2), and the kernel makes an instance on opmodel.dev/core@v1: pin a release of a catalog that is built on opmodel.dev/core@v1, or add opmodel.dev/core@v1 to the dependencies of the module: instance synthesis: loading instance package from <scratch>/web_app (./opm-synth-instance): import failed: <scratch>/web_app/opm-synth-instance/instance.cue:4:2: cannot find package "opmodel.dev/core@v1": cannot find module providing package opmodel.dev/core@v1
+
+$ opm module build opmodel.dev/modules/web_app --version v1    (from the registry, trial build, exit 2)
+INFO Resolved opmodel.dev/modules/web_app -> v1 1.0.6 (newest in v1)
+INFO Building synthetic instance "web-app-debug" for module "web_app"
+ERRO render failed: module opmodel.dev/modules/web_app@v1 lists no opmodel.dev/core@v1 in its dependencies (it lists opmodel.dev/core@v2), and the kernel makes an instance on opmodel.dev/core@v1: pin a release of a catalog that is built on opmodel.dev/core@v1, or add opmodel.dev/core@v1 to the dependencies of the module: instance synthesis: loading instance package from /opm-registry-module/opmodel.dev_modules_web_app_v1_v1.0.6 (./opm-synth-instance): import failed: /opm-registry-module/opmodel.dev_modules_web_app_v1_v1.0.6/opm-synth-instance/instance.cue:4:2: cannot find package "opmodel.dev/core@v1": cannot find module providing package opmodel.dev/core@v1
+
+$ opm module build no-core-module    (trial build, exit 2)
+INFO Building synthetic instance "no-core-debug" for module "no_core"
+ERRO render failed: module example.com/modules/no_core@v0 lists no opmodel.dev/core@v1 in its dependencies, and the kernel makes an instance on opmodel.dev/core@v1: pin a release of a catalog that is built on opmodel.dev/core@v1, or add opmodel.dev/core@v1 to the dependencies of the module: instance synthesis: loading instance package from <scratch>/nocore (./opm-synth-instance): import failed: <scratch>/nocore/opm-synth-instance/instance.cue:4:2: cannot find package "opmodel.dev/core@v1": cannot find module providing package opmodel.dev/core@v1
