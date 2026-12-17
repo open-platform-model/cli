@@ -74,6 +74,6 @@ func TestCorePinOf_NoCoreIsRefused(t *testing.T) {
 	assert.Equal(t, module.Version{}, got)
 	var refusal *modref.RefusalError
 	require.ErrorAs(t, err, &refusal)
-	assert.Contains(t, refusal.Refusal.Headline, "example.com/modules/web_app@v1 v1.0.6")
-	assert.Contains(t, refusal.Refusal.Headline, "declares no opmodel.dev/core dependency")
+	assert.Equal(t, "example.com/modules/web_app@v1.0.6 declares no opmodel.dev/core dependency", refusal.Refusal.Headline)
+	assert.Equal(t, "Choose a release of an OPM module; every one depends on core.", refusal.Refusal.Action)
 }
