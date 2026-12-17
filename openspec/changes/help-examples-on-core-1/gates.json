@@ -3,9 +3,14 @@
     "outcome": "reviewed",
     "source": "criteria",
     "criteria": ["assumption"],
-    "reason": "The plan rested on choices that no answer of the owner settled: which release the examples name, which texts change, and that no test reads the registry. The owner saw them under the least confident decisions in the review and approved the plan. One question, whether the refusal of a malformed version value changes too, was still open at the approval; the build waits for its answer.",
+    "reason": "The plan rested on choices that no answer of the owner settled: which release the examples name, which texts change, and that no test reads the registry. The owner saw them under the least confident decisions in the review and approved the plan. One question, whether the refusal of a malformed version value changes too, was still open at the approval; the owner then answered yes, before the build started.",
     "result": "approve",
-    "comments": [],
+    "comments": [
+      {
+        "comment": "The refusal of a malformed version value names 1.1.0 too, so every text of the cli shows one number.",
+        "change": "No change: the plan already changed the refusal and its requirement."
+      }
+    ],
     "datetime": "2026-12-17T16:18:00Z"
   }
 }
