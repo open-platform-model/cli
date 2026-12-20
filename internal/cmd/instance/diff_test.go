@@ -190,11 +190,9 @@ func failModuleInstanceGets(fake *fakedynamic.FakeDynamicClient, err error) {
 
 // chooseRuntimeName runs the diff's runtime-name chooser for demo in apps and
 // returns what it wrote, the name it chose and its error.
-func chooseRuntimeName(t *testing.T, client *kubernetes.Client) (string, string, error) {
+func chooseRuntimeName(t *testing.T, client *kubernetes.Client) (out, name string, err error) {
 	t.Helper()
-	var name string
-	var err error
-	out := captureOutput(t, func() {
+	out = captureOutput(t, func() {
 		name, err = diffRuntimeName(client)(context.Background(), "demo", "apps")
 	})
 	return out, name, err
@@ -277,7 +275,7 @@ const (
 // package (backup off, so a Deployment and a StatefulSet) with chooser as its
 // runtime-name chooser, and returns the result and what the render wrote.
 // The test skips when core cannot be fetched.
-func renderDiffFixture(t *testing.T, chooser func(ctx context.Context, name, namespace string) (string, error)) (*render.Result, string) {
+func renderDiffFixture(t *testing.T, chooser func(ctx context.Context, name, namespace string) (string, error)) (result *render.Result, out string) {
 	t.Helper()
 	if os.Getenv("OPM_SKIP_REGISTRY_TESTS") != "" {
 		t.Skip("skipping registry-backed tests")
@@ -290,9 +288,8 @@ func renderDiffFixture(t *testing.T, chooser func(ctx context.Context, name, nam
 	values := filepath.Join(t.TempDir(), "values.cue")
 	require.NoError(t, os.WriteFile(values, []byte("backup: false\n"), 0o600))
 
-	var result *render.Result
 	var renderErr error
-	out := captureOutput(t, func() {
+	out = captureOutput(t, func() {
 		result, renderErr = render.FromInstanceFile(context.Background(), render.InstanceFileOpts{
 			InstanceFilePath: filepath.Join(dir, "instance"),
 			ValuesFiles:      []string{values},
