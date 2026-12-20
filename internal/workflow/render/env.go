@@ -33,6 +33,10 @@ type renderEnv struct {
 	resolution     platform.Resolution
 	skew           kernel.SkewPolicy
 	skipUnprovided bool
+
+	// runtimeName, when non-empty, replaces RuntimeName in the kernel's
+	// render input (chosen by InstanceFileOpts.RuntimeName).
+	runtimeName string
 }
 
 // resolvePlatformEnv resolves the platform by precedence (--platform, the

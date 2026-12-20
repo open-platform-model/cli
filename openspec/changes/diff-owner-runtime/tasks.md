@@ -5,9 +5,9 @@
 Seam: `render.FromInstanceFile` on an offline fixture instance, with a chooser stub; the rendered objects' managed-by label
 Evidence: none
 
-- [ ] 1.1 Add tests in `internal/workflow/render/` for scenario "A render with a chosen runtime name stamps that name": a chooser that returns `opmlabels.ManagedByController` gives that label on every rendered object; a nil chooser keeps `opmlabels.ManagedByCLI` (scenario "Runtime identity stays in sync with Go constant"); a chooser error fails the render as a general error. Verify with `task test:run TEST=<names>`.
-- [ ] 1.2 Add the optional `RuntimeName func(ctx context.Context, name, namespace string) (string, error)` field to `render.InstanceFileOpts`. `FromInstanceFile` calls it after the acquire and the namespace check, before the platform is resolved, and `newRenderInput` passes the chosen name to the kernel; nil keeps `RuntimeName`. Verify with the tests of 1.1 and `task test:unit`.
-- [ ] 1.3 Run `task check:commit` and `task test`; both pass.
+- [x] 1.1 Add tests in `internal/workflow/render/` for scenario "A render with a chosen runtime name stamps that name": a chooser that returns `opmlabels.ManagedByController` gives that label on every rendered object; a nil chooser keeps `opmlabels.ManagedByCLI` (scenario "Runtime identity stays in sync with Go constant"); a chooser error fails the render as a general error. Verify with `task test:run TEST=<names>`.
+- [x] 1.2 Add the optional `RuntimeName func(ctx context.Context, name, namespace string) (string, error)` field to `render.InstanceFileOpts`. `FromInstanceFile` calls it after the acquire and the namespace check, before the platform is resolved, and `newRenderInput` passes the chosen name to the kernel; nil keeps `RuntimeName`. Verify with the tests of 1.1 and `task test:unit`.
+- [x] 1.3 Run `task check:commit` and `task test`; both pass.
 
 ## 2. opm instance diff renders a controller-owned instance as the controller
 
