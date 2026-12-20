@@ -101,6 +101,12 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 	return executeInstanceDiff(ctx, k8sClient, result.Resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog)
 }
 
+// diffRuntimeName returns the runtime-name chooser of the diff's render: it
+// reads the instance's ModuleInstance and picks the runtime name of its owner.
+func diffRuntimeName(k8sClient *kubernetes.Client) func(ctx context.Context, name, namespace string) (string, error) {
+	panic("not implemented")
+}
+
 // executeInstanceDiff compares the rendered resources with the cluster, prints
 // the differences and reports every rendered resource it could not read or
 // compare. Any such failure makes the diff incomplete, so the command then
