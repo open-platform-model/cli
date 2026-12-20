@@ -1,6 +1,8 @@
 package render
 
 import (
+	"context"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/library/opm/kernel"
@@ -99,6 +101,13 @@ type InstanceFileOpts struct {
 	// SkipUnprovided is --skip-unprovided: the kernel's switch to skip
 	// provider-fulfilled demands nothing on the platform provides.
 	SkipUnprovided bool
+
+	// RuntimeName, when set, chooses the runtime name the kernel stamps as
+	// the managed-by label. It is called with the instance's name and
+	// namespace after the acquire and the namespace check, before the
+	// platform is resolved; an error fails the render as a general error.
+	// nil keeps the package's RuntimeName.
+	RuntimeName func(ctx context.Context, name, namespace string) (string, error)
 
 	K8sConfig *config.ResolvedKubernetesConfig
 	Config    *config.GlobalConfig
