@@ -384,3 +384,45 @@ func TestE2E_Delete_ControllerOwnedDelegates(t *testing.T) {
 			"the controller should have pruned the workloads")
 	})
 }
+
+// TestE2E_Diff_ControllerOwnedShowsNoManagedByChange runs `opm instance diff`
+// on an instance the controller owns and has reconciled: the diff renders as
+// the controller, so the managed-by label of the live objects is no change.
+func TestE2E_Diff_ControllerOwnedShowsNoManagedByChange(t *testing.T) {
+	// Scenario: Controller-owned instance shows no managed-by change
+	// Fails when: the diff renders a controller-owned instance as opm-cli, so the managed-by label of the live objects shows as a change, or the diff fails or exits non-zero
+	kubeconfig := requireKindCluster(t)
+	requireReconcilingController(t, kubeconfig)
+
+	t.Cleanup(func() { resetControllerOwnedInstance(t, kubeconfig) })
+	t.Cleanup(func() { logControllerOwnedDiagnostics(t, kubeconfig) })
+	resetControllerOwnedInstance(t, kubeconfig)
+	makeControllerOwned(t, kubeconfig)
+
+	// The handover reconcile applies nothing, so the live objects still carry
+	// opm-cli. A values edit makes the controller apply its own render, which
+	// stamps opm-controller on every live object.
+	fixture := repoPath(t, "tests/e2e/testdata/controller-owned/instance.cue")
+	t.Cleanup(swapFixtureReplicas(t, fixture, "\treplicas: 1", "\treplicas: 2"))
+	stdout, stderr, err := runControllerOwnedOPM(t, 10*time.Minute, "instance", "apply", fixture)
+	require.NoError(t, err, "thin-editor apply failed: %s%s", stdout, stderr)
+
+	// An absent spec.owner is controller-owned too; drop it so the instance
+	// has no spec.owner, as the scenario states.
+	kubectlOut(t, kubeconfig, "patch", "moduleinstance", controllerOwnedInstance, "-n", controllerOwnedNamespace,
+		"--type=json", "-p", `[{"op":"remove","path":"/spec/owner"}]`)
+	require.Empty(t, instanceField(t, kubeconfig, "{.spec.owner}"), "the ModuleInstance should have no spec.owner")
+
+	managedBy := kubectlOut(t, kubeconfig, "get", "deployment,service", "-n", controllerOwnedNamespace, "-l", podSelector,
+		"-o", `jsonpath={range .items[*]}{.kind}/{.metadata.name}={.metadata.labels.app\.kubernetes\.io/managed-by}{"\n"}{end}`)
+	require.NotEmpty(t, strings.TrimSpace(managedBy), "the instance should have live objects")
+	for line := range strings.SplitSeq(strings.TrimSpace(managedBy), "\n") {
+		require.True(t, strings.HasSuffix(line, "=opm-controller"),
+			"the controller's reconcile should have stamped every live object as opm-controller: %s", line)
+	}
+
+	stdout, stderr, err = runControllerOwnedOPM(t, 5*time.Minute, "instance", "diff", fixture)
+	require.NoError(t, err, "diff should exit 0: %s%s", stdout, stderr)
+	assert.Contains(t, stdout+stderr, "No differences found")
+	assert.NotContains(t, stdout+stderr, "managed-by", "the managed-by label must not show as a change")
+}

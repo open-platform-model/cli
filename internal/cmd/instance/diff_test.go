@@ -351,28 +351,35 @@ func TestInstanceDiff_ControllerOwnedShowsNoManagedByChange(t *testing.T) {
 	assert.NotContains(t, out, "[modified]")
 }
 
-// The render of the diff for an instance whose ModuleInstance has
-// spec.owner: cli stamps opm-cli on every object.
-func TestInstanceDiff_CLIOwnedRendersAsCLI(t *testing.T) {
-	// Scenario: Instance owned by the cli renders as the cli
-	// Fails when: the diff's render stamps opm-controller, or anything but opm-cli, on an object of a cli-owned instance
-	client, _ := fakeClusterClient(ownedModuleInstance(diffFixtureNamespace, diffFixtureName, "cli"))
+// The render of the diff stamps opm-cli on every object of an instance whose
+// ModuleInstance has spec.owner: cli, and of an instance with no
+// ModuleInstance.
+func TestInstanceDiff_RendersAsCLI(t *testing.T) {
+	tests := []struct {
+		name string
+		seed []runtime.Object
+	}{
+		{
+			// Scenario: Instance owned by the cli renders as the cli
+			// Fails when: the diff's render stamps opm-controller, or anything but opm-cli, on an object of a cli-owned instance
+			name: "cli-owned",
+			seed: []runtime.Object{ownedModuleInstance(diffFixtureNamespace, diffFixtureName, "cli")},
+		},
+		{
+			// Scenario: Instance with no ModuleInstance renders as the cli
+			// Fails when: the diff's render stamps anything but opm-cli on an object of an instance with no ModuleInstance, or a NotFound read fails the render
+			name: "no ModuleInstance",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, _ := fakeClusterClient(tt.seed...)
 
-	result, _ := renderDiffFixture(t, diffRuntimeName(client))
+			result, _ := renderDiffFixture(t, diffRuntimeName(client))
 
-	requireManagedByOnAll(t, result.Resources, "opm-cli")
-}
-
-// The render of the diff for an instance with no ModuleInstance stamps
-// opm-cli on every object.
-func TestInstanceDiff_NoModuleInstanceRendersAsCLI(t *testing.T) {
-	// Scenario: Instance with no ModuleInstance renders as the cli
-	// Fails when: the diff's render stamps anything but opm-cli on an object of an instance with no ModuleInstance, or a NotFound read fails the render
-	client, _ := fakeClusterClient()
-
-	result, _ := renderDiffFixture(t, diffRuntimeName(client))
-
-	requireManagedByOnAll(t, result.Resources, "opm-cli")
+			requireManagedByOnAll(t, result.Resources, "opm-cli")
+		})
+	}
 }
 
 // The ModuleInstance cannot be read (Forbidden) and every rendered resource
