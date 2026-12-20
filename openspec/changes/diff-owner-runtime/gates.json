@@ -1,0 +1,14 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": [
+      "assumption",
+      "contract"
+    ],
+    "reason": "The plan rests on choices of the agent that no answer of the owner settled, such as the warning on an unreadable ModuleInstance, and it changes what the opm instance diff command prints.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-20T15:00:15Z"
+  }
+}
