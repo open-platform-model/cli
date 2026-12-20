@@ -80,7 +80,7 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance vet` | Validate an instance file without generating manifests |
 | `instance build` | Render an instance file or instance package directory to manifests (a module directory is refused: use `module build`) |
 | `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until every resource is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
-| `instance diff` | Compare an instance file with live cluster state |
+| `instance diff` | Compare an instance file with live cluster state; a controller-owned instance renders as the controller, so its managed-by label is not a change |
 | `instance status` | Show resource status for a deployed instance |
 | `instance tree` | Show instance resource hierarchy |
 | `instance delete` | Delete instance resources from a cluster (for a CLI-managed instance, PersistentVolumeClaims are kept unless `--delete-data`; `--wait` returns only when the deleted resources are gone) |
