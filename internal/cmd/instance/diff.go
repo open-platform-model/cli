@@ -7,6 +7,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	"github.com/charmbracelet/log"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -30,6 +31,8 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Use:   "diff <instance.cue>",
 		Short: "Show differences between instance file and cluster",
 		Long: `Show differences between an instance file and live cluster state.
+
+On a controller-owned instance the diff renders as the controller.
 
 Arguments:
   instance.cue    Path to the instance .cue file (required)
@@ -80,6 +83,7 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		SkipUnprovided:   rff.SkipUnprovided,
 		K8sConfig:        k8sConfig,
 		Config:           cfg,
+		RuntimeName:      diffRuntimeName(k8sClient),
 	})
 	if err != nil {
 		return err
@@ -99,6 +103,23 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 	}
 
 	return executeInstanceDiff(ctx, k8sClient, result.Resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog)
+}
+
+// diffRuntimeName returns the runtime-name chooser of the diff's render: it
+// reads the instance's ModuleInstance and picks the runtime name of its owner.
+func diffRuntimeName(k8sClient *kubernetes.Client) func(ctx context.Context, name, namespace string) (string, error) {
+	return func(ctx context.Context, name, namespace string) (string, error) {
+		rec, err := inventory.GetRecord(ctx, k8sClient, name, namespace)
+		if err != nil {
+			output.Warn("could not read the owner of the instance; the managed-by label in the diff may be wrong (to fix it, allow get on moduleinstances in the namespace)",
+				"moduleInstance", "ModuleInstance/"+name, "namespace", namespace, "error", err)
+			return opmlabels.ManagedByCLI, nil
+		}
+		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
+			return opmlabels.ManagedByController, nil
+		}
+		return opmlabels.ManagedByCLI, nil
+	}
 }
 
 // executeInstanceDiff compares the rendered resources with the cluster, prints

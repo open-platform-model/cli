@@ -1,0 +1,28 @@
+{
+  "plan": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": [
+      "assumption",
+      "contract"
+    ],
+    "reason": "The plan rests on choices of the agent that no answer of the owner settled, such as the warning on an unreadable ModuleInstance, and it changes what the opm instance diff command prints.",
+    "result": "approve",
+    "comments": [],
+    "datetime": "2026-12-20T15:00:15Z"
+  },
+  "result": {
+    "outcome": "reviewed",
+    "source": "criteria",
+    "criteria": [
+      "fix-round",
+      "report",
+      "open-finding"
+    ],
+    "reason": "Verify needed two fix rounds, the build report names one disputed test of S2, and the reports list open leads D1 to D11.",
+    "result": "approve",
+    "comments": [],
+    "commit": "31f150e02abec8916c1e2e6d0a9449dd46ff89aa",
+    "datetime": "2026-12-21T09:59:42Z"
+  }
+}

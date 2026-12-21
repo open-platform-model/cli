@@ -109,7 +109,7 @@ The label keys for identity labels SHALL be defined as constants alongside exist
 
 ### Requirement: Runtime identity injected via catalog mandatory field
 
-The CLI's `mod apply` (and any other render entrypoint that produces Kubernetes resources) MUST fill the catalog's `#TransformerContext.#runtimeName` field with the library's `opm/k8s/labels.ManagedByCLI` (`"opm-cli"`); the CLI's `render.RuntimeName` SHALL be that constant, not a copy of its value. The `#runtimeName` value drives the `app.kubernetes.io/managed-by` label on every rendered resource.
+Every CLI render entrypoint MUST fill `#TransformerContext.#runtimeName` with the library's `opm/k8s/labels.ManagedByCLI` (`"opm-cli"`), and `render.RuntimeName` SHALL be that constant. The value drives the `app.kubernetes.io/managed-by` label. The one exception is `opm instance diff` on a controller-owned instance, which fills `opm/k8s/labels.ManagedByController` to preview what the controller renders.
 
 #### Scenario: CLI-applied resources carry runtime identity
 
@@ -123,6 +123,12 @@ The CLI's `mod apply` (and any other render entrypoint that produces Kubernetes 
 - **WHEN** the rendered resources are inspected
 - **THEN** the value of `metadata.labels["app.kubernetes.io/managed-by"]` exactly equals `opm/k8s/labels.ManagedByCLI`
 - **AND** the value of `metadata.labels["module-instance.opmodel.dev/uuid"]` is non-empty <!-- Was: module-release.opmodel.dev/uuid -->
+
+#### Scenario: A render with a chosen runtime name stamps that name
+
+- **GIVEN** the instance-file render is given a runtime-name chooser that returns `opm/k8s/labels.ManagedByController`
+- **WHEN** the rendered resources are inspected
+- **THEN** the value of `metadata.labels["app.kubernetes.io/managed-by"]` on every resource exactly equals `opm/k8s/labels.ManagedByController`
 
 ### Requirement: The catalog requires `#runtimeName` and CUE evaluation fails when the CLI omits it
 

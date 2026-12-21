@@ -1,0 +1,494 @@
+passes:
+- number: 1
+  kind: full
+  base: main
+  rules: openspec/verify.md
+  from: 2124af6325a75758906f0133f111462fe9b81a43
+  to: c43a52d0c7e7faf4e017b6050b8bb1c1cb27900e
+  at: '2026-12-20T20:05:03Z'
+  ran:
+  - test_lock
+  - smell
+  - past_commits
+  - libraries
+  - unasked
+  - code_review
+  - docs
+  - decisions
+  - verify_rules
+  - openspec
+  - test
+  - check
+  - retired_name
+  - removed_link
+  - scenario_line
+  - fails_when_line
+  notes:
+  - six leads, no CWE finding
+  - the diff changes no dependency file (no go.mod or go.sum in the diff), so nothing
+    to record
+  - six leads, no CWE finding
+  - Every other added behaviour (owner read, controller or cli pick, NotFound silent,
+    non-NotFound warn with cli fallback, chooser error as general error, Long help
+    sentence) maps to a requirement, scenario or task; the README row is docs and
+    was not counted.
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - README.md and the diff Long help are true; one stale main spec (kernel-render)
+  - 'All 10 decisions held: owner answer (read ModuleInstance, render as controller)
+    and every agent or rule choice kept; no Changed in the build entries.'
+  - 'Cleanliness: 1 candidate (medium, stale RuntimeName doc comment, F13); no dead
+    code; Task Hygiene: no delivery-operation task; cleanup skill run inline, no Explore
+    sub-agent per the brief'
+  - 'Tasks 7/7 done; 4 requirements (1 MODIFIED, 2 ADDED in 2 capabilities) implemented
+    and all 7 scenarios have tests; design.md absent (Design Adherence not verified
+    by the skill; decisions.md read instead and followed); 1 WARNING: kernel-render
+    spec not amended.'
+  - 'task test: unit packages all ok; stopped at apply-staging (answered base keep
+    record). rest-suite: 12 integration programs and e2e all PASS on this change'
+  - 'changed form (lintbin, GOTOOLCHAIN go1.26.10): exit 0, 70 passed, 0 failed'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
+- number: 2
+  kind: full
+  base: main
+  rules: openspec/verify.md
+  from: 2124af6325a75758906f0133f111462fe9b81a43
+  to: dc389070a3ce11d7e195c56cc82219ba4157db02
+  at: '2026-12-21T09:22:38Z'
+  ran:
+  - smell
+  - code_review
+  - unasked
+  - docs
+  - decisions
+  - verify_rules
+  - openspec
+  - test
+  - check
+  - test_lock
+  - retired_name
+  - removed_link
+  - libraries
+  - scenario_line
+  - fails_when_line
+  - past_commits
+  notes:
+  - three leads (F16-F18), no CWE finding; pass 1 smell leads F1, F2, F4, F5, F6 still
+    hold and stay in debt, not recorded again
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - 'No unasked behaviour: chooser, nil keeps opm-cli, chooser error and empty name
+    refused as general errors (kernel-render delta scenario), owner read, controller
+    or cli pick, NotFound silent, non-NotFound warn with cli fallback, Long help sentence
+    and e2e test (task 2.5) all map to a requirement, scenario or task; the fix hint
+    in the warning is wording of the asked warning (F9); the README row is docs.'
+  - README row, diff help text, render doc comments and the three delta specs match
+    the code; no other repo doc names instance diff runtime naming
+  - All ten decisions of decisions.md hold in the diff; no Changed in the build entries
+    exist.
+  - 'Task hygiene: no delivery-operation task (check:commit runs fmt, vet, lint and
+    openspec check). Cleanliness: No dead code detected; the change adds a chooser
+    and replaces nothing, RuntimeName stays in use. The Skill tool refused openspec-cleanup-change
+    as unknown, so its steps were run from .claude/skills/openspec-cleanup-change/SKILL.md
+    inline, without the Explore sub-agent the brief forbids.'
+  - 8/8 tasks done; 3 requirements (1 ADDED pair, 2 MODIFIED) and 9 scenarios implemented
+    and tested; openspec validate --strict passes; no design.md, so design adherence
+    checked against decisions.md only
+  - 'Test command stopped at tests/integration/apply-staging (base failure, answered).
+    The 12 later integration programs and the e2e suite run through rest-suite.sh:
+    all PASS.'
+  - 'Test lock block with B=main: no OFFENCE, no UNCOMMITTED, no ignored record.'
+  - 'findings docs exited 2: findings: the change diff-owner-runtime holds no design'
+  - 'findings docs exited 2: findings: the change diff-owner-runtime holds no design'
+  - No dependency file (go.mod, go.sum or other) changed by the diff from the merge
+    base; no library added or bumped.
+  - 'One finding: TestInstanceDiff_RendersAsCLI (Scenario lines inside the table literal).'
+  - 'Every added test has a Fails when: line; no two share one.'
+  - No committed record of kind past in build-report.md at HEAD.
+- number: 3
+  kind: scoped
+  base: main
+  rules: openspec/verify.md
+  from: dc389070a3ce11d7e195c56cc82219ba4157db02
+  to: 1cb95340b99adab42543026532cf692aceb014e1
+  at: '2026-12-21T09:37:15Z'
+  ran:
+  - smell
+  - code_review
+  - unasked
+  - docs
+  - decisions
+  - openspec
+  - verify_rules
+  - test
+  - check
+  - test_lock
+  - retired_name
+  - removed_link
+  - scenario_line
+  - fails_when_line
+  - libraries
+  - past_commits
+  notes:
+  - 'scoped pass: one test-only commit (comment lines) and records; one lead, no CWE
+    finding'
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - 'No unasked behaviour: the pass adds only Scenario and Fails when comment lines
+    to TestInstanceDiff_RendersAsCLI (fix of F20) and the fix round records in build-report.md
+    and findings.yaml; no code behaviour is added.'
+  - Scoped diff touches only test comment lines in internal/cmd/instance/diff_test.go
+    and the run records build-report.md and findings.yaml; the three Scenario names
+    match the delta specs and no repo doc names a changed command, flag, key or behaviour
+  - The pass adds only Scenario and Fails when comment lines to TestInstanceDiff_RendersAsCLI
+    and the fix round records; no decision of decisions.md is touched, and no Changed
+    in the build entry exists.
+  - 8/8 tasks done; scoped diff adds Scenario and Fails when comment lines to TestInstanceDiff_RendersAsCLI
+    and the round 2 report; the named scenarios match what the test asserts; no CRITICAL
+    or WARNING issue
+  - 'Task hygiene: no delivery-operation task (1.3 and 2.4 run check:commit and test).
+    Cleanliness: No dead code detected; the scoped commits add four comment lines
+    to TestInstanceDiff_RendersAsCLI and the fix round 2 report, and replace nothing.
+    The Skill tool refused openspec-cleanup-change as unknown, so its change-aware
+    steps were run from .claude/skills/openspec-cleanup-change/SKILL.md inline, without
+    the Explore sub-agent the brief forbids.'
+  - Test command stops at tests/integration/apply-staging (base failure, answered).
+    The 12 later integration programs and the e2e suite pass (rest-suite.sh, prefix
+    v3-rest).
+  - 'Check command passes: lint 0 issues, 70 of 70 spec and change items.'
+  - 'Test lock holds against main: no OFFENCE, no UNCOMMITTED, no setup failure, no
+    record lines.'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2), so no finding.'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2), so no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - No committed records of the kind past in build-report.md; nothing to record.
+findings:
+- id: F1
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Duplicated Code / Primitive Obsession: the chooser type "func(ctx
+    context.Context, name, namespace string) (string, error)" is spelled out in types.go,
+    render.go chooseRuntimeName, diff.go diffRuntimeName and both test helpers; a
+    named type (for example RuntimeNameChooser) would keep the five copies in step.'
+  where: internal/workflow/render/types.go:110
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D1
+- id: F2
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Speculative Generality: chooseRuntimeName wraps a chooser error as
+    a general error, but the only production chooser, diffRuntimeName, never returns
+    an error (it warns and returns opm-cli), so the error path serves tests only.'
+  where: internal/workflow/render/render.go:145
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D2
+- id: F3
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Primitive Obsession: the empty string doubles as "no choice" in renderEnv.runtimeName
+    ("if env.runtimeName != \"\""), so a chooser that returns "" silently falls back
+    to opm-cli instead of being refused or noticed.'
+  where: internal/workflow/render/render.go:247
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D3
+- id: F4
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Duplicated Code: diffRuntimeName calls inventory.GetRecord for the
+    ModuleInstance, and discoverOrphanCandidates in the same command calls inventory.GetRecord
+    again for the same name and namespace, so one diff reads the record twice and
+    handles its failure two ways (Warn vs Debug).'
+  where: internal/cmd/instance/diff.go:113
+  introduced_by: 3bc28dc0
+  type: code
+  route: null
+  outcome: null
+  debt: D4
+- id: F5
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Mystery Guest and Test Code Duplication: renderDiffFixture reaches
+    into "../../workflow/render/testdata/skip-unprovided" of another package and re-copies
+    the render package helpers (skipFixture registry skip, values.cue with "backup:
+    false", requireManagedByOnEvery as requireManagedByOnAll, diffFixtureRegistry).'
+  where: internal/cmd/instance/diff_test.go:285
+  introduced_by: be7a03f5
+  type: test
+  route: null
+  outcome: null
+  debt: D5
+- id: F6
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Assertion Roulette: TestDiffRuntimeName_ForbiddenReadWarnsAndPicksCLI
+    runs six assert.Contains on one output, most with no message ("WARN", "ModuleInstance",
+    "demo", "managed-by", "may be wrong"), so a failure does not say which part of
+    the warning is missing.'
+  where: internal/cmd/instance/diff_test.go:250
+  introduced_by: be7a03f5
+  type: test
+  route: null
+  outcome: null
+  debt: D6
+- id: F7
+  pass: 1
+  check: unasked
+  kind: finding
+  cites: 'searched proposal.md, specs/inst-commands/spec.md, specs/instance-identity-labeling/spec.md
+    (scenario A render with a chosen runtime name stamps that name), tasks.md 1.1
+    and 1.2 (nil keeps RuntimeName), decisions.md (Form of the chooser: nil keeps
+    opm-cli); none asks for an empty returned name to fall back'
+  why: A chooser that returns an empty string with no error silently falls back to
+    opm-cli, a behaviour that no requirement, scenario or task asks for (they ask
+    only that a nil chooser keeps opm-cli and that a chooser error fails the render).
+  where: internal/workflow/render/render.go:247
+  introduced_by: 3689c0fb
+  type: code
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F8
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml context, Code Style, Import Order: 1. Standard library
+    2. External packages 3. Internal packages'
+  why: The new library import opmlabels is placed as its own group after an internal
+    cli import group, so the import block does not follow standard library, then external,
+    then internal order.
+  where: internal/cmd/instance/diff.go:9
+  introduced_by: 3bc28dc
+  type: code
+  route: fix
+  outcome: fixed
+  debt: null
+- id: F9
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'AGENTS.md Style: Say what happened and how to fix a failure; CONSTITUTION.md
+    IV Declarative Intent: errors explain what is wrong and how to fix it'
+  why: The warning on a failed ModuleInstance read says what happened but not how
+    to fix it, for example that the user needs get permission on moduleinstances in
+    the namespace.
+  where: internal/cmd/instance/diff.go:115
+  introduced_by: 3bc28dc
+  type: code
+  route: fix
+  outcome: fixed
+  debt: null
+- id: F10
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml rules.tasks: Include integration test tasks where K8s
+    interaction is involved'
+  why: Section 2 reads the ModuleInstance from the cluster but has no integration
+    test task; its tests use only the fake dynamic client.
+  where: openspec/changes/diff-owner-runtime/tasks.md:12
+  introduced_by: abdc0da
+  type: test
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F11
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml context, Code Style, Go Patterns: Table-driven tests
+    with testify assertions'
+  why: TestInstanceDiff_CLIOwnedRendersAsCLI and TestInstanceDiff_NoModuleInstanceRendersAsCLI
+    are the same test with a different cluster seed, written as two functions instead
+    of one table-driven test.
+  where: internal/cmd/instance/diff_test.go:356
+  introduced_by: be7a03f
+  type: test
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F12
+  pass: 1
+  check: docs
+  kind: finding
+  cites: internal/cmd/instance/diff.go diffRuntimeName returns opmlabels.ManagedByController
+    for a controller-owned instance and passes it as RuntimeName to the render (internal/workflow/render/render.go);
+    the delta spec instance-identity-labeling adds the exception, but kernel-render
+    "Runtime identity in rendered output" (lines 11 and 16) still says opm-cli only
+  why: 'The main spec kernel-render says the CLI always injects the runtime identity
+    opm-cli into the render (scenario: when the CLI renders an instance, the identity
+    SHALL be opm-cli), which is now false for opm instance diff on a controller-owned
+    instance, and no delta spec of the change modifies this requirement.'
+  where: openspec/specs/kernel-render/spec.md:11
+  introduced_by: 3bc28dc0
+  type: docs
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F13
+  pass: 1
+  check: verify_rules
+  kind: lead
+  cites: null
+  why: 'Dead code candidate (stale comment, medium confidence, openspec/verify.md
+    Verify Cleanliness): the doc comment of RuntimeName still says the CLI injects
+    it into every kernel render, but since this change a chooser can replace it, and
+    instance diff of a controller-owned instance renders as opm-controller.'
+  where: internal/workflow/render/env.go:19
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D7
+- id: F14
+  pass: 1
+  check: openspec
+  kind: finding
+  cites: 'kernel-render: Requirement "Runtime identity in rendered output", Scenario
+    "Runtime label distinguishes actor"'
+  why: The change makes opm instance diff render a controller-owned instance with
+    opm-controller, but the live kernel-render requirement still says the CLI SHALL
+    inject opm-cli and its scenario says every CLI render of an instance has runtime
+    identity opm-cli; the change has no kernel-render delta to state the exception,
+    so the main specs contradict each other after archive.
+  where: internal/cmd/instance/diff.go:111
+  introduced_by: 3bc28dc0
+  type: null
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F15
+  pass: 1
+  check: test
+  kind: answered
+  cites: null
+  why: 'tests/integration/apply-staging stops task test: cleanup: StagingTest/sample
+    not served by the cluster; the committed base record keeps it (Answer: base |
+    2124af63 | keep), and main fails the same way in a throwaway worktree'
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
+  debt: null
+- id: F16
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Comments smell (misleading hint): the warning "(to fix it, allow
+    get on moduleinstances in the namespace)" is given for every non-NotFound GetRecord
+    error, so a timeout or an unavailable server also tells the user to fix RBAC;
+    the hint could depend on apierrors.IsForbidden or cmdutil.ExitCodeFromK8sError.'
+  where: internal/cmd/instance/diff.go:114
+  introduced_by: 99216b74
+  type: code
+  route: null
+  outcome: null
+  debt: D8
+- id: F17
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Test Code Duplication: TestE2E_Diff_ControllerOwnedShowsNoManagedByChange
+    repeats the set-up of TestE2E_ThinEditor_ValuesRoundTrip (requireReconcilingController,
+    the two cleanups, reset, makeControllerOwned, swapFixtureReplicas "\treplicas:
+    1" to "\treplicas: 2", thin-editor apply), which a shared helper could hold.'
+  where: tests/e2e/instance_controller_owned_test.go:397
+  introduced_by: 538a500d
+  type: test
+  route: null
+  outcome: null
+  debt: D9
+- id: F18
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Test Code Duplication: TestFromInstanceFile_EmptyChosenRuntimeNameFailsAsGeneralError
+    has the same shape as TestFromInstanceFile_RuntimeNameChooserErrorFailsAsGeneralError
+    (chooser returns "" and nil vs "" and errChooser; require.Error, assert.Nil, require.ErrorAs,
+    ExitGeneralError), so one table-driven test of the two refused choosers would
+    do.'
+  where: internal/workflow/render/runtime_name_test.go:129
+  introduced_by: a0782322
+  type: test
+  route: null
+  outcome: null
+  debt: D10
+- id: F19
+  pass: 2
+  check: test
+  kind: answered
+  cites: null
+  why: Base failure tests/integration/apply-staging (StagingTest kind not served by
+    the cluster), same on main, answered by the committed base record of build-report.md
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
+  debt: null
+- id: F20
+  pass: 2
+  check: scenario_line
+  kind: finding
+  cites: 'scenario_line: each added test needs a Scenario: line before its first statement'
+  why: 'Test TestInstanceDiff_RendersAsCLI is added with no Scenario: line before
+    its first statement: its Scenario lines sit inside the table literal of the test'
+  where: internal/cmd/instance/diff_test.go:358
+  introduced_by: 538a500d
+  type: null
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F21
+  pass: 3
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Comments smell (duplicated comments): the fix put the three Scenario
+    lines and a Fails when line before the first statement but kept the same Scenario
+    lines and their own Fails when lines on the table rows, so each scenario now stands
+    twice in TestInstanceDiff_RendersAsCLI and the two copies can drift'
+  where: internal/cmd/instance/diff_test.go:359
+  introduced_by: 68633a6725f8e3bc738b144d7fc8dbd5898c2e72
+  type: test
+  route: null
+  outcome: null
+  debt: D11
+- id: F22
+  pass: 3
+  check: test
+  kind: answered
+  cites: null
+  why: Base failure of tests/integration/apply-staging (StagingTest kind not served
+    by the cluster) reproduces on a clean main worktree with the same error line;
+    answered by the committed base record.
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
+  debt: null

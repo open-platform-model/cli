@@ -17,8 +17,9 @@ import (
 )
 
 // RuntimeName is the runtime identity the CLI injects into every kernel
-// render (#context.#runtimeName): the library's managed-by value for the cli,
-// the peer of the controller's opmlabels.ManagedByController.
+// render that makes no other choice (#context.#runtimeName): the library's
+// managed-by value for the cli, the
+// peer of the controller's opmlabels.ManagedByController.
 const RuntimeName = opmlabels.ManagedByCLI
 
 // The per-invocation kernel itself is constructed by config.NewKernel; this
@@ -33,6 +34,11 @@ type renderEnv struct {
 	resolution     platform.Resolution
 	skew           kernel.SkewPolicy
 	skipUnprovided bool
+
+	// runtimeName, when non-empty, replaces RuntimeName in the kernel's
+	// render input (chosen by InstanceFileOpts.RuntimeName, which refuses an
+	// empty choice, so empty here means no chooser was given).
+	runtimeName string
 }
 
 // resolvePlatformEnv resolves the platform by precedence (--platform, the

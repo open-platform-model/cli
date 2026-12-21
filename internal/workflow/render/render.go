@@ -88,6 +88,14 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 		}
 	}
 
+	// The caller may choose the runtime name from the instance's identity
+	// (nil keeps RuntimeName). It runs after the namespace check and before
+	// the platform is resolved.
+	runtimeName, err := chooseRuntimeName(ctx, opts.RuntimeName, inst)
+	if err != nil {
+		return nil, err
+	}
+
 	// Render provenance (enhancement 0006): an instance apply is local when
 	// its module's cue.mod/local-module.cue replaces a dependency; otherwise it
 	// resolves from registries. The same module root is the module
@@ -118,8 +126,31 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 		return nil, err
 	}
 	env.skipUnprovided = opts.SkipUnprovided
+	env.runtimeName = runtimeName
 
 	return renderInstance(ctx, env, inst, opts.K8sConfig, moduleRoot, sourceLocal)
+}
+
+// chooseRuntimeName calls the caller's chooser with the instance's name and
+// namespace. A nil chooser gives "", which keeps the package's RuntimeName;
+// a chooser error is a general error wrapping it, and so is an empty chosen
+// name, which is refused rather than falling back to RuntimeName.
+func chooseRuntimeName(ctx context.Context, choose func(ctx context.Context, name, namespace string) (string, error), inst *module.Instance) (string, error) {
+	if choose == nil {
+		return "", nil
+	}
+	var name, namespace string
+	if inst.Metadata != nil {
+		name, namespace = inst.Metadata.Name, inst.Metadata.Namespace
+	}
+	chosen, err := choose(ctx, name, namespace)
+	if err != nil {
+		return "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("choosing runtime name: %w", err)}
+	}
+	if chosen == "" {
+		return "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("choosing runtime name: the chooser returned an empty name for instance %q in namespace %q; it must return a runtime name or an error", name, namespace)}
+	}
+	return chosen, nil
 }
 
 // refuseNamespaceOverride returns a validation error when the namespace was
@@ -213,12 +244,18 @@ func moduleContextRoot(dir string) string {
 // kernel refuses such an input when the switch is off); the kernel reports
 // what it honored on the diagnostics and renderInstance words the rows.
 // SkipUnprovided is the caller's --skip-unprovided, passed through: which
-// demands are skippable is the kernel's rule.
+// demands are skippable is the kernel's rule. RuntimeName is the chooser's
+// name when the caller chose one (never empty: an empty choice is refused
+// before this point), else the package's RuntimeName.
 func newRenderInput(env *renderEnv, inst *module.Instance) kernel.RenderInput {
+	runtimeName := RuntimeName
+	if env.runtimeName != "" {
+		runtimeName = env.runtimeName
+	}
 	return kernel.RenderInput{
 		Instance:          inst,
 		Platform:          env.platform,
-		RuntimeName:       RuntimeName,
+		RuntimeName:       runtimeName,
 		Skew:              env.skew,
 		LocalReplacements: true,
 		SkipUnprovided:    env.skipUnprovided,
