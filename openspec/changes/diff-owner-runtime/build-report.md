@@ -111,3 +111,19 @@ Whole suite: `task test` passed up to the kept base failure `apply-staging`; the
 
 Project rules: i2c.yaml repo.rules.commit, repo.rules.release, AGENTS.md ## Text rules
 Check command: `task check:commit`, run as `GOTOOLCHAIN=go1.26.10` with golangci-lint v2.11.4 first on PATH, passed (70 of 70) at 99216b74.
+
+## Fix round
+
+Round 2, after verify pass 2.
+
+| Finding | Route | Outcome | Commit |
+| --- | --- | --- | --- |
+| F20, the `Scenario:` lines of `TestInstanceDiff_RendersAsCLI` stood on the table rows, not before its first statement | test-first | fixed | 68633a67 |
+
+The fix is comment lines in one test file, so the test is a guard and no code writer ran. No question went to the owner.
+
+Leads: F16 (D8), F17 (D9) and F18 (D10) of pass 2 stay leads.
+
+Commits: 68633a67 (tests).
+
+Whole suite: `task test` passed up to the kept base failure `apply-staging`; the 12 later integration programs and e2e passed.

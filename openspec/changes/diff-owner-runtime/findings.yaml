@@ -48,6 +48,62 @@ passes:
   - 'changed form (lintbin, GOTOOLCHAIN go1.26.10): exit 0, 70 passed, 0 failed'
   - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
   - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
+- number: 2
+  kind: full
+  base: main
+  rules: openspec/verify.md
+  from: 2124af6325a75758906f0133f111462fe9b81a43
+  to: dc389070a3ce11d7e195c56cc82219ba4157db02
+  at: '2026-12-21T09:22:38Z'
+  ran:
+  - smell
+  - code_review
+  - unasked
+  - docs
+  - decisions
+  - verify_rules
+  - openspec
+  - test
+  - check
+  - test_lock
+  - retired_name
+  - removed_link
+  - libraries
+  - scenario_line
+  - fails_when_line
+  - past_commits
+  notes:
+  - three leads (F16-F18), no CWE finding; pass 1 smell leads F1, F2, F4, F5, F6 still
+    hold and stay in debt, not recorded again
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - 'No unasked behaviour: chooser, nil keeps opm-cli, chooser error and empty name
+    refused as general errors (kernel-render delta scenario), owner read, controller
+    or cli pick, NotFound silent, non-NotFound warn with cli fallback, Long help sentence
+    and e2e test (task 2.5) all map to a requirement, scenario or task; the fix hint
+    in the warning is wording of the asked warning (F9); the README row is docs.'
+  - README row, diff help text, render doc comments and the three delta specs match
+    the code; no other repo doc names instance diff runtime naming
+  - All ten decisions of decisions.md hold in the diff; no Changed in the build entries
+    exist.
+  - 'Task hygiene: no delivery-operation task (check:commit runs fmt, vet, lint and
+    openspec check). Cleanliness: No dead code detected; the change adds a chooser
+    and replaces nothing, RuntimeName stays in use. The Skill tool refused openspec-cleanup-change
+    as unknown, so its steps were run from .claude/skills/openspec-cleanup-change/SKILL.md
+    inline, without the Explore sub-agent the brief forbids.'
+  - 8/8 tasks done; 3 requirements (1 ADDED pair, 2 MODIFIED) and 9 scenarios implemented
+    and tested; openspec validate --strict passes; no design.md, so design adherence
+    checked against decisions.md only
+  - 'Test command stopped at tests/integration/apply-staging (base failure, answered).
+    The 12 later integration programs and the e2e suite run through rest-suite.sh:
+    all PASS.'
+  - 'Test lock block with B=main: no OFFENCE, no UNCOMMITTED, no ignored record.'
+  - 'findings docs exited 2: findings: the change diff-owner-runtime holds no design'
+  - 'findings docs exited 2: findings: the change diff-owner-runtime holds no design'
+  - No dependency file (go.mod, go.sum or other) changed by the diff from the merge
+    base; no library added or bumped.
+  - 'One finding: TestInstanceDiff_RendersAsCLI (Scenario lines inside the table literal).'
+  - 'Every added test has a Fails when: line; no two share one.'
+  - No committed record of kind past in build-report.md at HEAD.
 findings:
 - id: F1
   pass: 1
@@ -276,4 +332,76 @@ findings:
   type: null
   route: null
   outcome: null
+  debt: null
+- id: F16
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Comments smell (misleading hint): the warning "(to fix it, allow
+    get on moduleinstances in the namespace)" is given for every non-NotFound GetRecord
+    error, so a timeout or an unavailable server also tells the user to fix RBAC;
+    the hint could depend on apierrors.IsForbidden or cmdutil.ExitCodeFromK8sError.'
+  where: internal/cmd/instance/diff.go:114
+  introduced_by: 99216b74
+  type: code
+  route: null
+  outcome: null
+  debt: D8
+- id: F17
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Test Code Duplication: TestE2E_Diff_ControllerOwnedShowsNoManagedByChange
+    repeats the set-up of TestE2E_ThinEditor_ValuesRoundTrip (requireReconcilingController,
+    the two cleanups, reset, makeControllerOwned, swapFixtureReplicas "\treplicas:
+    1" to "\treplicas: 2", thin-editor apply), which a shared helper could hold.'
+  where: tests/e2e/instance_controller_owned_test.go:397
+  introduced_by: 538a500d
+  type: test
+  route: null
+  outcome: null
+  debt: D9
+- id: F18
+  pass: 2
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Test Code Duplication: TestFromInstanceFile_EmptyChosenRuntimeNameFailsAsGeneralError
+    has the same shape as TestFromInstanceFile_RuntimeNameChooserErrorFailsAsGeneralError
+    (chooser returns "" and nil vs "" and errChooser; require.Error, assert.Nil, require.ErrorAs,
+    ExitGeneralError), so one table-driven test of the two refused choosers would
+    do.'
+  where: internal/workflow/render/runtime_name_test.go:129
+  introduced_by: a0782322
+  type: test
+  route: null
+  outcome: null
+  debt: D10
+- id: F19
+  pass: 2
+  check: test
+  kind: answered
+  cites: null
+  why: Base failure tests/integration/apply-staging (StagingTest kind not served by
+    the cluster), same on main, answered by the committed base record of build-report.md
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
+  debt: null
+- id: F20
+  pass: 2
+  check: scenario_line
+  kind: finding
+  cites: 'scenario_line: each added test needs a Scenario: line before its first statement'
+  why: 'Test TestInstanceDiff_RendersAsCLI is added with no Scenario: line before
+    its first statement: its Scenario lines sit inside the table literal of the test'
+  where: internal/cmd/instance/diff_test.go:358
+  introduced_by: 538a500d
+  type: null
+  route: test-first
+  outcome: fixed
   debt: null
