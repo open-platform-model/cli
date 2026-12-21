@@ -238,18 +238,6 @@ The release workflow SHALL trigger on `push` to `main` and on `workflow_dispatch
 - **WHEN** the release workflow is configured
 - **THEN** it SHALL trigger on `push` to `main` and on `workflow_dispatch` with one required `tag` input, and never on a tag push
 
-### Requirement: On a push the release-please job runs first as the opm-release-please App
-
-On a push, the `release-please` job SHALL run first, authenticated as the opm-release-please App with no `GITHUB_TOKEN` fallback, driven by `release-please-config.json` and `.release-please-manifest.json`: a Go package named `opm` on a `v`-prefixed, `beta` prerelease version line with `CHANGELOG.md` as the changelog. Source: enhancement 0021 ("Release tags are immutable").
-
-#### Scenario: Release-please on a push without a merged release PR
-- **WHEN** a commit that is not a release PR merge lands on main
-- **THEN** release-please updates or opens the release PR and the goreleaser and publish-templates jobs are skipped
-
-#### Scenario: Releases without a release-as key stay on the beta line
-- **WHEN** the manifest holds `1.0.0-beta.1`, `release-please-config.json` carries no `release-as` key, and a releasable commit lands on main
-- **THEN** release-please proposes `1.0.0-beta.2`
-
 ### Requirement: The release-please configuration sets draft and force-tag-creation
 
 The configuration of `release-please-config.json` SHALL set `draft: true` and `force-tag-creation: true`, so release-please creates the git tag at the release commit itself and leaves the GitHub Release as a draft for goreleaser to fill and publish. Source: enhancement 0021 ("Release tags are immutable").
@@ -316,11 +304,11 @@ A `BEGIN_COMMIT_OVERRIDE` block in a pull request body SHALL NOT be used, becaus
 
 ### Requirement: A breaking change is marked by a bang in the pull request title or the one commit subject
 
-A breaking change SHALL be marked by `!` in the pull request title (`feat!:`, `fix(deps)!:`), which is the squash commit title once `squash_merge_commit_title` is `PR_TITLE`. Until that owner setting lands, a one-commit pull request squashes under its commit subject, so that subject SHALL carry the same `!`. Source: workspace RELEASING.md, section "Owner settings" (owner decision 2026-10-02).
+A breaking change SHALL be marked by `!` in the pull request title (`feat!:`, `fix(deps)!:`), which is the squash commit title once `squash_merge_commit_title` is `PR_TITLE`. Until that owner setting lands, a one-commit pull request squashes under its commit subject, so that subject SHALL carry the same `!`. On the stable line a breaking change raises the major. Source: workspace RELEASING.md, section "Owner settings" (owner decision 2026-10-02).
 
 #### Scenario: Breaking change marked in the title
-- **WHEN** a pull request titled `feat!: ...` squash-merges to main while the manifest holds `1.0.0-beta.3`
-- **THEN** release-please lists it under breaking changes and proposes `1.0.0-beta.4`, advancing the `-beta.N` counter
+- **WHEN** a pull request titled `feat!: ...` squash-merges to main while the manifest holds `1.2.3`
+- **THEN** release-please lists it under breaking changes and proposes `2.0.0`
 
 ### Requirement: A BREAKING CHANGE footer is not relied on
 
@@ -447,3 +435,27 @@ The `release-please` job SHALL grant the `GITHUB_TOKEN` no permission (`permissi
 #### Scenario: The job grants the GITHUB_TOKEN nothing
 - **WHEN** the `release-please` job runs
 - **THEN** it SHALL grant the `GITHUB_TOKEN` no permission (`permissions: {}`), because it acts only through the App token
+
+### Requirement: On a push the release-please job runs first as the opm-release-please App on the stable line
+
+On a push, the `release-please` job SHALL run first, authenticated as the opm-release-please App with no `GITHUB_TOKEN` fallback, driven by `release-please-config.json` and `.release-please-manifest.json`: a Go package named `opm` on a `v`-prefixed stable version line (`prerelease: false` on the package `.`) with `CHANGELOG.md` as the changelog. Source: enhancement 0021 ("Release tags are immutable").
+
+#### Scenario: Release-please on a push without a merged release PR
+- **WHEN** a commit that is not a release PR merge lands on main
+- **THEN** release-please updates or opens the release PR and the goreleaser and publish-templates jobs are skipped
+
+### Requirement: Without a release-as key the version follows SemVer on the stable line
+
+Without a `release-as` key, a `feat` SHALL raise the minor, a `!` in the title SHALL raise the major, and a `fix` or another releasing type SHALL raise the patch. No proposed version SHALL carry a `-beta.N` suffix. Up to `v1.0.0` the package released on the `1.0.0-beta.N` line; the first release after that line is `1.0.0`.
+
+#### Scenario: The first release after the beta line is 1.0.0
+- **WHEN** the manifest holds `1.0.0-beta.19`, `release-please-config.json` carries no `release-as` key, and a releasable commit of any releasing type lands on main
+- **THEN** release-please proposes `1.0.0`
+
+#### Scenario: A fix raises the patch
+- **WHEN** the manifest holds `1.0.0`, `release-please-config.json` carries no `release-as` key, and a `fix(...)` commit lands on main
+- **THEN** release-please proposes `1.0.1`
+
+#### Scenario: A feature raises the minor
+- **WHEN** the manifest holds `1.0.1`, `release-please-config.json` carries no `release-as` key, and a `feat(...)` commit lands on main
+- **THEN** release-please proposes `1.1.0`
