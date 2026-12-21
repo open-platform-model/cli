@@ -78,7 +78,13 @@ commit_setup() {
 
 LIB=github.com/open-platform-model/library
 OP=github.com/open-platform-model/opm-controller
-MOD=opmodel.dev/modules/opm_controller@v0
+MOD_PATH=opmodel.dev/modules/opm_controller
+# The tree's module pin and its major: the module path names that major, as
+# pins.sh and cascade.sh derive it (@v0 for 0.y.z, @v1 for 1.y.z).
+MOD_PIN=$(sed -n 's/^const PinnedModuleVersion = "\(.*\)"$/\1/p' "$ROOT/internal/controller/pin.go")
+[ -n "$MOD_PIN" ] || { printf 'test.sh: internal/controller/pin.go has no PinnedModuleVersion\n' >&2; exit 1; }
+MOD_MAJOR=${MOD_PIN%%.*}
+MOD=$MOD_PATH@v$MOD_MAJOR
 CAT=opmodel.dev/catalogs/opm@v4
 CORE=opmodel.dev/core@v1
 POD=testing.opmodel.dev/modules/cli/podinfo@v0
@@ -181,6 +187,24 @@ if (cd "$pre" && diff <(.tasks/cascade/pins.sh WORKTREE) <(.tasks/cascade/pins.s
 else
   fail "pins.sh WORKTREE equals HEAD" "the two reads differ on a clean copy"
 fi
+
+# The module pin's row names the module path at the major of the pinned
+# version: a 0.y.z pin at @v0, a 1.0.0 pin at @v1, and no row at the other major.
+mj=$(sandbox majors)
+ok=1
+for pair in 0.2.3=v0 1.0.0=v1; do
+  pv=${pair%%=*} want=${pair#*=}
+  other=v0
+  [ "$want" = v0 ] && other=v1
+  perl -pi -e 's/^const PinnedModuleVersion = "[^"]+"$/const PinnedModuleVersion = "'"$pv"'"/' "$mj/internal/controller/pin.go"
+  rows=$(cd "$mj" && .tasks/cascade/pins.sh WORKTREE)
+  if [ "$(awk -F'\t' -v k="$MOD_PATH@$want" '$1 == k { print $4 }' <<<"$rows")" != "v$pv" ]; then
+    fail "pins.sh module major" "a \`$pv\` pin has no \`$MOD_PATH@$want\` row at \`v$pv\`"; ok=0
+  elif awk -F'\t' -v k="$MOD_PATH@$other" '$1 == k { f = 1 } END { exit !f }' <<<"$rows"; then
+    fail "pins.sh module major" "a \`$pv\` pin also has a \`$MOD_PATH@$other\` row"; ok=0
+  fi
+done
+if [ "$ok" = 1 ]; then pass "pins.sh module major"; fi
 
 # The older rows must stay older than the tree (contract §8). Offline: it reads
 # pins.sh and the stub's semver-cmp only, so the required Lint job sees a stale
@@ -432,16 +456,17 @@ fi
 # S16 module-only move: only PinnedModuleVersion moves, to a module release
 # that deploys the same controller (enhancement 0021); the title counts one moved pin
 # and the body has a row for the module and none for the controller release.
+# The new pin stays in the tree's major, so the module path does not change.
 # Needs the real resolver for title and body, which read no registry.
 if [ -z "${CASCADE_RESOLVER_REAL:-}" ]; then
   skip "S16 module-only move" "CASCADE_RESOLVER_REAL is not set"
 else
   d=$(sandbox s16)
   commit_setup "$d"
-  perl -pi -e 's/^const PinnedModuleVersion = "[^"]+"$/const PinnedModuleVersion = "0.99.0"/' "$d/internal/controller/pin.go"
+  perl -pi -e 's/^const PinnedModuleVersion = "[^"]+"$/const PinnedModuleVersion = "'"$MOD_MAJOR"'.99.0"/' "$d/internal/controller/pin.go"
   title=$(cd "$d" && CASCADE_RESOLVER="$CASCADE_RESOLVER_REAL" task -x deps:cascade:title 2>"$TMP/s16.err") || true
   body=$(cd "$d" && CASCADE_RESOLVER="$CASCADE_RESOLVER_REAL" task -x deps:cascade:body 2>>"$TMP/s16.err") || true
-  if [ "$title" != "fix(deps): bump opm-controller module to v0.99.0" ]; then
+  if [ "$title" != "fix(deps): bump opm-controller module to v$MOD_MAJOR.99.0" ]; then
     fail "S16 module-only move" "title '$title': $(tail -n 2 "$TMP/s16.err" | tr '\n' ' ')"
   elif [ "$(grep -c '^| .* (`' <<<"$body" || true)" != 1 ] || ! grep -qF "$MOD" <<<"$body"; then
     fail "S16 module-only move" "the body does not have exactly one row, for $MOD"
@@ -457,10 +482,11 @@ fi
 # resolve the tree's versions from the Go proxy and GHCR, or from a warm cache.
 # The older catalog and core are real; the older library is the tree's own
 # under a lower name (older_lib). setup_older leaves the controller module pin at the tree's version:
-# no older module release exists yet (0.1.0 is the first). S17 moves it alone,
-# from an unpublished 0.0.9, so the lane runs against the real registry. Once
-# an older release exists, add an "older" row for it, move it in setup_older
-# with task controller:pin, and count it in S5.
+# no older module release exists in the pinned major (1.0.0 is the first of
+# major 1). S17 moves it alone, from an unpublished <major>.0.0-0 in the same
+# major, so the lane runs against the real registry. Once an older release
+# exists, add an "older" row for it, move it in setup_older with task
+# controller:pin, and count it in S5.
 
 CUE_DIRS=(
   templates/minimal templates/standard templates/advanced hack/platform "$PODDIR"
@@ -662,15 +688,17 @@ if [ "$SET" = all ]; then
   # S17 module pin moves: the module pin is below the newest release, so the
   # task builds hack/controller-pin from the merge base, walks select down from
   # the resolver's answer against GHCR, and writes the pin through the binary;
-  # nothing else moves.
+  # nothing else moves. The setup pin is in the tree's major, because the task
+  # looks for a newer release only in the pinned major.
   d=$(sandbox s17)
   pin=internal/controller/pin.go
   want_mod=$(sed -n 's/^const PinnedModuleVersion = "\(.*\)"$/\1/p' "$d/$pin")
   want_op=$(sed -n 's/^const PinnedControllerVersion = "\(.*\)"$/\1/p' "$d/$pin")
+  low=$MOD_MAJOR.0.0-0
   current_rows "$d" >"$TMP/s17/table"
-  perl -pi -e 's/^const PinnedModuleVersion = "[^"]+"$/const PinnedModuleVersion = "0.0.9"/;
+  perl -pi -e 's/^const PinnedModuleVersion = "[^"]+"$/const PinnedModuleVersion = "'"$low"'"/;
     s/^const PinnedControllerVersion = "[^"]+"$/const PinnedControllerVersion = "v0.0.9"/' "$d/$pin"
-  if ! grep -qx 'const PinnedModuleVersion = "0.0.9"' "$d/$pin" ||
+  if ! grep -qx "const PinnedModuleVersion = \"$low\"" "$d/$pin" ||
     ! grep -qx 'const PinnedControllerVersion = "v0.0.9"' "$d/$pin"; then
     fail "S17 module pin moves" "the setup edit did not apply"
   else

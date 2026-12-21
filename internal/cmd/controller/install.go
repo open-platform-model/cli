@@ -52,7 +52,7 @@ Install pulls the module from the configured registry (--registry,
 OPM_REGISTRY or the config file); an air-gapped cluster installs from a
 mirror that serves the module and its dependencies. Without --version it
 installs the module version this CLI pins; --version takes a module version
-(0.2.0 pins, v0 floats to the newest release of that major), and install
+(1.0.0 pins, v1 floats to the newest release of that major), and install
 prints the controller release that version deploys. The module renders against
 its own dependency pins, never the cluster Platform.
 
@@ -99,8 +99,8 @@ Examples:
   # Route the controller's own module fetches through a mirror
   opm controller install -f controller-values.cue   # values: registry: "opmodel.dev=mirror.example/opm"
 
-  # Install another controller module version
-  opm controller install --version 0.2.0
+  # Install the newest controller module release of major 1
+  opm controller install --version v1
 
   # Start over from the module's defaults
   opm controller install --reset-values

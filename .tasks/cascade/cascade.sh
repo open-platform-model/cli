@@ -33,7 +33,7 @@ RES=$CASCADE_RESOLVER
 cd "$(git rev-parse --show-toplevel)"
 
 LIB=github.com/open-platform-model/library
-MOD=opmodel.dev/modules/opm_controller@v0
+MOD_PATH=opmodel.dev/modules/opm_controller # MOD adds the pinned major, in Phase A
 PIN=internal/controller/pin.go
 CAT=opmodel.dev/catalogs/opm@v4
 CORE=opmodel.dev/core@v1
@@ -283,6 +283,8 @@ report library "$LIB_CUR" "$LIB_T"
 # controller-pin is built from the merge base, and also writes the pin in Phase C.
 MOD_CUR=$(sed -n 's/^const PinnedModuleVersion = "\(.*\)"$/\1/p' "$PIN")
 [ -n "$MOD_CUR" ] || die "\`$PIN\` has no PinnedModuleVersion"
+# The module path names the major of the pinned version: @v0 for 0.y.z, @v1 for 1.y.z.
+MOD=$MOD_PATH@v${MOD_CUR%%.*}
 MOD_CUR=v$MOD_CUR
 newest "$MOD" cue "$MOD" --current "$MOD_CUR" --repo-root .
 MOD_T=""
