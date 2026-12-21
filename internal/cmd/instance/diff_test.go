@@ -334,6 +334,7 @@ func requireManagedByOnAll(t *testing.T, resources []*unstructured.Unstructured,
 // no difference.
 func TestInstanceDiff_ControllerOwnedShowsNoManagedByChange(t *testing.T) {
 	// Scenario: Controller-owned instance shows no managed-by change
+	// Scenario: Instance diff of a controller-owned instance renders as the controller
 	// Fails when: the diff renders a controller-owned instance as opm-cli, so the managed-by label shows as a change, or the diff fails or exits non-zero
 	asCLI, _ := renderDiffFixture(t, nil)
 	objs := append(liveCopies(asCLI.Resources, "opm-controller"), ownedModuleInstance(diffFixtureNamespace, diffFixtureName, ""))
@@ -361,6 +362,7 @@ func TestInstanceDiff_RendersAsCLI(t *testing.T) {
 	}{
 		{
 			// Scenario: Instance owned by the cli renders as the cli
+			// Scenario: Runtime label distinguishes actor
 			// Fails when: the diff's render stamps opm-controller, or anything but opm-cli, on an object of a cli-owned instance
 			name: "cli-owned",
 			seed: []runtime.Object{ownedModuleInstance(diffFixtureNamespace, diffFixtureName, "cli")},

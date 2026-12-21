@@ -87,6 +87,7 @@ func TestFromInstanceFile_RuntimeNameChooserReceivesInstanceIdentity(t *testing.
 // object carries opm-cli and a non-empty instance uuid.
 func TestFromInstanceFile_NilRuntimeNameKeepsCLIIdentity(t *testing.T) {
 	// Scenario: Runtime identity stays in sync with Go constant
+	// Scenario: Runtime label distinguishes actor
 	// Fails when: a nil chooser stamps anything but opm-cli, or the rendered objects lose the module-instance uuid label
 	dir := skipFixture(t)
 	captureRenderLog(t)
@@ -118,6 +119,26 @@ func TestFromInstanceFile_RuntimeNameChooserErrorFailsAsGeneralError(t *testing.
 	require.Error(t, err)
 	assert.Nil(t, result)
 	assert.ErrorIs(t, err, errChooser)
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
+}
+
+// A chooser that returns an empty name and no error fails the render as a
+// general error: the render never falls back to opm-cli.
+func TestFromInstanceFile_EmptyChosenRuntimeNameFailsAsGeneralError(t *testing.T) {
+	// Scenario: Empty chosen runtime name is refused
+	// Fails when: a chooser that returns "" with no error renders the instance as opm-cli, returns objects, or fails with a class other than general
+	dir := skipFixture(t)
+	captureRenderLog(t)
+	chooser := func(context.Context, string, string) (string, error) {
+		return "", nil
+	}
+
+	result, err := FromInstanceFile(context.Background(), runtimeNameOpts(t, dir, chooser))
+
+	require.Error(t, err)
+	assert.Nil(t, result, "no object is rendered")
 	var exitErr *opmexit.ExitError
 	require.ErrorAs(t, err, &exitErr)
 	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
