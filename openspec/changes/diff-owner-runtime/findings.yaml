@@ -104,6 +104,64 @@ passes:
   - 'One finding: TestInstanceDiff_RendersAsCLI (Scenario lines inside the table literal).'
   - 'Every added test has a Fails when: line; no two share one.'
   - No committed record of kind past in build-report.md at HEAD.
+- number: 3
+  kind: scoped
+  base: main
+  rules: openspec/verify.md
+  from: dc389070a3ce11d7e195c56cc82219ba4157db02
+  to: 1cb95340b99adab42543026532cf692aceb014e1
+  at: '2026-12-21T09:37:15Z'
+  ran:
+  - smell
+  - code_review
+  - unasked
+  - docs
+  - decisions
+  - openspec
+  - verify_rules
+  - test
+  - check
+  - test_lock
+  - retired_name
+  - removed_link
+  - scenario_line
+  - fails_when_line
+  - libraries
+  - past_commits
+  notes:
+  - 'scoped pass: one test-only commit (comment lines) and records; one lead, no CWE
+    finding'
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - 'No unasked behaviour: the pass adds only Scenario and Fails when comment lines
+    to TestInstanceDiff_RendersAsCLI (fix of F20) and the fix round records in build-report.md
+    and findings.yaml; no code behaviour is added.'
+  - Scoped diff touches only test comment lines in internal/cmd/instance/diff_test.go
+    and the run records build-report.md and findings.yaml; the three Scenario names
+    match the delta specs and no repo doc names a changed command, flag, key or behaviour
+  - The pass adds only Scenario and Fails when comment lines to TestInstanceDiff_RendersAsCLI
+    and the fix round records; no decision of decisions.md is touched, and no Changed
+    in the build entry exists.
+  - 8/8 tasks done; scoped diff adds Scenario and Fails when comment lines to TestInstanceDiff_RendersAsCLI
+    and the round 2 report; the named scenarios match what the test asserts; no CRITICAL
+    or WARNING issue
+  - 'Task hygiene: no delivery-operation task (1.3 and 2.4 run check:commit and test).
+    Cleanliness: No dead code detected; the scoped commits add four comment lines
+    to TestInstanceDiff_RendersAsCLI and the fix round 2 report, and replace nothing.
+    The Skill tool refused openspec-cleanup-change as unknown, so its change-aware
+    steps were run from .claude/skills/openspec-cleanup-change/SKILL.md inline, without
+    the Explore sub-agent the brief forbids.'
+  - Test command stops at tests/integration/apply-staging (base failure, answered).
+    The 12 later integration programs and the e2e suite pass (rest-suite.sh, prefix
+    v3-rest).
+  - 'Check command passes: lint 0 issues, 70 of 70 spec and change items.'
+  - 'Test lock holds against main: no OFFENCE, no UNCOMMITTED, no setup failure, no
+    record lines.'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2), so no finding.'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2), so no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - 'Checked by hand against the diff from the merge base: no finding.'
+  - No committed records of the kind past in build-report.md; nothing to record.
 findings:
 - id: F1
   pass: 1
@@ -404,4 +462,33 @@ findings:
   type: null
   route: test-first
   outcome: fixed
+  debt: null
+- id: F21
+  pass: 3
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Comments smell (duplicated comments): the fix put the three Scenario
+    lines and a Fails when line before the first statement but kept the same Scenario
+    lines and their own Fails when lines on the table rows, so each scenario now stands
+    twice in TestInstanceDiff_RendersAsCLI and the two copies can drift'
+  where: internal/cmd/instance/diff_test.go:359
+  introduced_by: 68633a6725f8e3bc738b144d7fc8dbd5898c2e72
+  type: test
+  route: null
+  outcome: null
+  debt: D11
+- id: F22
+  pass: 3
+  check: test
+  kind: answered
+  cites: null
+  why: Base failure of tests/integration/apply-staging (StagingTest kind not served
+    by the cluster) reproduces on a clean main worktree with the same error line;
+    answered by the committed base record.
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
   debt: null
