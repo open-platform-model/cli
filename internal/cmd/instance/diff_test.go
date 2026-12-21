@@ -356,6 +356,10 @@ func TestInstanceDiff_ControllerOwnedShowsNoManagedByChange(t *testing.T) {
 // ModuleInstance has spec.owner: cli, and of an instance with no
 // ModuleInstance.
 func TestInstanceDiff_RendersAsCLI(t *testing.T) {
+	// Scenario: Instance owned by the cli renders as the cli
+	// Scenario: Instance with no ModuleInstance renders as the cli
+	// Scenario: Runtime label distinguishes actor
+	// Fails when: either table row, cli-owned or with no ModuleInstance, gets a diff render whose managed-by label is not opm-cli on some object
 	tests := []struct {
 		name string
 		seed []runtime.Object
