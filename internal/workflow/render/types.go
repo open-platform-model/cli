@@ -106,7 +106,8 @@ type InstanceFileOpts struct {
 	// the managed-by label. It is called with the instance's name and
 	// namespace after the acquire and the namespace check, before the
 	// platform is resolved; an error fails the render as a general error.
-	// nil keeps the package's RuntimeName.
+	// nil keeps the package's RuntimeName. A chooser that returns an empty
+	// name without an error is refused as a general error.
 	RuntimeName func(ctx context.Context, name, namespace string) (string, error)
 
 	K8sConfig *config.ResolvedKubernetesConfig

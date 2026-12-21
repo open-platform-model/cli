@@ -133,7 +133,8 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 
 // chooseRuntimeName calls the caller's chooser with the instance's name and
 // namespace. A nil chooser gives "", which keeps the package's RuntimeName;
-// a chooser error is a general error wrapping it.
+// a chooser error is a general error wrapping it, and so is an empty chosen
+// name, which is refused rather than falling back to RuntimeName.
 func chooseRuntimeName(ctx context.Context, choose func(ctx context.Context, name, namespace string) (string, error), inst *module.Instance) (string, error) {
 	if choose == nil {
 		return "", nil
@@ -145,6 +146,9 @@ func chooseRuntimeName(ctx context.Context, choose func(ctx context.Context, nam
 	chosen, err := choose(ctx, name, namespace)
 	if err != nil {
 		return "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("choosing runtime name: %w", err)}
+	}
+	if chosen == "" {
+		return "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("choosing runtime name: the chooser returned an empty name for instance %q in namespace %q; it must return a runtime name or an error", name, namespace)}
 	}
 	return chosen, nil
 }
@@ -241,7 +245,8 @@ func moduleContextRoot(dir string) string {
 // what it honored on the diagnostics and renderInstance words the rows.
 // SkipUnprovided is the caller's --skip-unprovided, passed through: which
 // demands are skippable is the kernel's rule. RuntimeName is the chooser's
-// name when the caller chose one, else the package's RuntimeName.
+// name when the caller chose one (never empty: an empty choice is refused
+// before this point), else the package's RuntimeName.
 func newRenderInput(env *renderEnv, inst *module.Instance) kernel.RenderInput {
 	runtimeName := RuntimeName
 	if env.runtimeName != "" {

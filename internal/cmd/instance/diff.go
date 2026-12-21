@@ -6,9 +6,8 @@ import (
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
-	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
-
 	"github.com/charmbracelet/log"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -112,7 +111,7 @@ func diffRuntimeName(k8sClient *kubernetes.Client) func(ctx context.Context, nam
 	return func(ctx context.Context, name, namespace string) (string, error) {
 		rec, err := inventory.GetRecord(ctx, k8sClient, name, namespace)
 		if err != nil {
-			output.Warn("could not read the owner of the instance; the managed-by label in the diff may be wrong",
+			output.Warn("could not read the owner of the instance; the managed-by label in the diff may be wrong (to fix it, allow get on moduleinstances in the namespace)",
 				"moduleInstance", "ModuleInstance/"+name, "namespace", namespace, "error", err)
 			return opmlabels.ManagedByCLI, nil
 		}
