@@ -50,7 +50,9 @@ if has "$pin"; then
   row github.com/open-platform-model/opm-controller opm-controller \
     "$(read_file "$pin" | sed -n 's/^const PinnedControllerVersion = "\(.*\)"$/\1/p')"
   mv=$(read_file "$pin" | sed -n 's/^const PinnedModuleVersion = "\(.*\)"$/\1/p')
-  row opmodel.dev/modules/opm_controller@v0 "opm-controller module" "${mv:+v$mv}"
+  # The module path names the major of the pinned version: @v0 for 0.y.z, @v1 for 1.y.z.
+  major=${mv%%.*}
+  row "opmodel.dev/modules/opm_controller@v${major:-0}" "opm-controller module" "${mv:+v$mv}"
 fi
 
 rep=templates/minimal/cue.mod/module.cue

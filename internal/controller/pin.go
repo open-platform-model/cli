@@ -5,8 +5,8 @@ package controller
 // PinnedModuleVersion is the controller module version (ControllerModulePath)
 // 'opm controller install' installs when --version is not given. Refresh it
 // only with 'task controller:pin VERSION=<version>'.
-const PinnedModuleVersion = "0.2.3"
+const PinnedModuleVersion = "1.0.0"
 
 // PinnedControllerVersion is the controller release PinnedModuleVersion deploys, as the
 // module's controller package states it, "v"-prefixed.
-const PinnedControllerVersion = "v1.0.0-beta.14"
+const PinnedControllerVersion = "v1.0.0"

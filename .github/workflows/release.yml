@@ -310,7 +310,7 @@ jobs:
       contents: read
     steps:
       - name: Notify downstream
-        uses: open-platform-model/.github/.github/actions/cascade-notify@7069e467ddbfcfa6a4702018f6d130a00dfea0bb # .github main
+        uses: open-platform-model/.github/.github/actions/cascade-notify@7298880577cc9a84f4cfa9a2503f41a3bff54e91 # .github main
         with:
           tag: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
           client-id: ${{ vars.CASCADE_APP_CLIENT_ID }}
