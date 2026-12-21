@@ -82,3 +82,32 @@ The seconds count the runner's `task test` only, which stops at `apply-staging`;
 
 - Answer: base | 2124af6325a75758906f0133f111462fe9b81a43 | changed | task check:commit, lint-config: installed golangci-lint 2.15.0 but the repo pins v2.11.4 run as GOTOOLCHAIN=go1.26.10 PATH=<folder of golangci-lint v2.11.4>:$PATH task check:commit | 2026-12-20T19:31Z
 - Answer: base | 2124af6325a75758906f0133f111462fe9b81a43 | keep | tests/integration/apply-staging, cleanup: kind StagingTest of opmodel.dev/v1alpha1 is not served by the cluster | 2026-12-20T19:31Z
+
+## Fix round
+
+Round 1, after verify pass 1.
+
+| Finding | Route | Outcome | Commit |
+| --- | --- | --- | --- |
+| F7, an empty chosen runtime name fell back to opm-cli | owner, then test-first | fixed | a0782322, 99216b74 |
+| F8, import order in `internal/cmd/instance/diff.go` | fix | fixed | 99216b74 |
+| F9, the unread-owner warning did not say how to fix it | fix | fixed | 99216b74 |
+| F10, no integration test task for the ModuleInstance read | test-first | fixed | 538a500d, 99216b74 (task 2.5 ticked) |
+| F11, two render-as-cli tests not table-driven | test-first | fixed | 538a500d |
+| F12, the kernel-render spec said every render uses opm-cli | owner, then test-first | fixed | a0782322 |
+| F14, the same kernel-render contradiction | owner, then test-first | fixed | a0782322 |
+
+Questions to the owner and answers:
+
+- An empty chosen runtime name: refuse it as a general error.
+- The kernel-render spec: add a MODIFIED delta with the instance diff exception.
+- The diff right after a handover from the cli to the controller: keep the diff as it is, and open an opm-controller issue. It is open-platform-model/opm-controller#396.
+
+Leads: D1 to D7 of pass 1 stay leads. The fix of F7 settles D3, and the fix of the env.go comment settles D7. Outside the change: `opm instance diff` exits 0 when it finds differences.
+
+Commits: 538a500d (tests), a0782322 (tests and the kernel-render delta), 99216b74 (fix).
+
+Whole suite: `task test` passed up to the kept base failure `apply-staging`; the 12 later integration programs and e2e passed.
+
+Project rules: i2c.yaml repo.rules.commit, repo.rules.release, AGENTS.md ## Text rules
+Check command: `task check:commit`, run as `GOTOOLCHAIN=go1.26.10` with golangci-lint v2.11.4 first on PATH, passed (70 of 70) at 99216b74.

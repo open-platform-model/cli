@@ -1,0 +1,279 @@
+passes:
+- number: 1
+  kind: full
+  base: main
+  rules: openspec/verify.md
+  from: 2124af6325a75758906f0133f111462fe9b81a43
+  to: c43a52d0c7e7faf4e017b6050b8bb1c1cb27900e
+  at: '2026-12-20T20:05:03Z'
+  ran:
+  - test_lock
+  - smell
+  - past_commits
+  - libraries
+  - unasked
+  - code_review
+  - docs
+  - decisions
+  - verify_rules
+  - openspec
+  - test
+  - check
+  - retired_name
+  - removed_link
+  - scenario_line
+  - fails_when_line
+  notes:
+  - six leads, no CWE finding
+  - the diff changes no dependency file (no go.mod or go.sum in the diff), so nothing
+    to record
+  - six leads, no CWE finding
+  - Every other added behaviour (owner read, controller or cli pick, NotFound silent,
+    non-NotFound warn with cli fallback, chooser error as general error, Long help
+    sentence) maps to a requirement, scenario or task; the README row is docs and
+    was not counted.
+  - 'Project rules: i2c.yaml repo.rules.written_standards, repo.rules.decision_records'
+  - README.md and the diff Long help are true; one stale main spec (kernel-render)
+  - 'All 10 decisions held: owner answer (read ModuleInstance, render as controller)
+    and every agent or rule choice kept; no Changed in the build entries.'
+  - 'Cleanliness: 1 candidate (medium, stale RuntimeName doc comment, F13); no dead
+    code; Task Hygiene: no delivery-operation task; cleanup skill run inline, no Explore
+    sub-agent per the brief'
+  - 'Tasks 7/7 done; 4 requirements (1 MODIFIED, 2 ADDED in 2 capabilities) implemented
+    and all 7 scenarios have tests; design.md absent (Design Adherence not verified
+    by the skill; decisions.md read instead and followed); 1 WARNING: kernel-render
+    spec not amended.'
+  - 'task test: unit packages all ok; stopped at apply-staging (answered base keep
+    record). rest-suite: 12 integration programs and e2e all PASS on this change'
+  - 'changed form (lintbin, GOTOOLCHAIN go1.26.10): exit 0, 70 passed, 0 failed'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
+  - 'findings: the change diff-owner-runtime holds no design (exit 2, no design.md)'
+findings:
+- id: F1
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Duplicated Code / Primitive Obsession: the chooser type "func(ctx
+    context.Context, name, namespace string) (string, error)" is spelled out in types.go,
+    render.go chooseRuntimeName, diff.go diffRuntimeName and both test helpers; a
+    named type (for example RuntimeNameChooser) would keep the five copies in step.'
+  where: internal/workflow/render/types.go:110
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D1
+- id: F2
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Speculative Generality: chooseRuntimeName wraps a chooser error as
+    a general error, but the only production chooser, diffRuntimeName, never returns
+    an error (it warns and returns opm-cli), so the error path serves tests only.'
+  where: internal/workflow/render/render.go:145
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D2
+- id: F3
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Primitive Obsession: the empty string doubles as "no choice" in renderEnv.runtimeName
+    ("if env.runtimeName != \"\""), so a chooser that returns "" silently falls back
+    to opm-cli instead of being refused or noticed.'
+  where: internal/workflow/render/render.go:247
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D3
+- id: F4
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Duplicated Code: diffRuntimeName calls inventory.GetRecord for the
+    ModuleInstance, and discoverOrphanCandidates in the same command calls inventory.GetRecord
+    again for the same name and namespace, so one diff reads the record twice and
+    handles its failure two ways (Warn vs Debug).'
+  where: internal/cmd/instance/diff.go:113
+  introduced_by: 3bc28dc0
+  type: code
+  route: null
+  outcome: null
+  debt: D4
+- id: F5
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Mystery Guest and Test Code Duplication: renderDiffFixture reaches
+    into "../../workflow/render/testdata/skip-unprovided" of another package and re-copies
+    the render package helpers (skipFixture registry skip, values.cue with "backup:
+    false", requireManagedByOnEvery as requireManagedByOnAll, diffFixtureRegistry).'
+  where: internal/cmd/instance/diff_test.go:285
+  introduced_by: be7a03f5
+  type: test
+  route: null
+  outcome: null
+  debt: D5
+- id: F6
+  pass: 1
+  check: smell
+  kind: lead
+  cites: null
+  why: 'Possible Assertion Roulette: TestDiffRuntimeName_ForbiddenReadWarnsAndPicksCLI
+    runs six assert.Contains on one output, most with no message ("WARN", "ModuleInstance",
+    "demo", "managed-by", "may be wrong"), so a failure does not say which part of
+    the warning is missing.'
+  where: internal/cmd/instance/diff_test.go:250
+  introduced_by: be7a03f5
+  type: test
+  route: null
+  outcome: null
+  debt: D6
+- id: F7
+  pass: 1
+  check: unasked
+  kind: finding
+  cites: 'searched proposal.md, specs/inst-commands/spec.md, specs/instance-identity-labeling/spec.md
+    (scenario A render with a chosen runtime name stamps that name), tasks.md 1.1
+    and 1.2 (nil keeps RuntimeName), decisions.md (Form of the chooser: nil keeps
+    opm-cli); none asks for an empty returned name to fall back'
+  why: A chooser that returns an empty string with no error silently falls back to
+    opm-cli, a behaviour that no requirement, scenario or task asks for (they ask
+    only that a nil chooser keeps opm-cli and that a chooser error fails the render).
+  where: internal/workflow/render/render.go:247
+  introduced_by: 3689c0fb
+  type: code
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F8
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml context, Code Style, Import Order: 1. Standard library
+    2. External packages 3. Internal packages'
+  why: The new library import opmlabels is placed as its own group after an internal
+    cli import group, so the import block does not follow standard library, then external,
+    then internal order.
+  where: internal/cmd/instance/diff.go:9
+  introduced_by: 3bc28dc
+  type: code
+  route: fix
+  outcome: fixed
+  debt: null
+- id: F9
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'AGENTS.md Style: Say what happened and how to fix a failure; CONSTITUTION.md
+    IV Declarative Intent: errors explain what is wrong and how to fix it'
+  why: The warning on a failed ModuleInstance read says what happened but not how
+    to fix it, for example that the user needs get permission on moduleinstances in
+    the namespace.
+  where: internal/cmd/instance/diff.go:115
+  introduced_by: 3bc28dc
+  type: code
+  route: fix
+  outcome: fixed
+  debt: null
+- id: F10
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml rules.tasks: Include integration test tasks where K8s
+    interaction is involved'
+  why: Section 2 reads the ModuleInstance from the cluster but has no integration
+    test task; its tests use only the fake dynamic client.
+  where: openspec/changes/diff-owner-runtime/tasks.md:12
+  introduced_by: abdc0da
+  type: test
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F11
+  pass: 1
+  check: code_review
+  kind: finding
+  cites: 'openspec/config.yaml context, Code Style, Go Patterns: Table-driven tests
+    with testify assertions'
+  why: TestInstanceDiff_CLIOwnedRendersAsCLI and TestInstanceDiff_NoModuleInstanceRendersAsCLI
+    are the same test with a different cluster seed, written as two functions instead
+    of one table-driven test.
+  where: internal/cmd/instance/diff_test.go:356
+  introduced_by: be7a03f
+  type: test
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F12
+  pass: 1
+  check: docs
+  kind: finding
+  cites: internal/cmd/instance/diff.go diffRuntimeName returns opmlabels.ManagedByController
+    for a controller-owned instance and passes it as RuntimeName to the render (internal/workflow/render/render.go);
+    the delta spec instance-identity-labeling adds the exception, but kernel-render
+    "Runtime identity in rendered output" (lines 11 and 16) still says opm-cli only
+  why: 'The main spec kernel-render says the CLI always injects the runtime identity
+    opm-cli into the render (scenario: when the CLI renders an instance, the identity
+    SHALL be opm-cli), which is now false for opm instance diff on a controller-owned
+    instance, and no delta spec of the change modifies this requirement.'
+  where: openspec/specs/kernel-render/spec.md:11
+  introduced_by: 3bc28dc0
+  type: docs
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F13
+  pass: 1
+  check: verify_rules
+  kind: lead
+  cites: null
+  why: 'Dead code candidate (stale comment, medium confidence, openspec/verify.md
+    Verify Cleanliness): the doc comment of RuntimeName still says the CLI injects
+    it into every kernel render, but since this change a chooser can replace it, and
+    instance diff of a controller-owned instance renders as opm-controller.'
+  where: internal/workflow/render/env.go:19
+  introduced_by: 3689c0fb
+  type: code
+  route: null
+  outcome: null
+  debt: D7
+- id: F14
+  pass: 1
+  check: openspec
+  kind: finding
+  cites: 'kernel-render: Requirement "Runtime identity in rendered output", Scenario
+    "Runtime label distinguishes actor"'
+  why: The change makes opm instance diff render a controller-owned instance with
+    opm-controller, but the live kernel-render requirement still says the CLI SHALL
+    inject opm-cli and its scenario says every CLI render of an instance has runtime
+    identity opm-cli; the change has no kernel-render delta to state the exception,
+    so the main specs contradict each other after archive.
+  where: internal/cmd/instance/diff.go:111
+  introduced_by: 3bc28dc0
+  type: null
+  route: test-first
+  outcome: fixed
+  debt: null
+- id: F15
+  pass: 1
+  check: test
+  kind: answered
+  cites: null
+  why: 'tests/integration/apply-staging stops task test: cleanup: StagingTest/sample
+    not served by the cluster; the committed base record keeps it (Answer: base |
+    2124af63 | keep), and main fails the same way in a throwaway worktree'
+  where: null
+  introduced_by: null
+  type: null
+  route: null
+  outcome: null
+  debt: null
