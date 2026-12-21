@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.19...v1.0.0) (2026-12-21)
+
+
+### Features
+
+* release the cli 1.0.0 ([#444](https://github.com/open-platform-model/cli/issues/444)) ([f4221a9](https://github.com/open-platform-model/cli/commit/f4221a9694b1b3858e1f2e872ca100ebbf0d4cf4))
+
+
+### Bug Fixes
+
+* **deps:** bump library to v1.0.0-beta.15 ([#435](https://github.com/open-platform-model/cli/issues/435)) ([288bfe1](https://github.com/open-platform-model/cli/commit/288bfe1df3f39e73a5325ee2dfaf1d1d48ce70aa))
+* **deps:** bump library to v1.0.0, opm-controller to v1.0.0-beta.14 and opm-controller module to v0.2.3 ([#442](https://github.com/open-platform-model/cli/issues/442)) ([38e2d99](https://github.com/open-platform-model/cli/commit/38e2d991f8ebba42536287c7781bdf02ad756f70))
+* **deps:** install the controller module 1.0.0 ([#443](https://github.com/open-platform-model/cli/issues/443)) ([4e09eb0](https://github.com/open-platform-model/cli/commit/4e09eb0b39fa45d09d392fb2abd7f1fe32e41ea4))
+* **instance:** render a controller-owned instance as the controller in diff ([#439](https://github.com/open-platform-model/cli/issues/439)) ([cc1671c](https://github.com/open-platform-model/cli/commit/cc1671c8e7846cfd39b1109990d0196f84175165))
+
 ## [1.0.0-beta.19](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.18...v1.0.0-beta.19) (2026-12-17)
 
 
