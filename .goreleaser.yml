@@ -41,7 +41,7 @@ release:
 # Container image on GHCR (linux/amd64 + linux/arm64, one multi-arch tag).
 # dockers_v2 builds with buildx from the binaries the build above stages in
 # the Docker context, so the Dockerfile compiles nothing. Every release is
-# tagged with its version, prereleases included (the cli is on the beta line);
+# tagged with its version, prereleases included;
 # latest and the major tag go only to stable releases, because an empty
 # rendered tag is dropped.
 #

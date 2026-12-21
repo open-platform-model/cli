@@ -1,22 +1,30 @@
-# Release line: beta, breaking changes and release PRs
+# Release line: stable line, breaking changes and release PRs
 
-Covers the cli's `1.0.0-beta.N` line, how to change it, how a break is typed during beta, and the
-gates a release PR passes. The design is in `RELEASING.md` at the workspace
+Covers the cli's stable line from `v1.0.0`, the beta line before it, how to change the line, how a
+break is typed, and the gates a release PR passes. The design is in `RELEASING.md` at the workspace
 root.
 
 ## Contents
 
 - The line
 - Changing the line
-- Beta promise and breaking changes
-- Beta skew rule
+- Breaking changes
+- Beta line
 - Release PR gates
 - Pitfalls
 - Check before you finish
 
 ## The line
 
-The cli releases on the `1.0.0-beta.N` line (`prerelease-type: beta` in `release-please-config.json`).
+From `v1.0.0` the cli releases on a stable line (`prerelease: false` on the package `.` in
+`release-please-config.json`; `prerelease-type: beta` stays there and acts only while `prerelease` is
+true).
+
+- A `feat` proposes the next minor, `fix` and the other releasing types the next patch, and `!` in
+  the PR title the next major.
+- The controller ceiling gate compares MAJOR.MINOR: the cli refuses a controller whose MAJOR.MINOR is
+  newer than its own. A user who upgrades the controller to a new minor also needs a cli of that
+  minor.
 
 ## Changing the line
 
@@ -30,30 +38,31 @@ lands after a releasable commit since the last release.
 A `Release-As:` footer never reaches `main` under the `BLANK` squash message (see `RELEASING.md`, owner
 settings).
 
-## Beta promise and breaking changes
+## Breaking changes
 
-From its first beta the cli, with `opmodel.dev/core@v2`, the library and opm-controller, is on the path
-to GA.
-
-- A break is allowed in beta only as a `!` in the PR title (`feat!:`). That title is the squash
-  commit title and the CHANGELOG entry.
+- A break is allowed only as a `!` in the PR title (`feat!:`). That title is the squash commit title
+  and the CHANGELOG entry.
 - Merge by squash only, and give a one-commit PR's commit subject the same `!`. Reason: a merge
   commit would carry no `!` title. The owner merge settings are in `RELEASING.md`.
 - The migration note goes in the PR body, and in the user docs when users need it to upgrade.
 - Whoever merges the release PR edits its `CHANGELOG.md` by hand to carry the note, as the last step
   before merging. Redo the edit if anything landed on `main` since: release-please rebuilds the
   release PR and drops it.
-- A break advances the `-beta.N` counter. It never moves the module path to a new major.
 - Stable lines (`opmodel.dev/catalogs/opm@v4` and the module fleets) keep normal SemVer: a break is a
   new major. A core beta break that would force a catalogs/opm major needs owner sign-off.
-- GA drops the suffix: `prerelease: false` plus a visible carrier commit per package, in dependency
+
+## Beta line
+
+The rules of this section held up to `v1.0.0`, while the cli released on the `1.0.0-beta.N` line.
+From its first beta the cli, with `opmodel.dev/core@v2`, the library and opm-controller, was on the
+path to GA.
+
+- A break advanced the `-beta.N` counter. It never moved the module path to a new major.
+- An opm-controller `feat!` that the released cli could not drive merged only after the cli release
+  that could drive it. No minor or major hop during beta: never a `release-as` of `1.1.0-beta.1` or
+  beyond. The controller ceiling gate refused nothing inside the `1.0` line.
+- GA dropped the suffix: `prerelease: false` plus a visible carrier commit per package, in dependency
   order.
-
-## Beta skew rule
-
-An opm-controller `feat!` that the released cli cannot drive merges only after the cli release that can
-drive it. No minor or major hop during beta: never a `release-as` of `1.1.0-beta.1` or beyond. The
-controller ceiling gate compares MAJOR.MINOR only and refuses nothing inside the `1.0` line.
 
 ## Release PR gates
 
@@ -87,4 +96,3 @@ workflow's manual run. Only the owner deletes a duplicate or tagless draft (runb
 - [ ] A `release-as` key, if added, is on a releasable commit and has a removal planned.
 - [ ] A break has `!` in the PR title and a migration note in the PR body.
 - [ ] The release PR's CHANGELOG carries the note after the last rebuild.
-- [ ] No `release-as` moves the line to `1.1.0-beta.1` or beyond.
