@@ -10,9 +10,10 @@ principles; `docs/STYLE.md` extends the workspace prose style; `GLOSSARY.md` hol
 
 | Branch | What lands |
 | --- | --- |
-| `main` | All work, by PR. Releases are on the stable line from `v1.0.0` (`prerelease: false` in `release-please-config.json`; see `references/`). |
+| `main` | All work, by PR. Releases are on the stable line from `v1.0.0` (`prerelease: false` in `release-please-config.json`; see `references/`). Once `v1` exists, `main` releases no `1.x` version. |
+| `v1` | Fixes and minors of cli `1.x`, by PR. A fix lands on `main` first, then here as a cherry-pick; when `main` no longer has the code, it comes here directly and the PR says so. No breaking change. |
 
-The remote has no `v1` or `release/*` branch (checked 2026-10-14).
+Never merge `main` into `v1`.
 
 ## Repository rules
 

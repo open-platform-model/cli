@@ -9,8 +9,9 @@ name: Docs
 #
 #   pull_request       check: build and lint, publish nothing
 #   push to main       edge: publish the commit as the edge build
-#   workflow_dispatch  release: the recovery when release.yml's publish-docs
-#                      job did not run for a cli release. Only for releases
+#   workflow_dispatch  release: started by release.yml's dispatch-docs job for
+#                      a release on v1, and by hand as the recovery when
+#                      release.yml published no bundle. Only for releases
 #                      whose tree has hack/docskit-dump: the dump and the
 #                      pins run from the tag's tree, so v1.0.0-beta.5 and
 #                      earlier can never get a bundle (docs-kit C19).

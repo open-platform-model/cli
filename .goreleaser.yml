@@ -27,6 +27,10 @@ archives:
 
 release:
   prerelease: auto
+  # GitHub's Latest mark goes only to the highest final version, so a patch of
+  # an older major never takes it. release.yml sets RELEASE_LATEST from
+  # .github/scripts/release-line.sh; an unset variable fails the run.
+  make_latest: "{{ .Env.RELEASE_LATEST }}"
   # release-please creates the tag and a draft release; goreleaser attaches
   # to that draft (matched by name, which equals the tag), uploads every
   # asset while it is a draft and publishes it last. Never set draft,
@@ -41,9 +45,9 @@ release:
 # Container image on GHCR (linux/amd64 + linux/arm64, one multi-arch tag).
 # dockers_v2 builds with buildx from the binaries the build above stages in
 # the Docker context, so the Dockerfile compiles nothing. Every release is
-# tagged with its version, prereleases included;
-# latest and the major tag go only to stable releases, because an empty
-# rendered tag is dropped.
+# tagged with its version, prereleases included. The major tag goes to every
+# stable release of its major, and latest only to the highest final version
+# (RELEASE_LATEST), because an empty rendered tag is dropped.
 #
 # Images are pushed while the release is still a draft, and a pushed tag
 # cannot be unpublished. A draft that is abandoned leaves its version tag on
@@ -57,7 +61,7 @@ dockers_v2:
     tags:
       - "{{ .Version }}"
       - "{{ if not .Prerelease }}v{{ .Major }}{{ end }}"
-      - "{{ if not .Prerelease }}latest{{ end }}"
+      - '{{ if eq .Env.RELEASE_LATEST "true" }}latest{{ end }}'
     platforms:
       - linux/amd64
       - linux/arm64

@@ -7,6 +7,7 @@ root.
 ## Contents
 
 - The line
+- Release branches
 - Changing the line
 - Breaking changes
 - Beta line
@@ -25,6 +26,22 @@ true).
 - The controller ceiling gate compares MAJOR.MINOR: the cli refuses a controller whose MAJOR.MINOR is
   newer than its own. A user who upgrades the controller to a new minor also needs a cli of that
   minor.
+
+## Release branches
+
+`release.yml` is one file for `main` and `v1`, and release-please works on the branch that was pushed.
+`v1` releases the fixes and minors of cli `1.x`.
+
+- The release line script in `.github/scripts/` refuses a version that the branch may not release:
+  `v1` releases major 1 only, and `main` releases no major that has a `v<major>` branch. It runs in
+  `pr.yml`'s `Lint` job against the base branch, and in `release.yml` before release-please. So once
+  `v1` exists, `main` releases nothing until its first breaking change. Local: `task
+  release:line:check BRANCH=v1`.
+- The image tag `latest` and GitHub's Latest mark go only to the highest final version, so a `1.x`
+  release never takes them from a higher major. The major image tag `v1` moves with every stable
+  `1.x` release.
+- Docs bundles publish from `main` only. A release on `v1` starts `docs.yml` on `main` with its tag.
+- The cascade receiver and the fixture publish run on `main` only. Move a pin on `v1` by hand.
 
 ## Changing the line
 

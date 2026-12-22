@@ -6,7 +6,7 @@
 
 ### Requirement: The job always reports a result
 
-The workflow SHALL NOT use a workflow-level path or branch filter beyond the `main` base branch, and the job SHALL NOT be skipped through a job-level condition. When the job does not apply, it SHALL finish successfully within its first steps and SHALL print which conditions it checked and that none held. This keeps the check reporting on every pull request, so it can be made a required status check without leaving unrelated pull requests pending.
+The workflow SHALL NOT use a workflow-level path or branch filter beyond the base branches `main` and `v1`, and the job SHALL NOT be skipped through a job-level condition. When the job does not apply, it SHALL finish successfully within its first steps and SHALL print which conditions it checked and that none held. This keeps the check reporting on every pull request, so it can be made a required status check without leaving unrelated pull requests pending.
 
 #### Scenario: Not applicable passes quickly
 
@@ -17,15 +17,6 @@ The workflow SHALL NOT use a workflow-level path or branch filter beyond the `ma
 
 - **WHEN** the check is required by a ruleset and a pull request touches none of the listed paths
 - **THEN** the check reports success for that pull request's head commit
-
-### Requirement: The workflow runs one job named `E2E (kind, embedded operator)` on pull requests targeting `main` and on `workflow_dispatch`
-
-The workflow SHALL run one job, named `E2E (kind, embedded operator)` (a name the `main` ruleset requires as a status check, kept although nothing is embedded), triggered by `pull_request` targeting `main` with the activity types `opened`, `synchronize`, `reopened`, `labeled` and `unlabeled`, and by `workflow_dispatch`.
-
-#### Scenario: The job is named and triggered as the ruleset requires
-
-- **WHEN** a pull request targeting `main` is opened, synchronized, reopened, labeled or unlabeled, or the workflow is started by `workflow_dispatch`
-- **THEN** the workflow runs one job, named `E2E (kind, embedded operator)`
 
 ### Requirement: The job applies on `workflow_dispatch`, on `release-please--` and `deps/cascade` head branches and on the `deps-cascade` label
 
@@ -190,3 +181,12 @@ The job SHALL run a registry container seeded from the tree with `hack/fixtures.
 
 - **WHEN** a pull request bumps the fixture `tests/e2e/testdata/controller-owned` pins to a version GHCR does not hold yet
 - **THEN** the controller resolves that fixture from the job's registry and the controller-owned tests run against it
+
+### Requirement: The workflow runs one job named `E2E (kind, embedded operator)` on pull requests targeting `main` or `v1` and on `workflow_dispatch`
+
+The workflow SHALL run one job, named `E2E (kind, embedded operator)` (a name the `main` ruleset requires as a status check, kept although nothing is embedded), triggered by `pull_request` targeting `main` or `v1` with the activity types `opened`, `synchronize`, `reopened`, `labeled` and `unlabeled`, and by `workflow_dispatch`.
+
+#### Scenario: The job is named and triggered as the ruleset requires
+
+- **WHEN** a pull request targeting `main` or `v1` is opened, synchronized, reopened, labeled or unlabeled, or the workflow is started by `workflow_dispatch`
+- **THEN** the workflow runs one job, named `E2E (kind, embedded operator)`
