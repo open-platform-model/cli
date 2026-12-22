@@ -12,7 +12,7 @@
       "package-name": "opm",
       "changelog-path": "CHANGELOG.md",
       "versioning": "prerelease",
-      "prerelease": false,
+      "prerelease": true,
       "prerelease-type": "beta",
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
