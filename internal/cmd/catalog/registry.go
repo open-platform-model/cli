@@ -54,6 +54,7 @@ comparison publish enforces.
 ` + AidSentence + `
 
 Exit codes: 0 clean, 2 findings, 3 registry unreachable, 5 not published.
+A lookup that fails with no registry configured exits 2 and says so.
 
 Examples:
   # Verify a published build's identity and see what it contains
@@ -69,6 +70,11 @@ Examples:
 				Context:    cuecontext.New(),
 				Registry:   cfg.Registry,
 			})
+			if errors.Is(err, publish.ErrNotPublished) {
+				if noReg := cmdutil.NotServedError(cfg, args[0]); noReg != nil {
+					return noReg
+				}
+			}
 			if err != nil {
 				return checkError(err)
 			}
