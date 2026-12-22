@@ -59,6 +59,9 @@ type RefusalError struct {
 
 func (e *RefusalError) Error() string { return e.Refusal.Headline }
 
+// Unserved is the refusal's Unserved module path.
+func (e *RefusalError) Unserved() string { return e.Refusal.Unserved }
+
 func refuse(r publish.Refusal) error { return &RefusalError{Refusal: r} }
 
 // pathElement is one element of a published module path.

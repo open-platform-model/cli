@@ -29,6 +29,11 @@ type Refusal struct {
 	// (refusal 10, load failures) — surfaced through the grouped funnel,
 	// which preserves file:line. When set, the fields above frame it.
 	Err error
+
+	// Unserved is the module path a lookup asked for when the registry
+	// answered that it holds no version of it at all, "" otherwise. A command
+	// reads it to name a missing registry configuration as the cause instead.
+	Unserved string
 }
 
 // Details renders evidence, consequence, and action as the refusal's detail
