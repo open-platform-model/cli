@@ -96,6 +96,9 @@ func ResolveModuleArg(ctx context.Context, cfg *config.GlobalConfig, args []stri
 	}
 
 	res, err := resolvePublished(ctx, cfg.Registry, arg, version)
+	if noReg := UnservedError(cfg, err); noReg != nil {
+		return nil, noReg
+	}
 	if err != nil {
 		return nil, moduleArgError(err)
 	}

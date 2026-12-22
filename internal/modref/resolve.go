@@ -72,6 +72,7 @@ func Resolve(ctx context.Context, src Source, req Request) (*Resolution, error) 
 			Headline: fmt.Sprintf("%s has no published versions", req.Path),
 			Evidence: [][]string{{"registry", req.Registry}},
 			Action:   "Check the module path, or the registry configuration that routes it.",
+			Unserved: req.Path,
 		})
 	}
 	byMajor := groupByMajor(versions)
