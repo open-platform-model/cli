@@ -196,20 +196,6 @@ The key SHALL be read only in the caller-owned `notify-downstream` job of `relea
 - **WHEN** a pull request adds a `run:` step, an `env:` key or a `container:` to `notify-downstream` or `publish`
 - **THEN** the "Verify the cascade wiring" step of the required `Lint` job fails and names the job
 
-### Requirement: No other job declares the cascade Environment, release.yml sets no workflow-level env key and the Environment deploys from main only
-
-No other job in the repository SHALL declare `environment: cascade`, and `release.yml` SHALL set no workflow-level `env` key, because workflow-level env reaches the notify action's steps. The `cascade` Environment deploys from `main` only. (Requirement: Only the caller-owned cascade jobs read the App key with a fixed job shape)
-
-**Source**: workspace RELEASING.md, sections "Notify after publish" and "Two-job split"; owner decision 5; Phase 3 wiring contract (version 3.1) §2.2 and §10.1 item 9.
-
-#### Scenario: A branch run cannot reach the key
-- **WHEN** a workflow run from a branch other than `main` reaches a job that declares the `cascade` Environment
-- **THEN** the Environment's branch policy refuses the job before any step runs and no App token is minted
-
-#### Scenario: Only the key-holding jobs declare the cascade Environment
-- **WHEN** a job of the repository declares `environment: cascade`
-- **THEN** that job is the `notify-downstream` job of `release.yml` or the `publish` job of `deps-cascade.yml`
-
 ### Requirement: The release and receiver workflows name the same full SHA of a .github main commit
 
 Every reference this repository makes to the cascade code SHALL name the same full 40-character SHA of a commit on `open-platform-model/.github` `main`, followed by the comment ` # .github main`, never a branch or a tag: the `cascade-notify` action in `release.yml`, the `cascade-receive.yml` workflow and the `cascade-publish` action in `deps-cascade.yml`. (Requirement: The gates workflow and the resolver checkout name the same full SHA of a .github main commit)
@@ -315,3 +301,17 @@ Every checkout of `.github` (the `cascade-task.yml` resolver checkout) SHALL be 
 #### Scenario: The resolver checkout carries only fixed keys
 - **WHEN** the `cascade-task.yml` resolver checks out `.github`
 - **THEN** the checkout is `actions/checkout` at a full SHA with exactly `repository`, `ref`, `path` and `persist-credentials: false`, and no `run:` step names `open-platform-model/.github`
+
+### Requirement: No other job declares the cascade Environment, release.yml sets no workflow-level env key and the Environment deploys from main and v1 only
+
+No other job in the repository SHALL declare `environment: cascade`, and `release.yml` SHALL set no workflow-level `env` key, because workflow-level env reaches the notify action's steps. The `cascade` Environment deploys from `main` and `v1` only. (Requirement: Only the caller-owned cascade jobs read the App key with a fixed job shape)
+
+**Source**: workspace RELEASING.md, sections "Notify after publish" and "Two-job split"; owner decision 5; Phase 3 wiring contract (version 3.1) §2.2 and §10.1 item 9.
+
+#### Scenario: A branch run cannot reach the key
+- **WHEN** a workflow run from a branch other than `main` and `v1` reaches a job that declares the `cascade` Environment
+- **THEN** the Environment's branch policy refuses the job before any step runs and no App token is minted
+
+#### Scenario: Only the key-holding jobs declare the cascade Environment
+- **WHEN** a job of the repository declares `environment: cascade`
+- **THEN** that job is the `notify-downstream` job of `release.yml` or the `publish` job of `deps-cascade.yml`
