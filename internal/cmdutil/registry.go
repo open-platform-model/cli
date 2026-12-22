@@ -1,6 +1,8 @@
 package cmdutil
 
 import (
+	"errors"
+
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 )
@@ -23,4 +25,24 @@ func NoRegistryError(cfg *config.GlobalConfig, op string, err error) error {
 		Code: opmexit.ExitValidationError,
 		Err:  config.NewNoRegistryError(op, cfg.ConfigPath, err),
 	}
+}
+
+// UnservedError returns NoRegistryError for a refusal that says a registry
+// holds no version of a module at all, and nil for every other error and
+// whenever a registry is configured. With none configured the answer came
+// from CUE's central registry, so it says nothing about what the module's
+// own registry has published.
+func UnservedError(cfg *config.GlobalConfig, err error) error {
+	var refusal interface{ Unserved() string }
+	if !errors.As(err, &refusal) || refusal.Unserved() == "" {
+		return nil
+	}
+	return NotServedError(cfg, refusal.Unserved())
+}
+
+// NotServedError is NoRegistryError for a lookup of target that the registry
+// answered it does not serve.
+func NotServedError(cfg *config.GlobalConfig, target string) error {
+	return NoRegistryError(cfg, "looking up "+target,
+		errors.New("CUE's central registry, used when none is set, does not serve it"))
 }

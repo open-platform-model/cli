@@ -268,6 +268,9 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 		CoreMajor: cmdutil.CoreMajor(),
 		Registry:  route,
 	})
+	if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
+		return noReg
+	}
 	if err != nil {
 		return initError(err)
 	}

@@ -235,6 +235,9 @@ func runScaffold(c *cobra.Command, cfg *config.GlobalConfig, newPath, templateRe
 
 	k := config.NewKernel(cfg.Registry)
 	result, err := scaffold.Run(c.Context(), k, cfg.Registry, newPath, ref, targetDir)
+	if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
+		return noReg
+	}
 	if err != nil {
 		return initError(err)
 	}

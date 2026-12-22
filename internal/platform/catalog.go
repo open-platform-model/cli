@@ -20,6 +20,9 @@ type RefusalError struct {
 
 func (e *RefusalError) Error() string { return e.Refusal.Headline }
 
+// Unserved is the refusal's Unserved module path.
+func (e *RefusalError) Unserved() string { return e.Refusal.Unserved }
+
 // ResolveCatalogVersion returns the bare SemVer a Platform subscription to
 // modulePath should pin: the highest published release, or with prerelease
 // the highest published prerelease. modulePath carries its major, which
@@ -56,7 +59,11 @@ func resolveCatalogVersion(ctx context.Context, lister versionLister, registry, 
 
 	selected, highest := selectCatalogVersion(versions, prerelease)
 	if selected == "" {
-		return "", &RefusalError{catalogRefusal(registry, modulePath, highest, prerelease)}
+		refusal := catalogRefusal(registry, modulePath, highest, prerelease)
+		if len(versions) == 0 {
+			refusal.Unserved = modulePath
+		}
+		return "", &RefusalError{refusal}
 	}
 	return strings.TrimPrefix(selected, "v"), nil
 }

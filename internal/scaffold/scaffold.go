@@ -77,6 +77,11 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 		}
 	}
 
+	unserved := ""
+	if len(versions) == 0 {
+		unserved = lookup
+	}
+
 	if ref.Exact != "" {
 		want := "v" + ref.Exact
 		for _, v := range versions {
@@ -88,6 +93,7 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 			Headline:    fmt.Sprintf("%s has no published version %s", ref.Base, want),
 			Evidence:    refEvidence(ref, registry),
 			Consequence: "An exact reference pins one tag; nothing substitutes for it.",
+			Unserved:    unserved,
 			Action:      fmt.Sprintf("Pick a published version, or float within the major:  %s@%s", ref.Raw[:strings.LastIndex(ref.Raw, "@")], "v"+strings.SplitN(ref.Exact, ".", 2)[0]),
 		}}
 	}
@@ -102,6 +108,7 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 			Evidence:    refEvidence(ref, registry),
 			Consequence: "A template reference resolves inside the path it names; nothing falls\nback elsewhere.",
 			Action:      "List the official templates:  opm module template list",
+			Unserved:    unserved,
 		}}
 	}
 	return highestStable(versions), nil
@@ -125,6 +132,9 @@ type RefusalError struct {
 }
 
 func (e *RefusalError) Error() string { return e.Refusal.Headline }
+
+// Unserved is the refusal's Unserved module path.
+func (e *RefusalError) Unserved() string { return e.Refusal.Unserved }
 
 // Result describes a completed scaffold.
 type Result struct {

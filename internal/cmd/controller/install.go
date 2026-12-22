@@ -305,6 +305,9 @@ func withRerunHint(result *ctrllib.InstallResult, err error) error {
 func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags installFlags) (catalogVersion string, res *modref.Resolution, target ctrllib.Target, err error) {
 	if flags.seedsPlatform() {
 		catalogVersion, err = platform.ResolveCatalogVersion(ctx, cfg.Registry, platform.DefaultCatalogPath, flags.catalogPrerelease)
+		if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
+			return "", nil, ctrllib.Target{}, noReg
+		}
 		if err != nil {
 			return "", nil, ctrllib.Target{}, catalogResolveError(err)
 		}
@@ -315,6 +318,9 @@ func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags i
 		return "", nil, ctrllib.Target{}, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 	}
 	res, target, err = ctrllib.ResolveTarget(ctx, reg, modref.Route(cfg.Registry, ctrllib.ControllerModulePath), flags.version)
+	if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
+		return "", nil, ctrllib.Target{}, noReg
+	}
 	if err != nil {
 		return "", nil, ctrllib.Target{}, installError(err)
 	}
