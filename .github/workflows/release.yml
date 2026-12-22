@@ -90,6 +90,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # release-line.sh reads whether a tag is in the history.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Check the release line of the branch
@@ -207,7 +209,7 @@ jobs:
           if [ "$RESULT" != success ]; then
             echo "::error::publish-templates did not succeed (${RESULT}); release ${TAG} stays a draft."
             echo "publish-templates did not succeed (${RESULT}); release ${TAG} stays a draft and no binary is built."
-            echo "A transient failure: re-run the failed jobs. A gate failure: bump the template on main and cut the next patch."
+            echo "A transient failure: re-run the failed jobs. A gate failure: bump the template on the branch of the release and cut the next patch."
             echo "Skipped on a manual run: start the run from main or v1."
             exit 1
           fi
@@ -276,7 +278,7 @@ jobs:
     needs: release-please
     # Main and v1 only: a dispatch from another ref would publish with
     # packages: write from that ref's workflow and scripts.
-    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1') &&(needs.release-please.outputs.releases_created == 'true' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1') && (needs.release-please.outputs.releases_created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read

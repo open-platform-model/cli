@@ -443,6 +443,10 @@ On a push, `release.yml` SHALL run a `release-line` job before release-please, w
 - **WHEN** the branch `v1` exists and a push to `main` carries an untagged `1.0.1` in the manifest
 - **THEN** the `release-line` job fails and no tag is made
 
+#### Scenario: main proposes a version that v1 released
+- **WHEN** `v1.0.1` is tagged on `v1` and a push to `main` carries `1.0.1` in the manifest
+- **THEN** the `release-line` job fails, because the tag is not in the history of `main`
+
 ### Requirement: release-please works on the branch of the run
 
 The release-please step SHALL set `target-branch` to the branch of the run, with the same configuration and manifest files on `main` and `v1`.
