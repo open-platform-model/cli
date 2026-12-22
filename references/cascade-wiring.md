@@ -17,13 +17,13 @@ the receiver workflow and the deps task. The `.github` `references/cascade-wirin
 
 - The cascade App key (`CASCADE_APP_PRIVATE_KEY`) is read only in the caller-owned
   `notify-downstream` and `publish` jobs. They declare `environment: cascade` (deploys from `main`
-  only) and pass the secret only as the `private-key` input of the SHA-pinned cascade action.
+  and `v1`; `publish` runs on `main` only) and pass the secret only as the `private-key` input of the SHA-pinned cascade action.
 - Those jobs have no checkout or `run:` of their own, and no `env:`, `container:` or `services:`. The
   publish action checks the repo out but never runs it.
 - No reusable call passes `secrets:` or `secrets: inherit`.
 - The release App key (`RELEASE_APP_PRIVATE_KEY`) is read only by `release.yml`'s `release-please`
-  job. It declares `environment: release` (deploys from `main` only) and grants the workflow token
-  nothing.
+  job. It declares `environment: release` (deploys from `main` and `v1` only) and grants the
+  workflow token nothing.
 
 ## The SHA pin
 
@@ -66,8 +66,8 @@ before that step, and the workflow and job `env` may name only `CUE_*`, `OPM_*`,
   job. The repository default token can then stay read-only.
 - A job that publishes (`goreleaser`, `publish-templates`, `publish-fixtures.yml`) sets `cache: false`
   on `setup-go`, because `main`'s Actions cache is written by runs of other code.
-- `publish-templates` and `publish-fixtures.yml` run from `main` only, also when dispatched. The
-  release jobs check out `refs/tags/<tag>`.
+- `publish-templates` runs from `main` or `v1` only, and `publish-fixtures.yml` from `main` only,
+  also when dispatched. The release jobs check out `refs/tags/<tag>`.
 - `.github/CODEOWNERS` covers the workflows, `.tasks/`, `Taskfile.yml`, the release-please files,
   `.cascade-frozen`, `hack/` and `.goreleaser.yml`.
 

@@ -33,7 +33,8 @@ the library's schema loader and the controller pin file in `internal/controller/
 - `.github/workflows/docs.yml` checks the bundle on every pull request (`Docs / check`, which runs the
   dump twice and refuses differing output) and publishes `edge` on every push to `main`.
 - `release.yml`'s `publish-docs` publishes a bundle for every release, after `goreleaser` publishes
-  it, to `ghcr.io/open-platform-model/docs/cli`.
+  it, to `ghcr.io/open-platform-model/docs/cli`. It runs on `main` only; for a release on `v1`,
+  `dispatch-docs` starts `docs.yml` on `main` in release mode with the tag.
 
 ## What opmodel.dev requires
 

@@ -262,7 +262,7 @@ Each release publishes a multi-arch (linux/amd64, linux/arm64) distroless image 
 docker run --rm ghcr.io/open-platform-model/opm:<version> version
 ```
 
-Replace `<version>` with a release number from the [releases page](https://github.com/open-platform-model/cli/releases). Every release is tagged with its version (no `v` prefix); stable releases also move `latest` and the major tag (`v1`).
+Replace `<version>` with a release number from the [releases page](https://github.com/open-platform-model/cli/releases). Every release is tagged with its version (no `v` prefix); stable releases also move their major tag (`v1`), and `latest` names the highest stable version.
 
 ## Requirements
 
