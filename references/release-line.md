@@ -17,9 +17,10 @@ root.
 
 ## The line
 
-From `v1.0.0` the cli releases on a stable line (`prerelease: false` on the package `.` in
-`release-please-config.json`; `prerelease-type: beta` stays there and acts only while `prerelease` is
-true).
+From `v1.0.0` the cli releases on a stable line from the branch `v1` (`prerelease: false` on the
+package `.` in its `release-please-config.json`). On `main` the setting is `prerelease: true`, so the
+first breaking change there gives `2.0.0-beta` and not `2.0.0`. Never cherry-pick that setting to `v1`.
+On `v1`:
 
 - A `feat` proposes the next minor, `fix` and the other releasing types the next patch, and `!` in
   the PR title the next major.
