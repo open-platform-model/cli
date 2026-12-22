@@ -14,6 +14,7 @@ on:
   pull_request:
     branches:
       - main
+      - v1
     # labeled/unlabeled: the deps-cascade label is a condition, and a label
     # added after opening must start a run that sees it.
     types: [opened, synchronize, reopened, labeled, unlabeled]

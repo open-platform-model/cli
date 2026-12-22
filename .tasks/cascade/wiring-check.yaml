@@ -7,7 +7,7 @@ ci:
   job: lint
 notify:
   needs: [release-please, goreleaser]
-  if: ${{ !cancelled() && needs.goreleaser.result == 'success' && github.ref == 'refs/heads/main' && vars.CASCADE_NOTIFY != 'off' }}
+  if: ${{ !cancelled() && needs.goreleaser.result == 'success' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1') && vars.CASCADE_NOTIFY != 'off' }}
   tag: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
 publish:
   labels-managed: true

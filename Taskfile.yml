@@ -472,7 +472,7 @@ tasks:
       - task: openspec:check
 
   check:
-    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring, workflows:scan:test, workflows:scan)
+    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring, release line test, workflows:scan:test, workflows:scan)
     cmds:
       - task: fmt
       - task: vet
@@ -482,6 +482,7 @@ tasks:
       - task: docs:bundle:check
       - task: test
       - task: cascade:wiring:check
+      - task: release:line:test
       - task: workflows:scan:test
       - task: workflows:scan
 
@@ -635,3 +636,15 @@ tasks:
     desc: "Release cascade: test deps:cascade in sandbox copies against the stub resolver (CASCADE_TEST_SET=offline|all; S5 needs CASCADE_RESOLVER_REAL); see workspace RELEASING.md \"The cascade\""
     cmds:
       - .tasks/cascade/test.sh
+
+  release:line:check:
+    desc: "Refuse a version of .release-please-manifest.json that BRANCH (default main) may not release"
+    vars:
+      BRANCH: '{{.BRANCH | default "main"}}'
+    cmds:
+      - .github/scripts/release-line.sh check '{{.BRANCH}}'
+
+  release:line:test:
+    desc: Scenario test of the release line script, against a throwaway origin (offline)
+    cmds:
+      - bash .github/scripts/release-line-test.sh

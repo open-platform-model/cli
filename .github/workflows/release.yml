@@ -11,7 +11,14 @@ name: Release
 # Only the App may create a tag, and release-please swallows a refused tag
 # creation (any 422), so another token would leave a draft with no tag.
 #
-# A manual run must start from main: publish-templates refuses any other
+# This one file releases from main and from v1 (the fixes and minors of
+# cli 1.x). Before release-please, release-line.sh refuses a version that the
+# branch may not release. The image tag latest and GitHub's Latest mark go
+# only to the highest final version, so a 1.x release never takes them from a
+# higher major. Docs bundles publish from main only: a release on v1 starts
+# docs.yml on main with its tag.
+#
+# A manual run must start from main or v1: publish-templates refuses any other
 # ref, and goreleaser keeps the draft without it. Both check out the tag as
 # refs/tags/<tag>, so a branch name in the tag input is refused.
 #
@@ -32,13 +39,14 @@ name: Release
 #   - Template job failed: goreleaser refuses to build, so the release stays a
 #     draft. A transient failure: re-run the failed jobs, or run this workflow
 #     by hand with the tag. A gate failure: the tag never moves; bump the
-#     template on main and cut the next patch; the owner removes the abandoned
-#     draft in the browser.
+#     template on the branch of the release and cut the next patch; the owner
+#     removes the abandoned draft in the browser.
 #   - A brand-new template: after its first publish the owner makes its GHCR
 #     package public in the browser. The gate lists versions anonymously, so
 #     until then every release fails for that template.
-#   - Published release with no docs bundle (publish-docs failed or did not
-#     run): re-run the failed job, or dispatch docs.yml on main in release
+#   - Published release with no docs bundle (publish-docs or dispatch-docs
+#     failed or did not run, or the docs.yml run that dispatch-docs started
+#     failed): re-run the failed job, or dispatch docs.yml on main in release
 #     mode with the tag (see docs.yml). Only a release whose tree has
 #     hack/docskit-dump can have a bundle.
 #   - Published release whose downstreams were not notified: if Notify
@@ -53,6 +61,7 @@ on:
   push:
     branches:
       - main
+      - v1
   workflow_dispatch:
     inputs:
       tag:
@@ -69,12 +78,32 @@ on:
 permissions: {}
 
 jobs:
+  release-line:
+    name: Release line
+    # Refuses, before any tag is made, a version that this branch may not
+    # release. It holds no Environment and no key. A refusal skips
+    # release-please, so no release is cut.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the release line of the branch
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: .github/scripts/release-line.sh check "$BRANCH"
+
   release-please:
     name: Release Please
+    needs: release-line
     # The only job that reads RELEASE_APP_PRIVATE_KEY. The release Environment
-    # deploys from main only; the ref check keeps the key off any other ref
-    # even if a trigger is added later.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # deploys from main and v1 only; the ref check keeps the key off any other
+    # ref even if a trigger is added later.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1')
     runs-on: ubuntu-latest
     environment: release
     # No GITHUB_TOKEN scope: the job acts only through the App token.
@@ -108,6 +137,9 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # The branch of the run: without it release-please works on the
+          # default branch, also when v1 was pushed.
+          target-branch: ${{ github.ref_name }}
 
   goreleaser:
     name: Build and publish release binaries
@@ -176,7 +208,7 @@ jobs:
             echo "::error::publish-templates did not succeed (${RESULT}); release ${TAG} stays a draft."
             echo "publish-templates did not succeed (${RESULT}); release ${TAG} stays a draft and no binary is built."
             echo "A transient failure: re-run the failed jobs. A gate failure: bump the template on main and cut the next patch."
-            echo "Skipped on a manual run: start the run from main."
+            echo "Skipped on a manual run: start the run from main or v1."
             exit 1
           fi
 
@@ -193,6 +225,17 @@ jobs:
           # No Actions cache in a publishing job: main's cache scope is
           # written by runs of other code (the cascade's compute and gates).
           cache: false
+
+      # "true" only when no higher final version has a tag. .goreleaser.yml
+      # gives the image tag latest and GitHub's Latest mark on that answer.
+      - name: Decide whether this release is the latest
+        id: line
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          latest=$(.github/scripts/release-line.sh latest "$TAG")
+          echo "latest=${latest}" >>"$GITHUB_OUTPUT"
 
       # dockers_v2 builds the multi-arch image with buildx. The Dockerfile has
       # no RUN step (it only copies the cross-compiled binary), so no QEMU.
@@ -215,6 +258,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_LATEST: ${{ steps.line.outputs.latest }}
 
   publish-templates:
     # The official template modules ship through the cli's own publish
@@ -230,9 +274,9 @@ jobs:
     # restore the templates of a published release.
     name: Publish template modules
     needs: release-please
-    # Main only: a dispatch from another ref would publish with packages:
-    # write from that ref's workflow and scripts.
-    if: always() && github.ref == 'refs/heads/main' && (needs.release-please.outputs.releases_created == 'true' || github.event_name == 'workflow_dispatch')
+    # Main and v1 only: a dispatch from another ref would publish with
+    # packages: write from that ref's workflow and scripts.
+    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1') &&(needs.release-please.outputs.releases_created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -277,8 +321,9 @@ jobs:
     # draft has none until the manual run that finishes it.
     needs: [release-please, goreleaser]
     # always(): on a manual run release-please is skipped. publish.yml
-    # refuses every ref but main (docs-kit C5), so a manual run from another
-    # branch skips this job instead of failing it.
+    # refuses every ref but main (docs-kit C5), so a run of another branch
+    # skips this job instead of failing it; on v1, dispatch-docs starts the
+    # publish on main.
     if: always() && needs.goreleaser.result == 'success' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -296,13 +341,31 @@ jobs:
       # hack/docskit-dump runs with go run (docs-kit C14).
       setup-go: true
 
+  dispatch-docs:
+    name: Start the docs bundle on main
+    # A release on v1 cannot publish its own bundle (publish-docs above), so
+    # it starts docs.yml on main in release mode with its tag. The job checks
+    # nothing out and holds actions: write alone.
+    needs: [release-please, goreleaser]
+    if: always() && needs.goreleaser.result == 'success' && github.ref == 'refs/heads/v1'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch docs.yml on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+        run: gh workflow run docs.yml --ref main -f mode=release -f tag="$TAG"
+
   # Caller-owned: it declares environment: cascade and passes
   # secrets.CASCADE_APP_PRIVATE_KEY to the SHA-pinned cascade-notify action
   # as its private-key input.
   notify-downstream:
     name: Notify downstream
     needs: [release-please, goreleaser]
-    if: ${{ !cancelled() && needs.goreleaser.result == 'success' && github.ref == 'refs/heads/main' && vars.CASCADE_NOTIFY != 'off' }}
+    if: ${{ !cancelled() && needs.goreleaser.result == 'success' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1') && vars.CASCADE_NOTIFY != 'off' }}
     runs-on: ubuntu-latest
     environment: cascade
     timeout-minutes: 20
