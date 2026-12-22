@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/open-platform-model/cli/compare/v1.0.0...v1.0.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **cmd:** say no registry is configured, not that nothing is published ([#450](https://github.com/open-platform-model/cli/issues/450)) ([c314b5b](https://github.com/open-platform-model/cli/commit/c314b5b203d696fb8d7bcffa068b6a60b384c6e2))
+* **deps:** bump opm-controller to v1.0.1 and opm-controller module to v1.0.1 ([#454](https://github.com/open-platform-model/cli/issues/454)) ([9efcb61](https://github.com/open-platform-model/cli/commit/9efcb6141eda461fa7e3249365bbd5815161b06a))
+
 ## [1.0.0](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.19...v1.0.0) (2026-12-21)
 
 
