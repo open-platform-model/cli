@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4](https://github.com/open-platform-model/cli/compare/v1.0.3...v1.0.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump opm-controller to v1.0.4 and opm-controller module to v1.0.4 ([#480](https://github.com/open-platform-model/cli/issues/480)) ([dd81280](https://github.com/open-platform-model/cli/commit/dd8128098c94d337835f4603cd3474d9bc080f8f))
+* **deps:** require go 1.26.12 and check for known vulnerabilities ([#476](https://github.com/open-platform-model/cli/issues/476)) ([da93eef](https://github.com/open-platform-model/cli/commit/da93eef9418b53daafa72655f7280b352af19de3))
+
 ## [1.0.3](https://github.com/open-platform-model/cli/compare/v1.0.2...v1.0.3) (2026-12-23)
 
 
