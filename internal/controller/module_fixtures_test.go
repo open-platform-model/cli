@@ -219,6 +219,7 @@ func newFakeCluster(t *testing.T, objs ...*unstructured.Unstructured) *fakeClust
 		moduleInstanceGVR:     "ModuleInstanceList",
 		inventory.PlatformGVR: "PlatformList",
 		crdGVR:                "CustomResourceDefinitionList",
+		podGVR:                "PodList",
 	}
 	runtimeObjs := make([]runtime.Object, len(objs))
 	for i, o := range objs {
