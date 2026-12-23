@@ -63,6 +63,7 @@ internal/cmdutil/          shared flags, annotations, argument resolution, comma
 internal/compat/           compatibility comparison of contract surface (levels, provenance denylist)
 internal/config/           config resolution, schema validation, defaults
 internal/cueedit/          surgical authoring-file rewrites (Version, ModulePath, module path, re-identification)
+internal/cueprint/         prints exported CUE syntax so that it parses again (the quoted label `try`)
 internal/cuemod/           in-process `cue mod tidy [--check]`; `cuemodtest/` is a hermetic registry harness
 internal/dockercfg/        read-modify-write of the docker credential file (`registry login`)
 internal/exit/             exit codes: 0 ok, 1 general, 2 validation, 3 connectivity, 4 permission, 5 not found
