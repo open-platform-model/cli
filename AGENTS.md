@@ -108,6 +108,7 @@ openspec/                  specs, active changes and archive
 | `task test:run TEST=Name` | One test by name | While you work |
 | `task test:e2e` / `task test:integration` | E2E / integration programs (need `kind-opm-dev`) | Cluster behavior |
 | `task test:fixtures` | Reproduce the PR fixtures job locally | After a fixture change |
+| `task test:fixtures:check` | Offline test of the fixtures script's `check` mode | After an edit of the fixtures script in `hack/` |
 | `task cluster:create` / `cluster:controller` / `cluster:delete` | Make, prepare, remove the `opm-dev` kind cluster | Cluster tests |
 | `task docs:bundle` / `docs:bundle:check` | Build / check the docs bundle | After a help or docs page change |
 | `task cascade:wiring:check` | Offline cascade wiring check | After a workflow change |
