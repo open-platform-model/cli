@@ -172,6 +172,23 @@ opm completion fish | source
 
 To load completion in every new shell, `opm completion <shell> --help` prints where to write the script for that shell.
 
+## Upgrade notes
+
+To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
+
+### 1.0.2
+
+**`--instance-name` on `opm module apply` and `opm module build` now works.** Older versions accepted the flag and ignored it, so the app got the default name `<module name>-debug`. If a script passes the flag, the next `opm module apply` deploys a **second** app under the new name, and the old one keeps running. Do one of these before you upgrade the script:
+
+- To keep the running app, remove the flag.
+- To move to the new name, apply once with the flag, move the data that you need, then delete the old app with `opm instance delete <module name>-debug -n <namespace>`.
+
+The flag is an old spelling of `--name`. Use `--name` in new scripts. The two together are refused.
+
+### 1.0.1
+
+`opm catalog registry check` with no registry configured exits with code 2. Before, it exited with 5, the code for "not published". Change a script that reads that code.
+
 ## Next steps
 
 - [Quickstart](/docs/start/quickstart/), which starts with `opm config init` to configure the CLI
