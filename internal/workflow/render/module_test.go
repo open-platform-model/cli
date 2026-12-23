@@ -157,6 +157,16 @@ func TestValidateValuesFiles_NoConfigSchema(t *testing.T) {
 	assert.Contains(t, err.Error(), "#config")
 }
 
+// A debugValues field named try reaches the kernel source: the printed values
+// parse again.
+func TestResolveModuleValues_DebugValuesFieldNamedTry(t *testing.T) {
+	mod := packageWithConfig(t, `{#config: {"try": [...string]}, debugValues: {"try": ["x"]}}`)
+
+	values, err := ResolveModuleValues(config.NewKernel(""), mod, "mod", nil)
+	require.NoError(t, err)
+	require.Len(t, values, 1)
+}
+
 // TestResolveModuleValues_FallbackDebugValues exercises the debugValues path:
 // the field becomes the single values source, attributed to the module's
 // debugValues and carrying the field's data.

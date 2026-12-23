@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"cuelang.org/go/cue/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -80,6 +82,19 @@ func TestModuleCmd_RegistersEval(t *testing.T) {
 	cmd, _, err := NewModuleCmd(&config.GlobalConfig{}).Find([]string{"eval"})
 	require.NoError(t, err)
 	assert.Equal(t, "eval", cmd.Name())
+}
+
+// A field named try prints quoted, so the output parses again.
+func TestModEval_FieldNamedTry(t *testing.T) {
+	dir := writeEvalModule(t)
+	src := strings.Replace(evalModuleSource, "debugValues: {}", `debugValues: {"try": ["x"]}`, 1)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "module.cue"), []byte(src), 0o600))
+
+	out, err := runEval(t, dir)
+	require.NoError(t, err)
+	assert.Contains(t, out, `"try": ["x"]`)
+	_, err = parser.ParseFile("eval.cue", out)
+	require.NoError(t, err, "%s", out)
 }
 
 func TestModEval_FullModule(t *testing.T) {

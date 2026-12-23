@@ -8,11 +8,11 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
-	"cuelang.org/go/cue/format"
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cueprint"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 )
 
@@ -84,11 +84,11 @@ func runModuleEval(ctx context.Context, out io.Writer, cfg *config.GlobalConfig,
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}
 
-	data, err := format.Node(evalSyntax(v))
+	data, err := cueprint.Node(evalSyntax(v))
 	if err != nil {
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("formatting evaluated module: %w", err)}
 	}
-	// format.Node leaves an expression (a selected scalar) without a trailing
+	// cueprint.Node leaves an expression (a selected scalar) without a trailing
 	// newline; a file already ends in one.
 	if !bytes.HasSuffix(data, []byte("\n")) {
 		data = append(data, '\n')

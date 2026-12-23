@@ -5,10 +5,11 @@ import (
 	"path/filepath"
 
 	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/format"
 
 	"github.com/open-platform-model/library/opm/kernel"
 	"github.com/open-platform-model/library/opm/module"
+
+	"github.com/open-platform-model/cli/internal/cueprint"
 )
 
 // ResolveModuleValues resolves the values sources of a module the
@@ -44,7 +45,7 @@ func DebugValuesSource(k *kernel.Kernel, mod *module.Module, origin string) (ker
 	if !debugVal.Exists() {
 		return kernel.Source{}, fmt.Errorf("module does not define debugValues - add debugValues or provide values with -f")
 	}
-	data, err := format.Node(debugVal.Syntax(cue.Final(), cue.Concrete(false)))
+	data, err := cueprint.Node(debugVal.Syntax(cue.Final(), cue.Concrete(false)))
 	if err != nil {
 		return kernel.Source{}, fmt.Errorf("rendering debugValues: %w", err)
 	}
