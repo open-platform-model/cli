@@ -135,6 +135,11 @@ tasks:
     cmds:
       - go test ./tests/e2e/... -v -timeout 25m
 
+  test:fixtures:check:
+    desc: Scenario test of the changed-implies-bumped rule of hack/fixtures.sh check, against a throwaway repo (offline)
+    cmds:
+      - hack/fixtures-test.sh
+
   test:fixtures:
     desc: 'What PR CI runs over tests/fixtures/modules: publish gates + changed-implies-bumped (hack/fixtures.sh check), seed the local registry from the tree (task registry:start at the workspace root), check that the consumers pin what CUE resolves for their fixtures (hack/fixtures.sh consumers), then render parity against it. Fixtures from localhost:5000, core and catalogs from GHCR.'
     vars:
@@ -472,7 +477,7 @@ tasks:
       - task: openspec:check
 
   check:
-    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring, release line test, workflows:scan:test, workflows:scan)
+    desc: Run all checks (fmt, vet, lint, cite-lint, openspec, docs bundle, test, cascade wiring, release line test, fixture check test, workflows:scan:test, workflows:scan)
     cmds:
       - task: fmt
       - task: vet
@@ -483,6 +488,7 @@ tasks:
       - task: test
       - task: cascade:wiring:check
       - task: release:line:test
+      - task: test:fixtures:check
       - task: workflows:scan:test
       - task: workflows:scan
 

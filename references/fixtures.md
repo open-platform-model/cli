@@ -33,7 +33,8 @@ both, then run the workspace root `task fixtures:lint`.
 PR CI never waits for GHCR.
 
 - The `fixtures` job in `pr.yml` runs the script's `check` mode: every gate, plus a rule that a fixture
-  changed in the PR carries a version GHCR does not hold yet. It then runs its `seed` mode
+  changed in the PR carries a version GHCR does not hold yet, or one it holds with the same files (a
+  release branch that takes a bump `main` already published). It then runs its `seed` mode
   into a job-local registry and runs render parity against it with the mixed mapping
   (`testing.opmodel.dev` local, everything else GHCR).
 - The `unit` and `e2e` jobs in `pr.yml` and the `unit` job in `ci.yml` run the same `seed` into their
