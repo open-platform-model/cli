@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -188,9 +189,13 @@ func removeOneCleanupFinalizer(ctx context.Context, client *kubernetes.Client, a
 
 // UninstallOptions configures an uninstall run.
 type UninstallOptions struct {
-	// RemoveFinalizers strips the controller's cleanup finalizer from any
-	// armed ModuleInstance before proceeding, orphaning its workload.
+	// RemoveFinalizers stops the controller and then strips its cleanup
+	// finalizer from any armed ModuleInstance, orphaning its workload.
 	RemoveFinalizers bool
+
+	// Timeout bounds the wait for the controller to stop, which only
+	// RemoveFinalizers does. Zero uses inventory.DefaultReconcileTimeout.
+	Timeout time.Duration
 }
 
 // UninstallResult reports the outcome of an uninstall run.
@@ -220,13 +225,15 @@ func (e *NoRecordError) Error() string {
 
 // Uninstall deletes what the controller instance's record lists, except CRDs
 // and the Namespace, then the record (enhancement 0021). With no record it
-// deletes nothing and returns a *NoRecordError. Before deleting anything it
+// deletes nothing and returns a *NoRecordError. Before changing anything it
 // checks for ModuleInstances still carrying the controller's cleanup
-// finalizer and refuses (or, with opts.RemoveFinalizers, strips the
-// finalizer and proceeds). Objects are deleted in descending resource-weight
+// finalizer and refuses them without opts.RemoveFinalizers. With it, the
+// controller Deployment is deleted first and waited for (stopController),
+// and only then are the finalizers stripped, because a running controller
+// puts them back. The other objects are deleted in descending resource-weight
 // order, an object that no longer carries the instance's identity is left
-// behind, an already absent object counts as deleted, and deletion is not
-// waited for (fire-and-report). A recorded object that cannot be read (an
+// behind, an already absent object counts as deleted, and their deletion is
+// not waited for (fire-and-report). A recorded object that cannot be read (an
 // error other than NotFound) is a per-object error in UninstallResult.Errors,
 // so the record is kept and the caller does not report success. A record
 // delete that fails after the objects are gone is returned as an error
@@ -244,18 +251,30 @@ func Uninstall(ctx context.Context, client *kubernetes.Client, opts UninstallOpt
 	if err != nil {
 		return nil, err
 	}
-	if len(armed) > 0 {
-		if !opts.RemoveFinalizers {
-			return nil, &FinalizerGuardError{Armed: armed}
-		}
-		if err := RemoveCleanupFinalizer(ctx, client, armed); err != nil {
-			return nil, err
-		}
+	if len(armed) > 0 && !opts.RemoveFinalizers {
+		return nil, &FinalizerGuardError{Armed: armed}
 	}
 
 	live, _, unreadable, err := inventory.DiscoverResourcesFromInventory(ctx, client, rec)
 	if err != nil {
 		return nil, fmt.Errorf("reading the recorded objects: %w", err)
+	}
+
+	stopped := 0
+	if opts.RemoveFinalizers {
+		live, stopped, err = stopController(ctx, client, rec, live, opts.Timeout)
+		if err != nil {
+			return nil, err
+		}
+		// Read again: the controller may have armed more instances until it
+		// stopped.
+		armed, err = CheckFinalizerGuard(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		if err := RemoveCleanupFinalizer(ctx, client, armed); err != nil {
+			return nil, err
+		}
 	}
 	deleted, err := workflowapply.DeleteRecorded(ctx, workflowapply.DeleteRequest{
 		Client:       client,
@@ -269,7 +288,7 @@ func Uninstall(ctx context.Context, client *kubernetes.Client, opts UninstallOpt
 	if err != nil {
 		return nil, err
 	}
-	result := &UninstallResult{Deleted: deleted.Deleted, LeftBehind: len(deleted.LeftBehind)}
+	result := &UninstallResult{Deleted: stopped + deleted.Deleted, LeftBehind: len(deleted.LeftBehind)}
 	for i := range deleted.Errors {
 		result.Errors = append(result.Errors, &deleted.Errors[i])
 	}

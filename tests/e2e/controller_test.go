@@ -314,9 +314,10 @@ func TestE2E_Controller_InstallUninstallLifecycle(t *testing.T) {
 	t.Run("uninstall refuses while a finalizer is armed, then --remove-finalizers proceeds", func(t *testing.T) {
 		applyArmedModuleInstance(t, kubeconfig, "default", "e2e-jellyfin")
 		t.Cleanup(func() {
-			// Strip finalizers first: with the remaining foreign finalizer,
-			// a plain delete would hang forever waiting on a controller
-			// that isn't running in this suite.
+			// Strip finalizers first: nothing removes the foreign one, so a
+			// plain delete would hang. A controller may also still run here
+			// (it does when its image can be pulled and the uninstall below
+			// failed).
 			stripAllModuleInstanceFinalizers(t, kubeconfig)
 			kubectlDeleteIfExists(t, kubeconfig, "moduleinstance", "e2e-jellyfin", "-n", "default")
 		})
@@ -330,8 +331,10 @@ func TestE2E_Controller_InstallUninstallLifecycle(t *testing.T) {
 		// check further down must still be present.
 		assertResourceExists(t, kubeconfig, "deployment", "opm-system", "opm-controller-manager")
 
-		_, stderr, err = runOPMWithEnv(t, tmpDir, homeDir, 30*time.Second,
-			"controller", "uninstall", "--remove-finalizers",
+		// The controller is deleted and waited for before the finalizer is
+		// removed, so a running one cannot put it back.
+		_, stderr, err = runOPMWithEnv(t, tmpDir, homeDir, 150*time.Second,
+			"controller", "uninstall", "--remove-finalizers", "--timeout", "2m",
 			"--kubeconfig", kubeconfig, "--context", kindContext)
 		require.NoError(t, err, "stderr=%s", stderr)
 
@@ -355,12 +358,11 @@ func TestE2E_Controller_InstallUninstallLifecycle(t *testing.T) {
 		assertCRDEstablished(t, kubeconfig, "moduleinstances.opmodel.dev")
 	})
 
-	t.Run("install immediately after uninstall waits out the terminating Deployment", func(t *testing.T) {
-		// Uninstall is fire-and-report: its foreground deletes have been
-		// accepted but the Deployment is still terminating. Without the
-		// guard, install applied onto it, the garbage collector then removed
-		// it, and the readiness wait burned the whole timeout. No pause here
-		// is the point of the test.
+	t.Run("install immediately after uninstall succeeds", func(t *testing.T) {
+		// The --remove-finalizers uninstall above waited for the controller
+		// Deployment, but not for the other objects it deleted. No pause here
+		// is the point of the test: install must wait out whatever is still
+		// terminating.
 		waitTimeout := 15 * time.Second
 		if pullable {
 			waitTimeout = 150 * time.Second
@@ -410,7 +412,7 @@ func assertResourceHealthy(t *testing.T, kubeconfig, kind, namespace, name strin
 
 // applyArmedModuleInstance creates a minimal ModuleInstance carrying the
 // controller's cleanup finalizer plus an unrelated one, to exercise the
-// uninstall finalizer guard without needing a running controller.
+// uninstall finalizer guard whether or not a controller runs.
 func applyArmedModuleInstance(t *testing.T, kubeconfig, namespace, name string) {
 	t.Helper()
 
