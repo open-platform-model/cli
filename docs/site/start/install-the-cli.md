@@ -176,6 +176,10 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.0.4
+
+This version fixes known vulnerabilities in the standard library of Go, which every older version contains. Upgrade soon if you reach the internet through a proxy whose own address starts with `https://`: the proxy could read a request that should be private ([GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049)). No command changes. To build the CLI from source, you need Go 1.26.12 or newer.
+
 ### 1.0.3
 
 **`opm controller uninstall --remove-finalizers` now waits.** It stops the controller first, and removes the finalizers only when the pods of the controller are gone. Before, the running controller could put a finalizer back, and a later delete of that instance hung. The wait takes at most 5 minutes; set another limit with `--timeout`. When the time runs out, the command exits with code 1 and changes no instance, and you can run it again. Check the time limit of a script that runs this command.
