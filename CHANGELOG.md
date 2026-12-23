@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2](https://github.com/open-platform-model/cli/compare/v1.0.1...v1.0.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **cmd:** make --instance-name work on module build and apply ([#456](https://github.com/open-platform-model/cli/issues/456)) ([b236361](https://github.com/open-platform-model/cli/commit/b236361ec7448a7adf033349bcb92a97ffea3762))
+* **deps:** bump the controller to v1.0.2 and the opm catalog to v4.9.1 ([#461](https://github.com/open-platform-model/cli/issues/461)) ([bd7e1f1](https://github.com/open-platform-model/cli/commit/bd7e1f1cba9dd9de48326de95db29772f6feb907))
+
 ## [1.0.1](https://github.com/open-platform-model/cli/compare/v1.0.0...v1.0.1) (2026-12-22)
 
 
