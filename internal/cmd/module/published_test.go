@@ -65,7 +65,7 @@ func TestModuleCommands_VersionFlag(t *testing.T) {
 }
 
 func TestRunModuleBuild_VersionWithLocalDirectory(t *testing.T) {
-	err := runModuleBuild([]string{t.TempDir()}, &config.GlobalConfig{}, &cmdutil.RenderFlags{}, "", "v1", "yaml", false, "")
+	err := runModuleBuild([]string{t.TempDir()}, &config.GlobalConfig{}, &cmdutil.RenderFlags{}, "v1", "yaml", false, "")
 	requireExitCode(t, err, opmexit.ExitValidationError)
 	assert.Contains(t, err.Error(), "--version applies only to a published module")
 }
@@ -109,7 +109,7 @@ func TestRunModuleBuild_NoDebugValuesWarning(t *testing.T) {
 
 	// No module package in the directory: the build fails, and prints no
 	// apply warning on the way.
-	_ = runModuleBuild([]string{t.TempDir()}, &config.GlobalConfig{}, &cmdutil.RenderFlags{}, "", "", "yaml", false, "")
+	_ = runModuleBuild([]string{t.TempDir()}, &config.GlobalConfig{}, &cmdutil.RenderFlags{}, "", "yaml", false, "")
 
 	assert.NotContains(t, logs.String(), "opm instance init")
 }

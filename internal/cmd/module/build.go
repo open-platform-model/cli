@@ -16,7 +16,7 @@ import (
 // NewModuleBuildCmd creates the module build command.
 func NewModuleBuildCmd(cfg *config.GlobalConfig) *cobra.Command {
 	var rf cmdutil.RenderFlags
-	var nameFlag, versionFlag string
+	var versionFlag string
 
 	var (
 		outputFlag string
@@ -71,14 +71,13 @@ Examples:
   opm module build opmodel.dev/modules/web_app --version 1.1.0 -f values.cue`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return runModuleBuild(args, cfg, &rf, nameFlag, versionFlag, outputFlag, splitFlag, outDirFlag)
+			return runModuleBuild(args, cfg, &rf, versionFlag, outputFlag, splitFlag, outDirFlag)
 		},
 	}
 
 	rf.AddTo(c)
-	hideIgnoredInstanceName(c)
+	addInstanceNameFlag(c, &rf)
 	useModuleDepsPlatformHelp(c)
-	c.Flags().StringVar(&nameFlag, "name", "", "Synthetic instance name (default: <module name>-debug)")
 	c.Flags().StringVar(&versionFlag, "version", "", versionFlagHelp)
 	c.Flags().StringVarP(&outputFlag, "output", "o", "yaml", "Output format: yaml, json")
 	c.Flags().BoolVar(&splitFlag, "split", false, "Write separate files per resource")
@@ -87,13 +86,14 @@ Examples:
 	return c
 }
 
-// hideIgnoredInstanceName hides the shared --instance-name flag on the module
-// commands that name the synthetic instance with --name instead: they register
-// it through cmdutil.RenderFlags but never read it (only module vet does).
-func hideIgnoredInstanceName(c *cobra.Command) {
-	f := c.Flags().Lookup("instance-name")
-	f.Usage = "Ignored by this command; use --name"
-	f.Hidden = true
+// addInstanceNameFlag registers --name, which names the synthetic instance.
+// Call it after rf.AddTo: the shared --instance-name flag becomes a deprecated
+// spelling of --name. Both flags write the same field, and cobra refuses the
+// two together.
+func addInstanceNameFlag(c *cobra.Command, rf *cmdutil.RenderFlags) {
+	c.Flags().StringVar(&rf.InstanceName, "name", "", "Synthetic instance name (default: <module name>-debug)")
+	cmdutil.DeprecateFlag(c, "instance-name", "name")
+	c.MarkFlagsMutuallyExclusive("name", "instance-name")
 }
 
 // moduleDepsPlatformHelp is the --platform help text of the commands that
@@ -110,7 +110,7 @@ func useModuleDepsPlatformHelp(c *cobra.Command) {
 // versionFlagHelp is the --version usage text of module build and apply.
 const versionFlagHelp = "Version of a published module: vN takes the newest in major N, X.Y.Z pins (default: highest major on this CLI's core)"
 
-func runModuleBuild(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderFlags, nameFlag, versionFlag, outputFmt string, split bool, outDir string) error {
+func runModuleBuild(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderFlags, versionFlag, outputFmt string, split bool, outDir string) error {
 	ctx := context.Background()
 
 	moduleArg, err := cmdutil.ResolveModuleArg(ctx, cfg, args, versionFlag, "build")
@@ -135,7 +135,7 @@ func runModuleBuild(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		ModulePath:     moduleArg.Dir,
 		Published:      moduleArg.Published,
 		ValuesFiles:    rf.Values,
-		Name:           nameFlag,
+		Name:           rf.InstanceName,
 		PlatformFlag:   rf.Platform, // else the module's own deps; never the cluster
 		SkipUnprovided: rf.SkipUnprovided,
 		K8sConfig:      k8sConfig,
