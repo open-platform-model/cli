@@ -27,7 +27,7 @@ import (
 func NewModuleApplyCmd(cfg *config.GlobalConfig) *cobra.Command {
 	var rf cmdutil.RenderFlags
 	var kf cmdutil.K8sFlags
-	var nameFlag, versionFlag string
+	var versionFlag string
 
 	var (
 		dryRunFlag     bool
@@ -99,8 +99,8 @@ Examples:
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return runModuleApply(args, cfg, &rf, &kf, applyOpts{
-				name: nameFlag, version: versionFlag,
-				dryRun: dryRunFlag, createNS: createNSFlag, noPrune: noPruneFlag, force: forceFlag,
+				version: versionFlag,
+				dryRun:  dryRunFlag, createNS: createNSFlag, noPrune: noPruneFlag, force: forceFlag,
 				deleteData: deleteDataFlag,
 				wait:       waitFlag, timeout: timeoutFlag,
 			})
@@ -108,9 +108,8 @@ Examples:
 	}
 
 	rf.AddTo(c)
-	hideIgnoredInstanceName(c)
+	addInstanceNameFlag(c, &rf)
 	kf.AddTo(c)
-	c.Flags().StringVar(&nameFlag, "name", "", "Synthetic instance name (default: <module name>-debug)")
 	c.Flags().StringVar(&versionFlag, "version", "", versionFlagHelp)
 	c.Flags().BoolVar(&dryRunFlag, "dry-run", false, "Server-side dry run (no changes made); skips objects whose CustomResourceDefinition or namespace the apply creates, which the server cannot validate yet")
 	c.Flags().BoolVar(&createNSFlag, "create-namespace", false, "Create target namespace if it does not exist")
@@ -129,7 +128,7 @@ Examples:
 // applyOpts are the module apply flags beyond the shared render and
 // Kubernetes flag sets.
 type applyOpts struct {
-	name, version                    string
+	version                          string
 	dryRun, createNS, noPrune, force bool
 	// deleteData is --delete-data: prune stale PersistentVolumeClaims too.
 	deleteData bool
@@ -177,7 +176,7 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		ModulePath:      moduleArg.Dir,
 		Published:       moduleArg.Published,
 		ValuesFiles:     rf.Values,
-		Name:            opts.name,
+		Name:            rf.InstanceName,
 		PlatformFlag:    rf.Platform,
 		ClusterPlatform: platform.ClusterPlatformGetterFor(k8sClient.Dynamic),
 		SkipUnprovided:  rf.SkipUnprovided,
