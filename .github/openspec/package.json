@@ -3,5 +3,9 @@
   "private": true,
   "dependencies": {
     "@fission-ai/openspec": "2.1.1"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "tar": "8.0.2"
   }
 }
