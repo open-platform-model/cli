@@ -5,9 +5,10 @@ import (
 	"fmt"
 
 	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/format"
 
 	"github.com/open-platform-model/library/opm/module"
+
+	"github.com/open-platform-model/cli/internal/cueprint"
 )
 
 // emptyValues is the expression written when no source is usable.
@@ -54,7 +55,7 @@ func PickValues(mod *module.Module) ([]byte, ValuesSource, error) {
 
 // render serializes a values source as a CUE expression.
 func render(v cue.Value) ([]byte, error) {
-	return format.Node(v.Syntax(cue.Final(), cue.Concrete(false)))
+	return cueprint.Node(v.Syntax(cue.Final(), cue.Concrete(false)))
 }
 
 // concrete reports whether v is fully concrete once defaults apply.
