@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/open-platform-model/cli/internal/config"
 	ctrllib "github.com/open-platform-model/cli/internal/controller"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/output"
 )
 
@@ -18,6 +20,7 @@ import (
 func NewControllerUninstallCmd(cfg *config.GlobalConfig) *cobra.Command {
 	var kf cmdutil.K8sFlags
 	var removeFinalizersFlag bool
+	var timeoutFlag time.Duration
 
 	c := &cobra.Command{
 		Use:   "uninstall",
@@ -35,9 +38,13 @@ so the running controller is recorded.
 Refuses to proceed while any ModuleInstance still carries the controller's
 cleanup finalizer: deleting the controller out from under it would orphan its
 workload without the controller ever running cleanup. --remove-finalizers
-overrides this by stripping just that finalizer (leaving any other
-finalizers intact) and proceeding — the instance's resources become
-unmanaged.
+overrides this: it deletes the controller's Deployment first, waits
+until the Deployment and its pods are gone, then strips just that
+finalizer (leaving any other finalizers intact) and deletes the rest.
+The instance's resources become unmanaged. A running controller would
+put the finalizer back, hence the order. If the controller is still
+there after --timeout, no ModuleInstance is changed and the command can
+be run again.
 
 Examples:
   # Remove the controller (refuses if any ModuleInstance is still active)
@@ -47,18 +54,23 @@ Examples:
   opm controller uninstall --remove-finalizers`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return runControllerUninstall(cfg, &kf, removeFinalizersFlag)
+			return runControllerUninstall(cfg, &kf, ctrllib.UninstallOptions{
+				RemoveFinalizers: removeFinalizersFlag,
+				Timeout:          timeoutFlag,
+			})
 		},
 	}
 
 	kf.AddTo(c)
 	c.Flags().BoolVar(&removeFinalizersFlag, "remove-finalizers", false,
 		"Strip the controller's cleanup finalizer from active ModuleInstances and proceed")
+	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
+		"Bound on the --remove-finalizers wait for the controller to stop")
 
 	return c
 }
 
-func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, removeFinalizers bool) error {
+func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, opts ctrllib.UninstallOptions) error {
 	ctx := context.Background()
 
 	k8sConfig, err := config.ResolveKubernetes(config.ResolveKubernetesOptions{
@@ -78,11 +90,12 @@ func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, remo
 
 	output.Info("uninstalling opm-controller")
 
-	result, err := ctrllib.Uninstall(ctx, k8sClient, ctrllib.UninstallOptions{RemoveFinalizers: removeFinalizers})
+	result, err := ctrllib.Uninstall(ctx, k8sClient, opts)
 	if err != nil {
 		var guardErr *ctrllib.FinalizerGuardError
 		var noRecord *ctrllib.NoRecordError
-		if errors.As(err, &guardErr) || errors.As(err, &noRecord) {
+		var notDeleted *ctrllib.NotDeletedError
+		if errors.As(err, &guardErr) || errors.As(err, &noRecord) || errors.As(err, &notDeleted) {
 			return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 		}
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
