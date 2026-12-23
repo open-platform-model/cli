@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.3](https://github.com/open-platform-model/cli/compare/v1.0.2...v1.0.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **controller:** stop the controller before removing finalizers ([#469](https://github.com/open-platform-model/cli/issues/469)) ([4ae78bf](https://github.com/open-platform-model/cli/commit/4ae78bf64995e9e9a33778348954d482c9914ac5))
+* **deps:** move to controller 1.0.3, library 1.0.1 and catalog 4.9.2 ([#473](https://github.com/open-platform-model/cli/issues/473)) ([1155cc4](https://github.com/open-platform-model/cli/commit/1155cc49cd2b4df33da629ffcc4e13d674657d48))
+* **module:** quote a field named try when printing cue ([#468](https://github.com/open-platform-model/cli/issues/468)) ([2e3eb46](https://github.com/open-platform-model/cli/commit/2e3eb46c7dc67d11dfb90255c2dd2fd54bb7f895))
+
 ## [1.0.2](https://github.com/open-platform-model/cli/compare/v1.0.1...v1.0.2) (2026-12-23)
 
 
