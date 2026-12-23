@@ -63,6 +63,10 @@ jobs:
         # The script of the step above, against a throwaway origin. Local:
         # task release:line:test.
         run: bash .github/scripts/release-line-test.sh
+      - name: Fixture check scenarios (offline)
+        # hack/fixtures.sh check against a throwaway repo and stub tools.
+        # Local: task test:fixtures:check.
+        run: hack/fixtures-test.sh
       - name: Cascade task (offline)
         # task deps:cascade's offline scenarios against the stub resolver; no
         # registry or proxy access. Lint is the cli's required check (workspace
