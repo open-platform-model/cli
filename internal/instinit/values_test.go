@@ -70,6 +70,12 @@ func TestPickValues(t *testing.T) {
 			source: FromDebugValues,
 		},
 		{
+			name:   "field named try stays quoted",
+			src:    `debugValues: {"try": ["x"]}`,
+			want:   "{\n\t\"try\": [\"x\"]\n}",
+			source: FromDebugValues,
+		},
+		{
 			name:      "top debugValues falls to empty",
 			src:       `debugValues: _`,
 			want:      "{}",
