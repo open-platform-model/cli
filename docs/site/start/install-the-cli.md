@@ -176,6 +176,18 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.0.3
+
+**`opm controller uninstall --remove-finalizers` now waits.** It stops the controller first, and removes the finalizers only when the pods of the controller are gone. Before, the running controller could put a finalizer back, and a later delete of that instance hung. The wait takes at most 5 minutes; set another limit with `--timeout`. When the time runs out, the command exits with code 1 and changes no instance, and you can run it again. Check the time limit of a script that runs this command.
+
+**Repair after an uninstall with an older version.** If no controller runs in the cluster and the delete of an instance hangs, the finalizer is still on it. Remove it by hand. The objects of the app stay in the cluster:
+
+```sh
+kubectl patch moduleinstance <name> -n <namespace> --type merge -p '{"metadata":{"finalizers":null}}'
+```
+
+This removes every finalizer of the instance. Look at `metadata.finalizers` first, and keep an entry that is not `opmodel.dev/cleanup`.
+
 ### 1.0.2
 
 **`--instance-name` on `opm module apply` and `opm module build` now works.** Older versions accepted the flag and ignored it, so the app got the default name `<module name>-debug`. If a script passes the flag, the next `opm module apply` deploys a **second** app under the new name, and the old one keeps running. Do one of these before you upgrade the script:
