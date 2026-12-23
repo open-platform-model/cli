@@ -3,7 +3,9 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/stretchr/testify/assert"
@@ -304,7 +306,7 @@ func TestUninstall_RefusesWhenArmedAndRemoveFinalizersFalse(t *testing.T) {
 func TestUninstall_RemoveFinalizersPartialFailureDoesNotDeleteResources(t *testing.T) {
 	instA := moduleInstanceFixture("default", "jellyfin", cleanupFinalizer)
 	instB := moduleInstanceFixture("media", "seerr", cleanupFinalizer)
-	fc := newFakeCluster(t, instA, instB, controllerRecord("cli", nil), deploymentFixture(true))
+	fc := installedCluster(t, instA, instB)
 	fc.fake.PrependReactor("patch", "moduleinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		patchAction, ok := action.(k8stesting.PatchAction)
 		if ok && patchAction.GetName() == "jellyfin" {
@@ -321,8 +323,8 @@ func TestUninstall_RemoveFinalizersPartialFailureDoesNotDeleteResources(t *testi
 	liveB, getErr := fc.client.Dynamic.Resource(moduleInstanceGVR).Namespace("media").Get(context.Background(), "seerr", metav1.GetOptions{})
 	require.NoError(t, getErr)
 	assert.Empty(t, liveB.GetFinalizers())
-	assert.NotNil(t, fc.record(), "nothing of the controller was deleted")
-	assert.True(t, fc.exists(deploymentGVR, ControllerNamespace, ControllerDeploymentName))
+	assert.NotNil(t, fc.record(), "the record is kept")
+	assert.True(t, fc.exists(clusterRoleGVR, "", "opm-controller-manager-role"), "only the Deployment was deleted")
 }
 
 func TestUninstall_RemoveFinalizersStripsAndProceeds(t *testing.T) {
@@ -432,4 +434,167 @@ func TestUninstall_DeletesInThePlansOrder(t *testing.T) {
 	require.Len(t, order, 3)
 	assert.Equal(t, "deployments", order[0], "highest weight first: %v", order)
 	assert.ElementsMatch(t, []string{"serviceaccounts", "clusterroles"}, order[1:])
+}
+
+// installedCluster is a fake cluster with objs and an installed controller.
+func installedCluster(t *testing.T, objs ...*unstructured.Unstructured) *fakeCluster {
+	t.Helper()
+	releasedCLI(t)
+	fastPolling(t)
+	fc := newFakeCluster(t, objs...)
+	_, err := install(t, fc, &fakeRender{objs: moduleObjects(renderOpts{})}, PlanOptions{})
+	require.NoError(t, err)
+	return fc
+}
+
+// podFixture is a pod in the controller's namespace that the ReplicaSet of the
+// Deployment deployment owns.
+func podFixture(deployment, name string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Pod",
+		"metadata": map[string]any{
+			"name":      name,
+			"namespace": ControllerNamespace,
+			"labels":    map[string]any{"pod-template-hash": "7d9f"},
+			"ownerReferences": []any{map[string]any{
+				"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": deployment + "-7d9f", "uid": "rs-uid", "controller": true,
+			}},
+		},
+	}}
+}
+
+func finalizersOf(t *testing.T, fc *fakeCluster, namespace, name string) []string {
+	t.Helper()
+	return fc.mustGet(moduleInstanceGVR, namespace, name).GetFinalizers()
+}
+
+// "Finalizers are removed after the controller stopped": the Deployment is
+// deleted, its pods are waited out, and only then is any instance patched. An
+// instance that was armed while the controller stopped is stripped too, and a
+// pod of another workload does not hold the wait.
+func TestUninstall_RemoveFinalizersStopsTheControllerFirst(t *testing.T) {
+	pod := podFixture(ControllerDeploymentName, "opm-controller-manager-7d9f-abcde")
+	fc := installedCluster(t,
+		moduleInstanceFixture("default", "jellyfin", cleanupFinalizer),
+		moduleInstanceFixture("media", "seerr"),
+		pod, podFixture("other", "other-7d9f-abcde"))
+
+	// The running controller arms one more instance just before it goes.
+	fc.fake.PrependReactor("delete", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		late := moduleInstanceFixture("media", "seerr", cleanupFinalizer)
+		return false, nil, fc.fake.Tracker().Update(moduleInstanceGVR, late, "media")
+	})
+	podThereAtStrip := false
+	fc.fake.PrependReactor("patch", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if _, err := fc.fake.Tracker().Get(podGVR, ControllerNamespace, pod.GetName()); err == nil {
+			podThereAtStrip = true
+		}
+		return false, nil, nil
+	})
+	deleteLater(t, fc.client, pod, 40*time.Millisecond)
+	before := len(fc.Writes())
+
+	result, err := Uninstall(context.Background(), fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: 5 * time.Second})
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.Deleted, "ClusterRole, ServiceAccount, Deployment")
+	assert.False(t, podThereAtStrip, "no finalizer is removed while a controller pod exists")
+
+	writes := fc.Writes()[before:]
+	stopped := slices.Index(writes, "delete deployments")
+	stripped := slices.Index(writes, "patch moduleinstances")
+	require.GreaterOrEqual(t, stopped, 0, "writes: %v", writes)
+	assert.Equal(t, 0, stopped, "the Deployment delete is the first write: %v", writes)
+	assert.Greater(t, stripped, stopped, "writes: %v", writes)
+	assert.Empty(t, finalizersOf(t, fc, "default", "jellyfin"))
+	assert.Empty(t, finalizersOf(t, fc, "media", "seerr"))
+	assert.Nil(t, fc.record())
+}
+
+// "Controller pods outlive the timeout", then the re-run once they are gone.
+func TestUninstall_RemoveFinalizersTimeoutChangesNoInstance(t *testing.T) {
+	pod := podFixture(ControllerDeploymentName, "opm-controller-manager-7d9f-abcde")
+	fc := installedCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer), pod)
+	opts := UninstallOptions{RemoveFinalizers: true, Timeout: 50 * time.Millisecond}
+
+	result, err := Uninstall(context.Background(), fc.client, opts)
+	require.Error(t, err)
+	assert.Nil(t, result)
+	var stopErr *StopError
+	require.ErrorAs(t, err, &stopErr)
+	assert.Equal(t, []string{"Pod/" + pod.GetName() + " in " + ControllerNamespace}, stopErr.Remaining)
+	assert.Contains(t, err.Error(), pod.GetName())
+	assert.Contains(t, err.Error(), "no ModuleInstance was changed")
+	assert.Contains(t, err.Error(), "run the command again")
+	assert.Equal(t, []string{cleanupFinalizer}, finalizersOf(t, fc, "default", "jellyfin"))
+	assert.NotNil(t, fc.record())
+	assert.True(t, fc.exists(clusterRoleGVR, "", "opm-controller-manager-role"))
+
+	// The Deployment is gone now; a re-run still waits for the pod.
+	_, err = Uninstall(context.Background(), fc.client, opts)
+	require.ErrorAs(t, err, &stopErr)
+	assert.Equal(t, []string{cleanupFinalizer}, finalizersOf(t, fc, "default", "jellyfin"))
+
+	require.NoError(t, fc.client.ResourceClient(podGVR, ControllerNamespace).Delete(context.Background(), pod.GetName(), metav1.DeleteOptions{}))
+	_, err = Uninstall(context.Background(), fc.client, opts)
+	require.NoError(t, err)
+	assert.Empty(t, finalizersOf(t, fc, "default", "jellyfin"))
+	assert.Nil(t, fc.record())
+}
+
+// "Controller Deployment already absent".
+func TestUninstall_RemoveFinalizersWithTheDeploymentAlreadyGone(t *testing.T) {
+	fc := installedCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer))
+	require.NoError(t, fc.client.ResourceClient(deploymentGVR, ControllerNamespace).
+		Delete(context.Background(), ControllerDeploymentName, metav1.DeleteOptions{}))
+
+	result, err := Uninstall(context.Background(), fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: time.Second})
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
+	assert.Equal(t, 2, result.Deleted, "ClusterRole, ServiceAccount")
+	assert.Empty(t, finalizersOf(t, fc, "default", "jellyfin"))
+	assert.Nil(t, fc.record())
+}
+
+// "Controller Deployment that uninstall may not delete": the controller would
+// keep running, so nothing is changed.
+func TestUninstall_RemoveFinalizersRefusesADeploymentItDoesNotDelete(t *testing.T) {
+	fc := installedCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer))
+	deploy := fc.mustGet(deploymentGVR, ControllerNamespace, ControllerDeploymentName)
+	deploy.SetAnnotations(map[string]string{opmlabels.AnnotationAdopt: "uuid-of-another-instance"})
+	_, err := fc.client.ResourceClient(deploymentGVR, ControllerNamespace).Update(context.Background(), deploy, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	before := len(fc.Writes())
+
+	_, err = Uninstall(context.Background(), fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: time.Second})
+	var notDeleted *NotDeletedError
+	require.ErrorAs(t, err, &notDeleted)
+	assert.Contains(t, err.Error(), "no ModuleInstance was changed")
+	assert.Empty(t, fc.Writes()[before:])
+}
+
+// The same for a running Deployment the record does not list.
+func TestUninstall_RemoveFinalizersRefusesAnUnrecordedDeployment(t *testing.T) {
+	fc := newFakeCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer),
+		controllerRecord("cli", nil), deploymentFixture(true))
+
+	_, err := Uninstall(context.Background(), fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: time.Second})
+	var notDeleted *NotDeletedError
+	require.ErrorAs(t, err, &notDeleted)
+	assert.Empty(t, fc.Writes())
+}
+
+// "Unreadable controller Deployment": the command cannot tell whether the
+// controller runs, so nothing is changed.
+func TestUninstall_RemoveFinalizersUnreadableDeploymentChangesNothing(t *testing.T) {
+	fc := installedCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer))
+	fc.fake.PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(deploymentGVR.GroupResource(), ControllerDeploymentName, errors.New("no RBAC"))
+	})
+	before := len(fc.Writes())
+
+	_, err := Uninstall(context.Background(), fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: time.Second})
+	require.Error(t, err)
+	assert.True(t, apierrors.IsForbidden(err))
+	assert.Empty(t, fc.Writes()[before:])
 }

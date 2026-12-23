@@ -71,9 +71,10 @@ func TestNewControllerUninstallCmd(t *testing.T) {
 	assert.Equal(t, "uninstall", cmd.Use)
 	assert.NotEmpty(t, cmd.Short)
 
-	for _, flag := range []string{"remove-finalizers", "kubeconfig", "context"} {
+	for _, flag := range []string{"remove-finalizers", "timeout", "kubeconfig", "context"} {
 		assert.NotNil(t, cmd.Flags().Lookup(flag), "expected --%s flag", flag)
 	}
+	assert.Equal(t, "5m0s", cmd.Flags().Lookup("timeout").DefValue)
 }
 
 func TestInstallFlagsSeedsPlatform(t *testing.T) {
