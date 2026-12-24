@@ -225,3 +225,12 @@ The `cluster:controller` task SHALL therefore succeed from a clean checkout with
 - **WHEN** a destructive e2e test invokes `task cluster:controller` to rebuild the dev controller it tore
   down, in a worktree where the binary was never built
 - **THEN** the task builds what it needs and restores the controller without developer intervention
+
+### Requirement: `cluster:create:next` creates the dev cluster on the second tested Kubernetes version
+
+`task cluster:create:next` SHALL build a kind node image of the Kubernetes version `K8S_NEXT_VERSION` in `Taskfile.yml` from the official release files, and SHALL create the cluster `CLUSTER_NAME` from `hack/kind-config.yaml` with that image. That variable SHALL be the one place that pins the version, until kind publishes a `kindest/node` image of it.
+
+#### Scenario: Create the cluster on the second version
+
+- **WHEN** a developer runs `task cluster:create:next`
+- **THEN** the node image is built and a kind cluster named `opm-dev` is created with it

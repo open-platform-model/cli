@@ -34,7 +34,6 @@ fresh() {
   local dir=$work/$1
   mkdir -p "$dir/.github/workflows" "$dir/.github/scripts"
   cp "$repo/.golangci.yml" "$repo/.golangci-lint-version" "$dir/"
-  cp -r "$repo/.github/golangci-lint" "$dir/.github/"
   cp "$repo/.github/workflows/pr.yml" "$repo/.github/workflows/ci.yml" "$dir/.github/workflows/"
   echo "$dir"
 }
@@ -71,8 +70,8 @@ sed -i 's/^\( *\)verify: false$/\1verify: true/' "$d/.github/workflows/ci.yml"
 expect verify-true 1 "ci.yml:"
 
 d=$(fresh own-version)
-sed -i 's/^\( *\)version-file: .*$/\1version: v2.11.4/' "$d/.github/workflows/ci.yml"
-expect own-version 1 "sets 'version: v2.11.4'"
+sed -i 's/^\( *\)version-file: .*$/\1version: v2.14.0/' "$d/.github/workflows/ci.yml"
+expect own-version 1 "sets 'version: v2.14.0'"
 expect own-version 1 "needs 'version-file: .golangci-lint-version'"
 
 d=$(fresh both-version-inputs)
@@ -106,11 +105,6 @@ d=$(fresh no-action)
 sed -i '/golangci\/golangci-lint-action@/d' "$d/.github/workflows/pr.yml" "$d/.github/workflows/ci.yml"
 expect no-action 1 "no workflow uses golangci/golangci-lint-action"
 
-d=$(fresh minor-without-schema)
-echo v2.12.0 >"$d/.golangci-lint-version"
-expect minor-without-schema 1 "golangci.v2.12.jsonschema.json is missing"
-expect minor-without-schema 1 "golangci.v2.11.jsonschema.json is not the schema of v2.12.0"
-
 d=$(fresh bad-version)
 echo latest >"$d/.golangci-lint-version"
 expect bad-version 1 "want vX.Y.Z"
@@ -118,18 +112,6 @@ expect bad-version 1 "want vX.Y.Z"
 d=$(fresh no-version-file)
 rm "$d/.golangci-lint-version"
 expect no-version-file 1 ".golangci-lint-version is missing"
-
-d=$(fresh edited-schema)
-for f in "$d"/.github/golangci-lint/*.jsonschema.json; do echo >>"$f"; done
-expect edited-schema 1 "does not match .github/golangci-lint/SHA256SUMS"
-
-d=$(fresh no-checksum)
-rm "$d/.github/golangci-lint/SHA256SUMS"
-expect no-checksum 1 "SHA256SUMS is missing"
-
-d=$(fresh two-checksum-lines)
-cat "$d/.github/golangci-lint/SHA256SUMS" "$d/.github/golangci-lint/SHA256SUMS" >"$d/sums" && mv "$d/sums" "$d/.github/golangci-lint/SHA256SUMS"
-expect two-checksum-lines 1 "SHA256SUMS must hold one line"
 
 d=$(fresh go-mod-names-linter)
 printf 'module example.test/m\n\nrequire github.com/golangci/golangci-lint/v2 v2.10.0\n' >"$d/go.mod"
@@ -157,10 +139,6 @@ for t in awk basename cat dirname grep sha256sum sort tr wc; do ln -s "$(command
 use_path="$work/tools"
 expect no-linter 1 "golangci-lint not found on PATH"
 use_path=""
-
-d=$(fresh stale-schema)
-cp "$d"/.github/golangci-lint/golangci.v*.jsonschema.json "$d/.github/golangci-lint/golangci.v2.0.jsonschema.json"
-expect stale-schema 1 "golangci.v2.0.jsonschema.json is not the schema of"
 
 d=$(fresh invalid-config)
 printf '\nnot-a-golangci-key: true\n' >>"$d/.golangci.yml"

@@ -61,6 +61,12 @@ linters:
     goconst:
       min-len: 3
       min-occurrences: 3
+      # Since golangci-lint v2.14 goconst also counts the strings of composite
+      # literals (map keys, struct fields). Leave those out, as before. The
+      # list replaces the default of ignore-calls, so it names Call too.
+      exclude-types:
+        - Call
+        - CompositeLit
     gocritic:
       disabled-checks:
         - whyNoLint

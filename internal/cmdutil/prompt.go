@@ -21,7 +21,6 @@ import (
 func StdinReader(c *cobra.Command) (io.Reader, bool) {
 	in := c.InOrStdin()
 	if f, ok := in.(*os.File); ok && f == os.Stdin {
-		//nolint:gosec // G115: stdin's fd is a small non-negative number on every supported platform
 		return in, term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	return in, true

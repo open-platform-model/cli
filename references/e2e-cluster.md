@@ -17,6 +17,9 @@ Covers the local `kind` cluster tasks, what `task cluster:controller` prepares, 
 ## Cluster tasks
 
 - `task cluster:create` creates the local `kind` cluster `opm-dev`.
+- `task cluster:create:next` creates the same cluster on the second Kubernetes version that CI
+  tests. It first builds the node image (`task cluster:image:next`, needs docker). `Taskfile.yml`
+  pins both versions.
 - `task cluster:status` checks that it runs.
 - `task cluster:delete` removes it. `task cluster:recreate` rebuilds it from scratch.
 - `task test:integration` checks for the context `kind-opm-dev` before it runs, and needs a live
@@ -44,7 +47,9 @@ and `Stalled` conditions.
 
 `.github/workflows/e2e-cluster.yml` (check `E2E (kind, embedded operator)`) is the only CI job that
 runs the e2e suite against a real cluster and the pinned controller module. The check keeps its old name
-because the `main` ruleset requires it.
+because the `main` ruleset requires it. A second run of the same job, on the next Kubernetes
+version, reports its own check, which names that version. The second job of `pr.yml` on kind,
+`Integration Tests`, runs on both versions in the same way.
 
 It runs on every pull request, but does the work only when a script in `.github/scripts/`
 says it applies to an open pull request:
@@ -58,7 +63,7 @@ says it applies to an open pull request:
 - `workflow_dispatch`.
 
 Otherwise it passes in seconds and says why. When it applies, it prepares the cluster with `task
-cluster:create` and `task cluster:controller` (a seeded `opm-registry` on kind's network through
+cluster:create` (on the second version `task cluster:create:next`) and `task cluster:controller` (a seeded `opm-registry` on kind's network through
 `KIND_CUE_REGISTRY`) and sets `OPM_E2E_REQUIRE_CLUSTER=1`. That turns the suite's "no cluster" skips
 into failures. It runs on every release PR.
 

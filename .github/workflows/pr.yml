@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.x
@@ -114,12 +114,12 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          # The one place that names the linter version; the committed schema
-          # and the check in the next step follow it.
+          # The one place that names the linter version; the check in the
+          # next step follows it.
           version-file: .golangci-lint-version
           # The action's own configuration check downloads the JSON schema
           # from golangci-lint.run on every run; the next step runs the same
-          # check from the schema committed in this repository.
+          # check with the schema built into the linter.
           verify: false
           args: --timeout=5m
           # A run restored whole from the action's cache has reported
@@ -127,9 +127,8 @@ jobs:
           # analysis of the same commit uses, so lint runs uncached.
           skip-cache: true
       - name: Verify the linter configuration (offline)
-        # golangci-lint config verify against .github/golangci-lint/, with no
-        # network; it also keeps the version file, the schema and this
-        # workflow's use of the action in step. After the action, which puts
+        # golangci-lint config verify with no network; it also keeps the
+        # version file and this workflow's use of the action in step. After the action, which puts
         # golangci-lint on PATH. Local: task lint:config.
         run: bash .github/scripts/lint-config-check.sh
       - name: Linter configuration check scenarios (offline)
@@ -160,7 +159,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue
@@ -212,7 +211,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue (the version go.mod requires)
@@ -254,7 +253,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue
@@ -282,15 +281,26 @@ jobs:
         run: go run tests/integration/render-parity/main.go
 
   integration:
-    name: Integration Tests
+    # Two runs, one for each tested Kubernetes version. The first keeps the
+    # name of the check as it was.
+    name: Integration Tests${{ matrix.check_suffix }}
     runs-on: ubuntu-latest
+    strategy:
+      # A failure on one version never cancels the run of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - check_suffix: ''
+            next_kubernetes: false
+          - check_suffix: ' (Kubernetes 1.38)'
+            next_kubernetes: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Install kind
         run: |
           KIND_VERSION="v0.33.0"
@@ -298,8 +308,17 @@ jobs:
           echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  ./kind" | sha256sum -c -
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        if: matrix.next_kubernetes
+        with:
+          version: 3.x
       - name: Create kind cluster
+        if: ${{ !matrix.next_kubernetes }}
         run: kind create cluster --name opm-dev --config hack/kind-config.yaml --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Create kind cluster on the second Kubernetes version
+        # Builds the node image first; Taskfile.yml pins the version.
+        if: matrix.next_kubernetes
+        run: task cluster:create:next
       - name: Install ModuleInstance CRDs
         # The CLI records inventory in the ModuleInstance CR, so the CRD is a
         # hard prerequisite for every apply-path integration program.
@@ -341,7 +360,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue

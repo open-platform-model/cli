@@ -30,6 +30,8 @@ The `opm` CLI ships as a prebuilt binary on each [GitHub release](https://github
 
 The CLI is not published to Homebrew or any other package manager.
 
+The CLI is tested with Kubernetes 1.37 and 1.38.
+
 ## 1. Download the release
 
 Set the version and your system, then download the archive and the release's checksum file:
@@ -140,7 +142,7 @@ tar -xzf opm-windows-amd64.tar.gz
 
 ## Build from source
 
-With Go 1.26 or newer, `go install` builds the same release from its tag:
+With Go 1.27.5 or newer, `go install` builds the same release from its tag:
 
 ```sh
 go install github.com/open-platform-model/cli/cmd/opm@v{{opm:cli.version}}
@@ -175,6 +177,10 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 ## Upgrade notes
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
+
+### 1.1.1
+
+No command changes. To build the CLI from source, you need Go 1.27.5 or newer.
 
 ### 1.1.0
 
