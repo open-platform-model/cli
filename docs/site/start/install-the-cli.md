@@ -180,7 +180,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.2.0
 
-No command and no flag is removed. Check a script that reads the output of `apply`, `status`, `list` or `diff`.
+No command and no flag is removed. Check a script that reads the output of `apply`, `status`, `list` or `diff`, or that deletes a provider.
 
 - **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
 - **Ctrl-C and SIGTERM during an apply now end with exit code 1,** after the record is written, not with 130 or 143. That is so during `--wait` too. A second Ctrl-C ends the process at once.
@@ -191,6 +191,9 @@ No command and no flag is removed. Check a script that reads the output of `appl
 - **An instance whose last apply by the CLI did not finish is `NotReady`,** and `status` says so and exits 2. Run the apply again.
 - **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
 - **`opm instance diff` says what apply does with each orphan,** for example that a volume claim is kept. It accepts `--no-prune` and `--delete-data`.
+- **Deleting a provider that other instances use is refused** with exit code 2, and the refusal names them, also when the instance is controller-managed without `spec.prune`. Delete those instances first, or pass `--force-provider`. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
+- **Every delete reads one `TransformerRegistration`, the one of the instance's name.** If you may not read it, the delete says that it could not check and goes on. Any other failed read stops the delete before anything is removed.
+- **Deleting a provider that the CLI applies removes its `TransformerRegistration` too,** if you may delete it. If you may not, the delete says what stays and how to remove it.
 - **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
   - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
   - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
