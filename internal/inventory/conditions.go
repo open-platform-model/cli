@@ -133,3 +133,19 @@ func (r *Record) Stale(c *Condition) bool {
 	}
 	return observed < r.Generation
 }
+
+// InventoryKnown reports whether the record's inventory says what the
+// instance owns, so that an empty one means "nothing": an inventory was
+// written, or the instance is controller-managed, whose conditions speak for
+// it. A record the CLI wrote a spec of and no status is neither.
+func (r *Record) InventoryKnown() bool {
+	return r.Inventory.Revision > 0 || ResolveOwnership(r) == ModeControllerOwned
+}
+
+// ApplyUnfinished reports whether the last apply of the CLI did not finish:
+// it wrote an inventory and no digest of a full apply. Every full apply of
+// every release writes both digests.
+func (r *Record) ApplyUnfinished() bool {
+	return ResolveOwnership(r) == ModeCLIExecutor && r.Inventory.Revision > 0 &&
+		r.LastAppliedRenderDigest == "" && r.LastAppliedConfigDigest == ""
+}

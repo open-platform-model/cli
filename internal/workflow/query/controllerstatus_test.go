@@ -20,7 +20,8 @@ import (
 func controllerRecord(conditions ...inventory.Condition) *inventory.Record {
 	return &inventory.Record{
 		Name: "demo", Namespace: "apps", Owner: inventory.OwnerController,
-		ModulePath: "a.example/m@v0", ModuleVersion: "v0.2.0", LastAppliedVersion: "v0.1.0",
+		// The forms the cluster holds: the spec with "v", the status without.
+		ModulePath: "a.example/m@v0", ModuleVersion: "v0.2.0", LastAppliedVersion: "0.1.0",
 		Generation: 2, ObservedGeneration: 2, Conditions: conditions,
 		Inventory: inventory.Inventory{Entries: []k8sinventory.Entry{entryOf("", "ServiceAccount", "runner")}},
 	}
@@ -62,10 +63,12 @@ func TestStatus_TheControllerConditionDecidesTheHeadline(t *testing.T) {
 	assert.Contains(t, out, `"reason": "RenderFailed"`)
 
 	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
-	rec.LastAppliedVersion = "v0.2.0"
+	rec.LastAppliedVersion = "0.2.0"
 	out, err = statusOf(t, rec, output.FormatTable)
 	require.NoError(t, err)
 	assert.Contains(t, out, "Status:     Ready")
+	assert.Contains(t, out, "Version:    v0.2.0\n")
+	assert.NotContains(t, out, "applied")
 	assert.NotContains(t, out, "Reason:")
 }
 
@@ -91,6 +94,8 @@ func TestStatus_NeverAppliedIsNotReadyNotNotFound(t *testing.T) {
 func TestStatus_AnEmptyInstanceOfTheCLIIsReady(t *testing.T) {
 	rec := controllerRecord()
 	rec.Owner, rec.Inventory.Entries = inventory.OwnerCLI, nil
+	rec.Inventory.Revision = 1
+	rec.LastAppliedRenderDigest = "sha256:r"
 
 	out, err := statusOf(t, rec, output.FormatTable)
 	require.NoError(t, err)
@@ -115,4 +120,44 @@ func TestList_ShowsTheControllerVerdict(t *testing.T) {
 	out := ansiEscape.ReplaceAllString(captureStdout(t, func() { renderInstanceListTable(summaries, false, false) }), "")
 	assert.Contains(t, out, "v0.2.0 (applied v0.1.0)")
 	assert.Contains(t, out, "RenderFailed")
+}
+
+// A spec was written and no status: the record says nothing of what runs.
+func TestStatus_ARecordWithoutAnInventoryIsNotReady(t *testing.T) {
+	rec := controllerRecord()
+	rec.Owner, rec.Inventory.Entries = inventory.OwnerCLI, nil
+
+	_, err := statusOf(t, rec, output.FormatTable)
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitNotFound, exitErr.Code)
+
+	captureLog(t)
+	summaries := EvaluateInstanceHealth(context.Background(), makeCRClient(), []*inventory.Record{rec}, 1, false)
+	assert.Equal(t, "Unknown", summaries[0].Status)
+}
+
+func TestStatus_AnUnfinishedApplyIsNotReady(t *testing.T) {
+	rec := controllerRecord()
+	rec.Owner = inventory.OwnerCLI
+	rec.Inventory.Revision = 1
+
+	out, err := statusOf(t, rec, output.FormatTable)
+	assertNotReady(t, err)
+	assert.Contains(t, out, "Status:     NotReady")
+	assert.Contains(t, out, "the last apply did not finish")
+
+	out, err = statusOf(t, rec, output.FormatJSON)
+	assertNotReady(t, err)
+	assert.Contains(t, out, `"lastApplyUnfinished": true`)
+
+	captureLog(t)
+	summaries := EvaluateInstanceHealth(context.Background(), makeCRClient(namedObject("v1", "ServiceAccount", "runner")), []*inventory.Record{rec}, 1, false)
+	assert.Equal(t, "NotReady", summaries[0].Status)
+	assert.Equal(t, "the last apply did not finish", summaries[0].Reason)
+
+	// A record a full apply of an earlier release wrote carries the digests.
+	rec.LastAppliedRenderDigest, rec.LastAppliedConfigDigest = "sha256:r", "sha256:c"
+	_, err = statusOf(t, rec, output.FormatTable)
+	require.NoError(t, err)
 }

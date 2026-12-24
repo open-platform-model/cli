@@ -1,6 +1,8 @@
 package query
 
 import (
+	"strings"
+
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
@@ -12,10 +14,12 @@ func controllerStatus(rec *inventory.Record) *kubernetes.ControllerStatus {
 		return nil
 	}
 	status := &kubernetes.ControllerStatus{
-		Ready:          inventory.ConditionUnknown,
-		Waiting:        true,
-		AppliedVersion: rec.LastAppliedVersion,
-		WantedVersion:  rec.ModuleVersion,
+		Ready:   inventory.ConditionUnknown,
+		Waiting: true,
+		// The controller records the applied version without the "v" the
+		// spec carries.
+		AppliedVersion: withV(rec.LastAppliedVersion),
+		WantedVersion:  withV(rec.ModuleVersion),
 	}
 	if ready := rec.ReadyCondition(); ready != nil && !rec.Stale(ready) {
 		status.Waiting = false
@@ -28,4 +32,12 @@ func controllerStatus(rec *inventory.Record) *kubernetes.ControllerStatus {
 		})
 	}
 	return status
+}
+
+// withV is a module version in the form people read, with the leading "v".
+func withV(version string) string {
+	if version == "" || strings.HasPrefix(version, "v") {
+		return version
+	}
+	return "v" + version
 }

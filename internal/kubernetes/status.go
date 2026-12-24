@@ -73,6 +73,10 @@ type StatusOptions struct {
 	// instance; nil for one the CLI applies.
 	Controller *ControllerStatus
 
+	// Unfinished says that the last apply of the CLI did not finish, so that
+	// what the record lists is not the whole instance.
+	Unfinished bool
+
 	// Wide enables extraction of workload-specific wide info (replicas, image).
 	Wide bool
 
@@ -146,6 +150,8 @@ type StatusResult struct {
 	// Controller is what the controller reports about a controller-managed
 	// instance.
 	Controller *ControllerStatus `json:"controller,omitempty" yaml:"controller,omitempty"`
+	// LastApplyUnfinished says that the last apply of the CLI did not finish.
+	LastApplyUnfinished bool `json:"lastApplyUnfinished,omitempty" yaml:"lastApplyUnfinished,omitempty"`
 }
 
 // GetInstanceStatus evaluates health for all resources tracked in opts.InventoryLive.
@@ -217,7 +223,7 @@ func GetInstanceStatus(ctx context.Context, client *Client, opts StatusOptions) 
 		statuses[i] = r.Status
 	}
 	aggregate, ready, total := health.Aggregate(statuses, 0)
-	if total == 0 {
+	if total == 0 && opts.Recorded {
 		// An instance with nothing to run lacks nothing.
 		aggregate = health.Ready
 	}
@@ -225,6 +231,10 @@ func GetInstanceStatus(ctx context.Context, client *Client, opts StatusOptions) 
 	// applied earlier.
 	if opts.Controller != nil && !opts.Controller.OK() {
 		aggregate = health.NotReady
+	}
+	if opts.Unfinished {
+		aggregate = health.NotReady
+		result.LastApplyUnfinished = true
 	}
 	result.Controller = opts.Controller
 	result.AggregateStatus = aggregate
@@ -340,6 +350,9 @@ func formatStatusHeader(result *StatusResult) string {
 	}
 	sb.WriteString(")\n")
 	writeControllerVerdict(&sb, result.Controller)
+	if result.LastApplyUnfinished {
+		fmt.Fprintf(&sb, "Reason:     %s\n", UnfinishedApply)
+	}
 	if result.Owner != "" && result.Owner != "cli" {
 		sb.WriteString("Note:      controller-managed instance; the controller reconciles it. " +
 			"'opm instance apply' edits its spec and 'opm instance delete' removes it, both via the controller\n")

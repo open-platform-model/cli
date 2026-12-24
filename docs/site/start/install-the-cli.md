@@ -183,6 +183,7 @@ To upgrade, install the new version over the old one. These versions need a look
 No command and no flag is removed. Check a script that reads `status`, `list` or `diff`.
 
 - **A controller-managed instance that the controller reports as failed is now `NotReady`.** `opm instance status` exits 2 with the reason, also while the resources of an earlier apply run well, and while the controller has not yet reconciled the latest change. A suspended instance is `NotReady` too.
+- **An instance whose last apply by the CLI did not finish is `NotReady`,** and `status` says so and exits 2. Run the apply again.
 - **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
 - **`opm instance diff` says what apply does with each orphan,** for example that a volume claim is kept. It accepts `--no-prune` and `--delete-data`.
 

@@ -227,8 +227,8 @@ func TestEvaluateInstanceHealth_Aggregate(t *testing.T) {
 		},
 		{
 			name:       "empty inventory",
-			wantStatus: "Ready", wantReady: 0, wantTotal: 0,
-			wantColumn: "Ready (0/0)",
+			wantStatus: "Unknown", wantReady: 0, wantTotal: 0,
+			wantColumn: "Unknown (0/0)",
 		},
 	}
 	for _, tc := range tests {

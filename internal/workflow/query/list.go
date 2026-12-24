@@ -31,8 +31,8 @@ type InstanceSummary struct {
 	LastApplied string `json:"lastApplied" yaml:"lastApplied"`
 	Age         string `json:"age" yaml:"age"`
 	Owner       string `json:"owner" yaml:"owner"`
-	// Reason says why the controller does not report a controller-managed
-	// instance ready.
+	// Reason says why an instance is not ready beyond its resources: what the
+	// controller reports, or an apply that did not finish.
 	Reason string `json:"reason,omitempty" yaml:"reason,omitempty"`
 	// AppliedVersion is the version the controller applied, when it is not
 	// Version.
@@ -80,8 +80,11 @@ func EvaluateInstanceHealth(ctx context.Context, client *kubernetes.Client, inve
 			}
 
 			status, ready, total := health.Aggregate(evaluateAll(live), len(missing)+len(unreadable))
-			if total == 0 {
+			if total == 0 && inv.InventoryKnown() {
 				status = health.Ready
+			}
+			if inv.ApplyUnfinished() {
+				status = health.NotReady
 			}
 			if c := controllerStatus(inv); c != nil && !c.OK() {
 				status = health.NotReady
@@ -131,6 +134,9 @@ func BuildInstanceSummary(inv *inventory.Record) InstanceSummary {
 	}
 	if s.Module == "" {
 		s.Module = "-"
+	}
+	if inv.ApplyUnfinished() {
+		s.Reason = "the last apply did not finish"
 	}
 	if c := controllerStatus(inv); c != nil {
 		if c.Waiting && !c.OK() {

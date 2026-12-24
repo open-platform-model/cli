@@ -9,6 +9,10 @@ import (
 // present spec of the instance.
 const waitingForController = "waiting for the controller to reconcile the latest change"
 
+// UnfinishedApply is what status says of an instance whose last apply by the
+// CLI did not finish.
+const UnfinishedApply = "the last apply did not finish; run 'opm instance apply' again"
+
 // ControllerStatus is what the controller reports about an instance it
 // manages: its verdict on the present spec and the module version it applied.
 type ControllerStatus struct {

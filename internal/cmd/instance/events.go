@@ -4,10 +4,13 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/workflow/query"
 )
@@ -94,11 +97,17 @@ func runInstanceEvents(ctx context.Context, identifier string, cfg *config.Globa
 	eventsOpts.Namespace = target.Namespace
 	eventsOpts.InstanceName = target.Selector.InstanceName
 	eventsOpts.InstanceID = target.Selector.InstanceID
-	eventsOpts.InventoryLive = liveResources
-	eventsOpts.InstanceUID = types.UID(inv.UID)
+	return showInstanceEvents(ctx, k8sClient, eventsOpts, inv, liveResources, watchMode, logName)
+}
 
+// showInstanceEvents prints or streams the events of a resolved instance: those
+// of its resources and those of its ModuleInstance.
+func showInstanceEvents(ctx context.Context, client *kubernetes.Client, opts kubernetes.EventsOptions, inv *inventory.Record,
+	live []*unstructured.Unstructured, watchMode bool, logName string) error {
+	opts.InventoryLive = live
+	opts.InstanceUID = types.UID(inv.UID)
 	if watchMode {
-		return query.WatchEvents(ctx, k8sClient, eventsOpts, logName)
+		return query.WatchEvents(ctx, client, opts, logName)
 	}
-	return query.PrintEvents(ctx, k8sClient, eventsOpts, logName)
+	return query.PrintEvents(ctx, client, opts, logName)
 }
