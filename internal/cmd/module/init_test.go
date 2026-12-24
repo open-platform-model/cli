@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod/cuemodtest"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/scaffold"
 )
@@ -311,6 +312,21 @@ func TestInit_NeverNestsAModuleInTheCurrentOne(t *testing.T) {
 		err := runInit(t, dir, "", "example.com/modules/r@v0")
 		assert.Equal(t, 2, exitCode(t, err))
 		assert.Contains(t, err.Error(), "already holds a module")
+		assert.Contains(t, err.Error(), "--dir r")
 		assert.NoDirExists(t, filepath.Join(dir, "r"))
+	})
+
+	t.Run("a plain CUE module above is no obstacle", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "cue.mod"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "cue.mod", "module.cue"),
+			[]byte("module: \"example.com/mono@v0\"\n"), 0o644))
+		cuemodtest.NoRegistry(t)
+
+		// The run gets as far as the template lookup, which has no registry.
+		err := runInit(t, dir, "", "example.com/mono/app@v0")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no registry is configured")
 	})
 }

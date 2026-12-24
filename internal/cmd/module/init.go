@@ -44,7 +44,8 @@ embedded in the binary.
 The last segment of the module path is the module's name. It is refused when
 it is a CUE keyword, is "identity" or has more than 63 characters. The
 scaffold starts at version 0.1.0 on @v0, else at <major>.0.0. Without --dir,
-init does not create a module inside a current directory that is a module.
+init does not create a module inside a current directory that holds an OPM
+module.
 
 Run against a directory that already holds a module, init detects a missing
 or disagreeing cue.mod module line or identity package, shows exactly what
@@ -228,27 +229,20 @@ func moduleish(dir string) bool {
 	return false
 }
 
-// refuseNesting refuses to scaffold into a directory below a module: without
-// --dir the new module goes into the current directory, which then must not be
-// a module already.
+// refuseNesting refuses to scaffold into a directory below an OPM module:
+// without --dir the new module goes into the current directory, which then
+// must not be one. A plain CUE module, such as the top of a monorepo, is no
+// obstacle.
 func refuseNesting(dirFlag, pathArg, targetDir string) error {
-	if dirFlag != "" || !isModuleRoot(".") {
+	if dirFlag != "" {
 		return nil
+	}
+	if _, err := os.Stat(filepath.Join("identity", "identity.cue")); err != nil {
+		return nil //nolint:nilerr // no identity file: not an OPM module
 	}
 	return cmdutil.ValidationError(
 		fmt.Sprintf("the current directory already holds a module; %s would be a second module inside it", targetDir),
-		fmt.Sprintf("To repair this module:  opm mod init %s --dir .\nTo create another one:  name a directory outside this one with --dir.", pathArg))
-}
-
-// isModuleRoot reports whether dir is the root of a CUE module or of an OPM
-// module still missing its cue.mod.
-func isModuleRoot(dir string) bool {
-	for _, marker := range []string{filepath.Join("cue.mod", "module.cue"), filepath.Join("identity", "identity.cue")} {
-		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
-			return true
-		}
-	}
-	return false
+		fmt.Sprintf("To repair this module:  opm mod init %s --dir .\n  To create another one here all the same:  --dir %s", pathArg, targetDir))
 }
 
 // runScaffold is the fetch-and-re-identify path.

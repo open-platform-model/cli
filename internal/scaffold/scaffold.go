@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"cuelang.org/go/cue/token"
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/module"
 
@@ -38,12 +39,6 @@ func initialVersionOf(modulePath string) string {
 // maxNameLength is core's limit on metadata.name.
 const maxNameLength = 63
 
-// cueKeywords are the words a CUE package clause cannot bind.
-var cueKeywords = map[string]bool{
-	"package": true, "import": true, "for": true, "in": true, "if": true,
-	"let": true, "true": true, "false": true, "null": true,
-}
-
 // modulePathRE is the shape a new module path must have: a dotted first
 // segment (what makes it a module path rather than a bare word), at least one
 // more segment, and a terminal major.
@@ -65,7 +60,7 @@ func ValidateNewModulePath(path string) error {
 	switch {
 	case !packageNameRE.MatchString(leaf):
 		return fmt.Errorf("module path leaf %q must be snake_case starting with a letter — it becomes the module's package name and metadata.name", leaf)
-	case cueKeywords[leaf]:
+	case token.Lookup(leaf).IsKeyword():
 		return fmt.Errorf("module path leaf %q is a CUE keyword and cannot be a package name; choose another name", leaf)
 	case leaf == "identity":
 		return fmt.Errorf(`module path leaf "identity" is taken: every module has an "identity" package; choose another name`)

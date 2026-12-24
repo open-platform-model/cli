@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,6 +17,10 @@ func TestValidateNewModulePath_RefusesNamesThatCannotWork(t *testing.T) {
 		{"example.com/modules/if@v0", "CUE keyword"},
 		{"example.com/modules/for@v0", "CUE keyword"},
 		{"example.com/modules/true@v0", "CUE keyword"},
+		{"example.com/modules/try@v0", "CUE keyword"},
+		{"example.com/modules/func@v0", "CUE keyword"},
+		{"example.com/modules/else@v0", "CUE keyword"},
+		{"example.com/modules/fallback@v0", "CUE keyword"},
 		{"example.com/modules/null@v0", "CUE keyword"},
 		{"example.com/modules/identity@v0", `"identity"`},
 		{"example.com/modules/" + strings.Repeat("l", 64) + "@v0", "63 characters"},
@@ -28,6 +33,9 @@ func TestValidateNewModulePath_RefusesNamesThatCannotWork(t *testing.T) {
 	}
 	for _, path := range []string{
 		"example.com/modules/iffy@v0",
+		// CUE does not reserve these, and modules so named work.
+		"example.com/modules/package@v0",
+		"example.com/modules/import@v0",
 		"example.com/modules/" + strings.Repeat("l", 63) + "@v0",
 		"example.com/x@v10",
 	} {
@@ -51,4 +59,15 @@ func TestReidentify_MajorAboveZero(t *testing.T) {
 	version, _, err := cueedit.ReadIdentityVersion(dir)
 	require.NoError(t, err)
 	assert.Equal(t, "2.0.0", version)
+}
+
+func TestDetectRepair_HintQuotesADirectoryWithASpace(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my module")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+
+	_, err := DetectRepair(t.Context(), nil, dir, "")
+
+	var refusal *RefusalError
+	require.ErrorAs(t, err, &refusal)
+	assert.Contains(t, refusal.Refusal.Action, "--dir '"+dir+"'")
 }
