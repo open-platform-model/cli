@@ -180,13 +180,17 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.2.0
 
-No command and no flag is removed. Check a script that reads the text of an apply.
+No command and no flag is removed. Check a script that reads the output of `apply`, `status`, `list` or `diff`.
 
 - **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
 - **Ctrl-C and SIGTERM during an apply now end with exit code 1,** after the record is written, not with 130 or 143. That is so during `--wait` too. A second Ctrl-C ends the process at once.
 - **`--no-prune` keeps the skipped resources on record,** those that are still the instance's. A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
 - **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
 - **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
+- **A controller-managed instance that the controller reports as failed is now `NotReady`.** `opm instance status` exits 2 with the reason, also while the resources of an earlier apply run well, and while the controller has not yet reconciled the latest change. A suspended instance is `NotReady` too.
+- **An instance whose last apply by the CLI did not finish is `NotReady`,** and `status` says so and exits 2. Run the apply again.
+- **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
+- **`opm instance diff` says what apply does with each orphan,** for example that a volume claim is kept. It accepts `--no-prune` and `--delete-data`.
 - **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
   - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
   - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
