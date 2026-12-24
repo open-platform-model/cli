@@ -248,15 +248,7 @@ func TestDeleteProvider_AFailedClaimDeleteStopsTheDelete(t *testing.T) {
 func TestDeleteProvider_UsersAreReadAgainBeforeTheFinalizerIsRemoved(t *testing.T) {
 	lists := 0
 	out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, func(c *kubernetes.Client) {
-		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("list", "moduleinstances",
-			func(k8stesting.Action) (bool, runtime.Object, error) {
-				lists++
-				list := &unstructured.UnstructuredList{}
-				if lists > 1 {
-					list.Items = []unstructured.Unstructured{*consumer()}
-				}
-				return true, list, nil
-			})
+		listing(&lists, 3)(c)
 		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("delete", "transformerregistrations",
 			func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, nil })
 	}, providerClaim())
@@ -321,11 +313,50 @@ func TestDeleteProvider_AHeldDeletionSaysWhy(t *testing.T) {
 	assert.Contains(t, err.Error(), "held for other/shop")
 }
 
-func TestDeleteProvider_WithoutPruneNothingIsRefused(t *testing.T) {
+// The controller holds a provider in use whatever spec.prune says.
+func TestDeleteProvider_RefusedWithoutPruneToo(t *testing.T) {
 	writes, err := controllerDelete(t, deleteFlags{}, false, false)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"delete"}, writes)
-
-	_, err = controllerDelete(t, deleteFlags{}, true, false)
 	requireExitCode(t, err, opmexit.ExitValidationError)
+	assert.Empty(t, writes)
+
+	writes, err = controllerDelete(t, deleteFlags{ForceProvider: true}, false, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"patch", "delete"}, writes)
+}
+
+func TestDeleteProvider_AUserBeingDeletedDoesNotCount(t *testing.T) {
+	leaving := consumer()
+	leaving.SetFinalizers([]string{"opmodel.dev/cleanup"})
+	now := metav1.Now()
+	leaving.SetDeletionTimestamp(&now)
+
+	out, _, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, nil, providerClaim(), leaving)
+
+	require.NoError(t, err, out)
+}
+
+// An instance that starts to use the provider after the delete was judged
+// refuses it before the registration is deleted.
+func TestDeleteProvider_AUserThatAppearsRefusesBeforeAnyDelete(t *testing.T) {
+	lists := 0
+	_, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, listing(&lists, 2), providerClaim())
+
+	requireExitCode(t, err, opmexit.ExitValidationError)
+	assert.Contains(t, err.Error(), "other/shop")
+	assert.Empty(t, writes)
+}
+
+// listing answers the list of instances with none until the from-th call.
+func listing(calls *int, from int) func(*kubernetes.Client) {
+	return func(c *kubernetes.Client) {
+		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("list", "moduleinstances",
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				*calls++
+				list := &unstructured.UnstructuredList{}
+				if *calls >= from {
+					list.Items = []unstructured.Unstructured{*consumer()}
+				}
+				return true, list, nil
+			})
+	}
 }

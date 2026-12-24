@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -132,7 +133,8 @@ func serving(claim *unstructured.Unstructured) bool {
 	return active || slices.Contains(claim.GetFinalizers(), inventory.ClaimFinalizer)
 }
 
-// otherInstances lists every instance but rec with what it requires. A caller
+// otherInstances lists every instance but rec with what it requires, leaving
+// out the ones that are being deleted: they use nothing any more. A caller
 // who may not list them in all namespaces gets the ones of rec's namespace,
 // and the reason the list is incomplete.
 func otherInstances(ctx context.Context, client *kubernetes.Client, rec *inventory.Record) ([]registration.Instance, string, error) {
@@ -152,13 +154,43 @@ func otherInstances(ctx context.Context, client *kubernetes.Client, rec *invento
 	var instances []registration.Instance
 	for i := range list.Items {
 		mi := &list.Items[i]
-		if mi.GetName() == rec.Name && mi.GetNamespace() == rec.Namespace {
+		if mi.GetName() == rec.Name && mi.GetNamespace() == rec.Namespace || mi.GetDeletionTimestamp() != nil {
 			continue
 		}
 		requires, _, _ := unstructured.NestedStringSlice(mi.Object, "status", "requiredContracts") //nolint:errcheck // a wrong-typed field requires nothing
 		instances = append(instances, registration.Instance{Name: mi.GetNamespace() + "/" + mi.GetName(), Requires: requires})
 	}
 	return instances, unchecked, nil
+}
+
+// UsersAppearedError says that instances started to use a provider after its
+// delete was judged, and before its registration was deleted.
+type UsersAppearedError struct {
+	Users []string
+}
+
+func (e *UsersAppearedError) Error() string {
+	return fmt.Sprintf("%d instance(s) started to use this provider: %s", len(e.Users), strings.Join(e.Users, ", "))
+}
+
+// usersNow reads the instances again and returns the users of the serving
+// claims.
+func usersNow(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, claims []*unstructured.Unstructured) ([]string, error) {
+	var provided []string
+	for _, claim := range claims {
+		if serving(claim) {
+			provides, _, _ := unstructured.NestedStringSlice(claim.Object, "spec", "provides") //nolint:errcheck // a wrong-typed field provides nothing
+			provided = append(provided, provides...)
+		}
+	}
+	if len(provided) == 0 {
+		return nil, nil
+	}
+	instances, _, err := otherInstances(ctx, client, rec)
+	if err != nil {
+		return nil, err
+	}
+	return registration.Stranded(provided, instances).Instances, nil
 }
 
 // LeftClaim is a claim a delete did not remove, and why.
@@ -178,7 +210,9 @@ type LeftClaim struct {
 
 // ReleaseClaims deletes the claims of a provider instance the CLI applies, so
 // that nothing stays of the registration and the instance can be installed
-// again. Each claim is judged by the delete verdict first. The controller's
+// again. Without force it reads the users again before the first delete and
+// returns a *UsersAppearedError, having deleted nothing, when there is one.
+// Each claim is judged by the delete verdict first. The controller's
 // finalizer, which holds a claim while instances use it, is removed with force,
 // or when a read of the instances made at that moment is complete and finds
 // no user. It returns the names it removed and the claims that stay.
@@ -187,6 +221,15 @@ type LeftClaim struct {
 // only leaves the claim. Every other failure is returned: the caller then
 // deletes nothing else and keeps the record.
 func ReleaseClaims(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, claims []*unstructured.Unstructured, force bool) (removed []string, left []LeftClaim, err error) {
+	if !force {
+		users, err := usersNow(ctx, client, rec, claims)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(users) > 0 {
+			return nil, nil, &UsersAppearedError{Users: users}
+		}
+	}
 	for _, claim := range claims {
 		name := claim.GetName()
 		gvk := claim.GroupVersionKind()

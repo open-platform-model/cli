@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,14 +27,11 @@ type forcedProvider struct {
 }
 
 // guardProviderDelete refuses, before anything is written, to delete a
-// provider that other instances use, unless --force-provider asks for it. A
-// controller-managed instance without spec.prune keeps its software, so
-// nothing is taken from anyone.
-func guardProviderDelete(ctx context.Context, client *kubernetes.Client, inv *inventory.Record, controllerOwned bool,
+// provider that other instances use, unless --force-provider asks for it. It
+// does so for a controller-managed instance without spec.prune too, as the
+// controller does.
+func guardProviderDelete(ctx context.Context, client *kubernetes.Client, inv *inventory.Record,
 	flags deleteFlags, instanceLog *log.Logger) (workflowapply.ProviderUse, error) {
-	if controllerOwned && !inv.Prune {
-		return workflowapply.ProviderUse{}, nil
-	}
 	use, err := workflowapply.CheckProviderUse(ctx, client, inv)
 	if err != nil {
 		return use, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nnothing was deleted", err)}
@@ -90,6 +88,11 @@ func deleteCLIOwned(ctx context.Context, client *kubernetes.Client, rsf *cmdutil
 			removed, stays, err := workflowapply.ReleaseClaims(ctx, client, inv, use.Claims, flags.ForceProvider)
 			for _, name := range removed {
 				instanceLog.Info(output.FormatResourceLine(inventory.KindTransformerRegistration, "", name, output.StatusDeleted))
+			}
+			var appeared *workflowapply.UsersAppearedError
+			if errors.As(err, &appeared) {
+				return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+					"delete refused: %w\nDelete them first, or pass --force-provider to delete it anyway\nnothing was deleted", appeared)}
 			}
 			if err != nil {
 				reportLeftClaims(stays, instanceLog)

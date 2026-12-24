@@ -295,7 +295,7 @@ func deleteResolvedInstance(ctx context.Context, k8sClient *kubernetes.Client, r
 	}
 
 	controllerOwned := inventory.ResolveOwnership(inv) == inventory.ModeControllerOwned
-	use, err := guardProviderDelete(ctx, k8sClient, inv, controllerOwned, flags, instanceLog)
+	use, err := guardProviderDelete(ctx, k8sClient, inv, flags, instanceLog)
 	if err != nil {
 		return err
 	}
