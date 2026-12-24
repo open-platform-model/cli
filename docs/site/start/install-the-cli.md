@@ -178,6 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+No command and no flag is removed. Check a script that reads `status`, `list` or `diff`.
+
+- **A controller-managed instance that the controller reports as failed is now `NotReady`.** `opm instance status` exits 2 with the reason, also while the resources of an earlier apply run well, and while the controller has not yet reconciled the latest change. A suspended instance is `NotReady` too.
+- **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
+- **`opm instance diff` says what apply does with each orphan,** for example that a volume claim is kept. It accepts `--no-prune` and `--delete-data`.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

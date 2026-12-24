@@ -111,6 +111,8 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 		Version:             inv.ModuleVersion,
 		Owner:               inventory.DisplayOwner(inv.Owner),
 		ComponentMap:        componentMap,
+		Recorded:            true,
+		Controller:          controllerStatus(inv),
 		OutputFormat:        outputFormat,
 		InventoryLive:       liveResources,
 		Wide:                outputFormat == output.FormatWide,
@@ -147,6 +149,9 @@ func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts ku
 	}
 	output.Println(formatted)
 
+	if c := result.Controller; c != nil && !c.OK() {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: not ready: %s", opts.InstanceName, c.Summary()), Printed: true}
+	}
 	if !health.IsHealthy(result.AggregateStatus) {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %d resource(s) not ready", opts.InstanceName, result.Summary.NotReady), Printed: true}
 	}

@@ -128,6 +128,7 @@ func showInstanceTree(ctx context.Context, k8sClient *kubernetes.Client, inv *in
 		ComponentMap:  componentMap,
 		Depth:         depth,
 		OutputFormat:  outputFormat,
+		Empty:         len(inv.Inventory.Entries) == 0,
 	}
 
 	result, err := kubernetes.GetModuleTree(ctx, k8sClient, treeOpts)

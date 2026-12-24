@@ -8,6 +8,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	"github.com/charmbracelet/log"
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/platform"
+	workflowapply "github.com/open-platform-model/cli/internal/workflow/apply"
 	"github.com/open-platform-model/cli/internal/workflow/query"
 	"github.com/open-platform-model/cli/internal/workflow/render"
 )
@@ -27,6 +29,7 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 	var rff cmdutil.InstanceFileFlags
 	var kf cmdutil.K8sFlags
 	var namespace string
+	var flags removalFlags
 
 	c := &cobra.Command{
 		Use:   "diff <instance.cue>",
@@ -34,6 +37,11 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Long: `Show differences between an instance file and live cluster state.
 
 On a controller-owned instance the diff renders as the controller.
+
+A resource the instance tracks and the render no longer holds is listed as
+orphaned, with what the next apply does with it: remove it, keep it (a
+PersistentVolumeClaim without --delete-data, or anything with --no-prune) or
+leave it behind.
 
 Arguments:
   instance.cue    Path to the instance .cue file (required)
@@ -43,19 +51,28 @@ Examples:
   opm instance diff ./jellyfin_instance.cue`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return runInstanceDiff(args[0], cfg, &rff, &kf, namespace)
+			return runInstanceDiff(args[0], cfg, &rff, &kf, namespace, flags)
 		},
 	}
 
 	rff.AddTo(c)
 	kf.AddTo(c)
 	c.Flags().StringVarP(&namespace, "namespace", "n", "", renderNamespaceFlagHelp)
+	c.Flags().BoolVar(&flags.NoPrune, "no-prune", false, "Show what an apply with --no-prune removes: nothing")
+	c.Flags().BoolVar(&flags.DeleteData, "delete-data", false, "Show what an apply with --delete-data removes: stale PersistentVolumeClaims and their data, kept by default")
+	c.MarkFlagsMutuallyExclusive("no-prune", "delete-data")
 
 	return c
 }
 
+// removalFlags are the apply flags that change what an apply removes.
+type removalFlags struct {
+	NoPrune    bool
+	DeleteData bool
+}
+
 // runInstanceDiff executes the instance diff command.
-func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil.InstanceFileFlags, kf *cmdutil.K8sFlags, namespaceFlag string) error {
+func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil.InstanceFileFlags, kf *cmdutil.K8sFlags, namespaceFlag string, flags removalFlags) error {
 	ctx := context.Background()
 
 	k8sConfig, err := config.ResolveKubernetes(config.ResolveKubernetesOptions{
@@ -98,12 +115,7 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		}
 	}
 
-	if len(result.Resources) == 0 {
-		instanceLog.Info("no resources to diff")
-		return nil
-	}
-
-	return executeInstanceDiff(ctx, k8sClient, result.Resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog)
+	return executeInstanceDiff(ctx, k8sClient, result.Resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog, flags)
 }
 
 // diffRuntimeName returns the runtime-name chooser of the diff's render: it
@@ -128,13 +140,31 @@ func diffRuntimeName(k8sClient *kubernetes.Client) func(ctx context.Context, nam
 // compare. Any such failure makes the diff incomplete, so the command then
 // never prints "No differences found" and exits non-zero. An empty instanceID
 // skips orphan detection.
-func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, resources []*unstructured.Unstructured, name, namespace, instanceID string, instanceLog *log.Logger) error {
+func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, resources []*unstructured.Unstructured, name, namespace, instanceID string, instanceLog *log.Logger, flags ...removalFlags) error {
+	var removal removalFlags
+	if len(flags) > 0 {
+		removal = flags[0]
+	}
+	rendersNothing := len(resources) == 0
+	var rec *inventory.Record
 	var diffOpts kubernetes.DiffOptions
 	if instanceID != "" {
-		diffOpts.InventoryLive = discoverOrphanCandidates(ctx, k8sClient, name, namespace, instanceLog)
+		rec, diffOpts.InventoryLive = discoverOrphanCandidates(ctx, k8sClient, name, namespace, instanceLog)
 	}
-	if !controllerOwned(ctx, k8sClient, name, namespace) {
+	byController := controllerOwned(ctx, k8sClient, name, namespace)
+	if !byController {
 		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
+	}
+	// An orphan is what apply calls stale: the object, whatever its API
+	// version, is not in the render.
+	var stale []k8sinventory.Entry
+	if rec != nil {
+		stale = workflowapply.ComputeStaleInventorySet(rec.Inventory.Entries, workflowapply.CurrentInventoryEntries(resources))
+		diffOpts.InventoryLive = onlyStale(diffOpts.InventoryLive, stale)
+	}
+	if rendersNothing && len(diffOpts.InventoryLive) == 0 {
+		instanceLog.Info("no resources to diff")
+		return nil
 	}
 
 	diffResult, err := kubernetes.Diff(ctx, k8sClient, resources, name, kubernetes.NewComparer(), diffOpts)
@@ -143,9 +173,21 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 	}
 
+	var fates map[string]string
+	switch {
+	case diffResult.Orphaned == 0:
+	case byController:
+		fates = controllerFates(rec, stale)
+	default:
+		fates = applyFates(ctx, k8sClient, rec, stale, removal)
+		if rendersNothing {
+			instanceLog.Warn("the module renders no resources: apply refuses to run without --force")
+		}
+	}
+
 	switch {
 	case !diffResult.IsEmpty():
-		printDifferences(diffResult)
+		printDifferences(diffResult, fates)
 	case len(diffResult.Errors) == 0:
 		output.Println("No differences found")
 	}
@@ -202,7 +244,7 @@ func failureExitCode(failures []error) int {
 }
 
 // printDifferences prints the summary line and one block per changed resource.
-func printDifferences(diffResult *kubernetes.DiffResult) {
+func printDifferences(diffResult *kubernetes.DiffResult, fates map[string]string) {
 	output.Println(diffResult.SummaryLine())
 	output.Println("")
 
@@ -222,10 +264,14 @@ func printDifferences(diffResult *kubernetes.DiffResult) {
 				output.Println(fmt.Sprintf("+++ %s/%s [new resource]", rd.Kind, rd.Name))
 			}
 		case kubernetes.ResourceOrphaned:
+			fate, ok := fates[fateKey(rd.Kind, rd.Namespace, rd.Name)]
+			if !ok {
+				fate = fateRemoved
+			}
 			if rd.Namespace != "" {
-				output.Println(fmt.Sprintf("~~~ %s/%s (%s) [orphaned - will be removed on next apply]", rd.Kind, rd.Name, rd.Namespace))
+				output.Println(fmt.Sprintf("~~~ %s/%s (%s) [orphaned - %s]", rd.Kind, rd.Name, rd.Namespace, fate))
 			} else {
-				output.Println(fmt.Sprintf("~~~ %s/%s [orphaned - will be removed on next apply]", rd.Kind, rd.Name))
+				output.Println(fmt.Sprintf("~~~ %s/%s [orphaned - %s]", rd.Kind, rd.Name, fate))
 			}
 		case kubernetes.ResourceUnchanged:
 			// No output for unchanged resources in diff view
@@ -237,25 +283,25 @@ func printDifferences(diffResult *kubernetes.DiffResult) {
 // ModuleInstance inventory tracks, for orphan detection. A missing or
 // unreadable record yields none. Each tracked resource that could not be read
 // is warned about, followed by one line saying orphan detection could not
-// check it.
-func discoverOrphanCandidates(ctx context.Context, k8sClient *kubernetes.Client, name, namespace string, instanceLog *log.Logger) []*unstructured.Unstructured {
+// check it. The record is returned with them.
+func discoverOrphanCandidates(ctx context.Context, k8sClient *kubernetes.Client, name, namespace string, instanceLog *log.Logger) (*inventory.Record, []*unstructured.Unstructured) {
 	// Orphan detection reads status.inventory from the ModuleInstance CR.
 	inv, invErr := inventory.GetRecord(ctx, k8sClient, name, namespace)
 	if invErr != nil {
 		instanceLog.Debug("could not read inventory for diff", "error", invErr)
-		return nil
+		return nil, nil
 	}
 	if inv == nil {
-		return nil
+		return nil, nil
 	}
 	live, _, unreadable, discoverErr := inventory.DiscoverResourcesFromInventory(ctx, k8sClient, inv)
 	if discoverErr != nil {
 		instanceLog.Debug("inventory discovery failed", "error", discoverErr)
-		return nil
+		return inv, nil
 	}
 	if n := len(unreadable); n > 0 {
 		query.WarnUnreadable(instanceLog, unreadable)
 		instanceLog.Warn(fmt.Sprintf("orphan detection could not check %d tracked resource(s)", n))
 	}
-	return live
+	return inv, live
 }

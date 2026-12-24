@@ -1,0 +1,118 @@
+package query
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+
+	"github.com/open-platform-model/cli/internal/cmdutil"
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/output"
+)
+
+// controllerRecord is a controller-managed instance at generation 2 with one
+// healthy tracked ServiceAccount.
+func controllerRecord(conditions ...inventory.Condition) *inventory.Record {
+	return &inventory.Record{
+		Name: "demo", Namespace: "apps", Owner: inventory.OwnerController,
+		ModulePath: "a.example/m@v0", ModuleVersion: "v0.2.0", LastAppliedVersion: "v0.1.0",
+		Generation: 2, ObservedGeneration: 2, Conditions: conditions,
+		Inventory: inventory.Inventory{Entries: []k8sinventory.Entry{entryOf("", "ServiceAccount", "runner")}},
+	}
+}
+
+func ready(status, reason string, generation int64) inventory.Condition {
+	return inventory.Condition{Type: "Ready", Status: status, Reason: reason, Message: "the message", ObservedGeneration: generation}
+}
+
+func statusOf(t *testing.T, rec *inventory.Record, format output.Format) (string, error) {
+	t.Helper()
+	client := makeCRClient(namedObject("v1", "ServiceAccount", "runner"))
+	live, missing, unreadable, err := inventory.DiscoverResourcesFromInventory(context.Background(), client, rec)
+	require.NoError(t, err)
+	captureLog(t)
+	opts := BuildStatusOptions("apps", &cmdutil.InstanceSelectorFlags{InstanceName: rec.Name}, format, false, rec, live, missing, unreadable)
+	var runErr error
+	out := captureStdout(t, func() { runErr = PrintInstanceStatus(context.Background(), client, opts, "demo") })
+	return ansiEscape.ReplaceAllString(out, ""), runErr
+}
+
+func assertNotReady(t *testing.T, err error) {
+	t.Helper()
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
+}
+
+func TestStatus_TheControllerConditionDecidesTheHeadline(t *testing.T) {
+	out, err := statusOf(t, controllerRecord(ready("False", "RenderFailed", 2)), output.FormatTable)
+	assertNotReady(t, err)
+	assert.Contains(t, out, "Status:     NotReady")
+	assert.Contains(t, out, "Reason:     RenderFailed: the message")
+	assert.Contains(t, out, "v0.1.0 applied, v0.2.0 wanted")
+
+	out, err = statusOf(t, controllerRecord(ready("False", "RenderFailed", 2)), output.FormatJSON)
+	assertNotReady(t, err)
+	assert.Contains(t, out, `"aggregateStatus": "NotReady"`)
+	assert.Contains(t, out, `"reason": "RenderFailed"`)
+
+	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+	rec.LastAppliedVersion = "v0.2.0"
+	out, err = statusOf(t, rec, output.FormatTable)
+	require.NoError(t, err)
+	assert.Contains(t, out, "Status:     Ready")
+	assert.NotContains(t, out, "Reason:")
+}
+
+func TestStatus_AnOlderConditionIsNotTheTruth(t *testing.T) {
+	out, err := statusOf(t, controllerRecord(ready("True", "ReconciliationSucceeded", 1)), output.FormatTable)
+	assertNotReady(t, err)
+	assert.Contains(t, out, "waiting for the controller")
+	assert.Contains(t, out, "(about an earlier spec)")
+}
+
+func TestStatus_NeverAppliedIsNotReadyNotNotFound(t *testing.T) {
+	rec := controllerRecord(ready("False", "RenderFailed", 2))
+	rec.Inventory.Entries = nil
+	rec.LastAppliedVersion = ""
+
+	out, err := statusOf(t, rec, output.FormatTable)
+	assertNotReady(t, err)
+	assert.Contains(t, out, "0 total")
+	assert.Contains(t, out, "Ready=False RenderFailed: the message")
+	assert.Contains(t, out, "v0.2.0 wanted, never applied")
+}
+
+func TestStatus_AnEmptyInstanceOfTheCLIIsReady(t *testing.T) {
+	rec := controllerRecord()
+	rec.Owner, rec.Inventory.Entries = inventory.OwnerCLI, nil
+
+	out, err := statusOf(t, rec, output.FormatTable)
+	require.NoError(t, err)
+	assert.Contains(t, out, "0 total")
+}
+
+func TestList_ShowsTheControllerVerdict(t *testing.T) {
+	client := makeCRClient(namedObject("v1", "ServiceAccount", "runner"))
+	captureLog(t)
+	failed := controllerRecord(ready("False", "RenderFailed", 2))
+	waiting := controllerRecord(ready("True", "ReconciliationSucceeded", 1))
+
+	summaries := EvaluateInstanceHealth(context.Background(), client, []*inventory.Record{failed, waiting}, 1, false)
+
+	assert.Equal(t, "NotReady", summaries[0].Status)
+	assert.Equal(t, "RenderFailed", summaries[0].Reason)
+	assert.Equal(t, "v0.1.0", summaries[0].AppliedVersion)
+	assert.Equal(t, "v0.2.0", summaries[0].Version)
+	assert.Equal(t, "NotReady", summaries[1].Status)
+	assert.Equal(t, "waiting for the controller", summaries[1].Reason)
+
+	out := ansiEscape.ReplaceAllString(captureStdout(t, func() { renderInstanceListTable(summaries, false, false) }), "")
+	assert.Contains(t, out, "v0.2.0 (applied v0.1.0)")
+	assert.Contains(t, out, "RenderFailed")
+}

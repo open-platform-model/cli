@@ -122,3 +122,14 @@ func conditionsFromUnstructured(obj *unstructured.Unstructured) []Condition {
 	}
 	return conditions
 }
+
+// Stale reports whether c describes an earlier generation of the instance
+// than its spec has now. A condition that states no observedGeneration of its
+// own is attributed to status.observedGeneration.
+func (r *Record) Stale(c *Condition) bool {
+	observed := c.ObservedGeneration
+	if observed == 0 {
+		observed = r.ObservedGeneration
+	}
+	return observed < r.Generation
+}

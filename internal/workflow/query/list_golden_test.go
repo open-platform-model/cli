@@ -227,8 +227,8 @@ func TestEvaluateInstanceHealth_Aggregate(t *testing.T) {
 		},
 		{
 			name:       "empty inventory",
-			wantStatus: "Unknown", wantReady: 0, wantTotal: 0,
-			wantColumn: "Unknown (0/0)",
+			wantStatus: "Ready", wantReady: 0, wantTotal: 0,
+			wantColumn: "Ready (0/0)",
 		},
 	}
 	for _, tc := range tests {
@@ -238,7 +238,7 @@ func TestEvaluateInstanceHealth_Aggregate(t *testing.T) {
 				forbidConfigMapGets(t, client)
 			}
 			captureLog(t)
-			inv := &inventory.Record{Name: "demo", Namespace: "apps", Inventory: inventory.Inventory{Entries: tc.entries}}
+			inv := &inventory.Record{Name: "demo", Namespace: "apps", Owner: inventory.OwnerCLI, Inventory: inventory.Inventory{Entries: tc.entries}}
 
 			summaries := EvaluateInstanceHealth(context.Background(), client, []*inventory.Record{inv}, 1, false)
 			require.Len(t, summaries, 1)

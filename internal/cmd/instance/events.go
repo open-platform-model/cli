@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
@@ -26,7 +27,8 @@ func NewInstanceEventsCmd(cfg *config.GlobalConfig) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "events <file|name|uuid>",
 		Short: "Show events for an instance",
-		Long: `Show Kubernetes events for all resources belonging to an OPM instance.
+		Long: `Show Kubernetes events for all resources belonging to an OPM instance, and
+those of its ModuleInstance.
 
 Arguments:
   file         Path to an instance.cue file or directory containing one.
@@ -83,7 +85,7 @@ func runInstanceEvents(ctx context.Context, identifier string, cfg *config.Globa
 		return err
 	}
 
-	_, liveResources, _, unreadable, err := query.ResolveInventory(ctx, k8sClient, target.Selector, target.Namespace, instanceLog)
+	inv, liveResources, _, unreadable, err := query.ResolveInventory(ctx, k8sClient, target.Selector, target.Namespace, instanceLog)
 	if err != nil {
 		return err
 	}
@@ -93,6 +95,7 @@ func runInstanceEvents(ctx context.Context, identifier string, cfg *config.Globa
 	eventsOpts.InstanceName = target.Selector.InstanceName
 	eventsOpts.InstanceID = target.Selector.InstanceID
 	eventsOpts.InventoryLive = liveResources
+	eventsOpts.InstanceUID = types.UID(inv.UID)
 
 	if watchMode {
 		return query.WatchEvents(ctx, k8sClient, eventsOpts, logName)
