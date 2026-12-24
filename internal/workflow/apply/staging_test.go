@@ -60,8 +60,8 @@ func fooCRD() *unstructured.Unstructured {
 
 // A CustomResourceDefinition that never becomes established within --timeout
 // fails the command before the second stage, and the apply neither prunes the
-// stale entry of the recorded inventory nor writes the ModuleInstance.
-func TestExecute_CRDNotEstablishedSkipsPruneAndInventoryWrite(t *testing.T) {
+// stale entry of the recorded inventory, and records what it applied.
+func TestExecute_CRDNotEstablishedSkipsPruneAndRecords(t *testing.T) {
 	ctx := context.Background()
 	withReleasedCLIVersion(t)
 	prev := kubernetes.WaitPollInterval
@@ -145,5 +145,5 @@ func TestExecute_CRDNotEstablishedSkipsPruneAndInventoryWrite(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Equal(t, []string{"customresourcedefinitions"}, patched, "the second stage (the ConfigMap) is never applied")
-	assert.Empty(t, mutations, "no prune delete and no ModuleInstance write")
+	assert.Equal(t, []string{"patch moduleinstances"}, mutations, "no prune delete; the record of what was applied is written")
 }

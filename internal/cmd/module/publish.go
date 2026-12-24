@@ -24,10 +24,19 @@ runs the publish gates, prints the resolved plan, and pushes. What is
 published is the module directory as it is on disk, zipped by CUE's module
 machinery: the command checks no git state, so commit first.
 
---version fills an open identity Version by writing it into
-identity/identity.cue just before the push (never on --dry-run), and the
-zip carries that written file. It asserts a declared Version and never
-overwrites one.
+Every file of the directory is uploaded, except version control
+directories, nested modules (a directory with its own cue.mod) and
+cue.mod/local-module.cue. The plan lists each file and the total size. A
+symbolic link is never uploaded: a publish refuses one that the tree loads
+through (an embedded file, or CUE in a package that is loaded) and lists
+the others as left out. It also refuses a file that looks like a secret
+(.env, .env.*, .envrc, an SSH private key; .env.example and the like and an
+embedded environment file pass), and a tree whose kind is not the one the
+command publishes. To keep a file out, move it out of the directory.
+
+--version fills an open identity Version: the uploaded identity/identity.cue
+holds it, and it is written into the working tree once the push has
+succeeded. It asserts a declared Version and never overwrites one.
 
 Exit codes: 0 published (or dry-run GO), 2 refused or no registry
 configured, 3 a registry operation failed (unreachable, or another

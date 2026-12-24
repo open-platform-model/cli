@@ -107,6 +107,16 @@ func useModuleDepsPlatformHelp(c *cobra.Command) {
 	c.Flags().Lookup("platform").Usage = moduleDepsPlatformHelp
 }
 
+// configNamespace is the namespace that module build, vet and apply take from
+// the config file: kubernetes.namespace when neither the flag nor
+// OPM_NAMESPACE names one, else "" so that those decide.
+func configNamespace(k *config.ResolvedKubernetesConfig) string {
+	if k.Namespace.Source == config.SourceConfig {
+		return k.Namespace.Value
+	}
+	return ""
+}
+
 // versionFlagHelp is the --version usage text of module build and apply.
 const versionFlagHelp = "Version of a published module: vN takes the newest in major N, X.Y.Z pins (default: highest major on this CLI's core)"
 
@@ -136,6 +146,7 @@ func runModuleBuild(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Published:      moduleArg.Published,
 		ValuesFiles:    rf.Values,
 		Name:           rf.InstanceName,
+		Namespace:      configNamespace(k8sConfig),
 		PlatformFlag:   rf.Platform, // else the module's own deps; never the cluster
 		SkipUnprovided: rf.SkipUnprovided,
 		K8sConfig:      k8sConfig,

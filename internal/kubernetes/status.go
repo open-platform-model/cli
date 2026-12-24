@@ -65,6 +65,18 @@ type StatusOptions struct {
 	// which is not healthy, so the instance is not ready.
 	UnreadableResources []UnreadableResource
 
+	// Recorded says that a ModuleInstance record was read, so that tracking
+	// no resource is a state of the instance and not "not found".
+	Recorded bool
+
+	// Controller is the controller's verdict on a controller-managed
+	// instance; nil for one the CLI applies.
+	Controller *ControllerStatus
+
+	// Unfinished says that the last apply of the CLI did not finish, so that
+	// what the record lists is not the whole instance.
+	Unfinished bool
+
 	// Wide enables extraction of workload-specific wide info (replicas, image).
 	Wide bool
 
@@ -135,6 +147,11 @@ type StatusResult struct {
 	AggregateStatus health.Status `json:"aggregateStatus" yaml:"aggregateStatus"`
 	// Summary contains aggregate resource counts.
 	Summary statusSummary `json:"summary" yaml:"summary"`
+	// Controller is what the controller reports about a controller-managed
+	// instance.
+	Controller *ControllerStatus `json:"controller,omitempty" yaml:"controller,omitempty"`
+	// LastApplyUnfinished says that the last apply of the CLI did not finish.
+	LastApplyUnfinished bool `json:"lastApplyUnfinished,omitempty" yaml:"lastApplyUnfinished,omitempty"`
 }
 
 // GetInstanceStatus evaluates health for all resources tracked in opts.InventoryLive.
@@ -156,7 +173,7 @@ func GetInstanceStatus(ctx context.Context, client *Client, opts StatusOptions) 
 	)
 
 	// Return error when no resources found (and no missing or unreadable resources to show)
-	if len(resources) == 0 && len(opts.MissingResources) == 0 && len(opts.UnreadableResources) == 0 {
+	if !opts.Recorded && len(resources) == 0 && len(opts.MissingResources) == 0 && len(opts.UnreadableResources) == 0 {
 		return nil, &noResourcesFoundError{
 			InstanceName: opts.InstanceName,
 			InstanceID:   opts.InstanceID,
@@ -206,6 +223,20 @@ func GetInstanceStatus(ctx context.Context, client *Client, opts StatusOptions) 
 		statuses[i] = r.Status
 	}
 	aggregate, ready, total := health.Aggregate(statuses, 0)
+	if total == 0 && opts.Recorded {
+		// An instance with nothing to run lacks nothing.
+		aggregate = health.Ready
+	}
+	// The controller's verdict on the instance outranks the health of what it
+	// applied earlier.
+	if opts.Controller != nil && !opts.Controller.OK() {
+		aggregate = health.NotReady
+	}
+	if opts.Unfinished {
+		aggregate = health.NotReady
+		result.LastApplyUnfinished = true
+	}
+	result.Controller = opts.Controller
 	result.AggregateStatus = aggregate
 	result.Summary = statusSummary{Total: total, Ready: ready, NotReady: total - ready}
 
@@ -305,8 +336,8 @@ func formatStatusWide(result *StatusResult) string {
 func formatStatusHeader(result *StatusResult) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Instance:    %s\n", output.StyleNoun(result.InstanceName))
-	if result.Version != "" {
-		fmt.Fprintf(&sb, "Version:    %s\n", result.Version)
+	if version := headerVersion(result); version != "" {
+		fmt.Fprintf(&sb, "Version:    %s\n", version)
 	}
 	if result.Owner != "" {
 		fmt.Fprintf(&sb, "Owner:      %s\n", result.Owner)
@@ -318,6 +349,10 @@ func formatStatusHeader(result *StatusResult) string {
 		fmt.Fprintf(&sb, ", %d not ready", result.Summary.NotReady)
 	}
 	sb.WriteString(")\n")
+	writeControllerVerdict(&sb, result.Controller)
+	if result.LastApplyUnfinished {
+		fmt.Fprintf(&sb, "Reason:     %s\n", UnfinishedApply)
+	}
 	if result.Owner != "" && result.Owner != "cli" {
 		sb.WriteString("Note:      controller-managed instance; the controller reconciles it. " +
 			"'opm instance apply' edits its spec and 'opm instance delete' removes it, both via the controller\n")

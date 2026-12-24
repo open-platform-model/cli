@@ -53,10 +53,19 @@ func Upsert(path, host, user, secret string) error {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 
+	// A JSON null unmarshals into a nil map: an empty file or an empty
+	// auths, to be filled like any other.
+	if top == nil {
+		top = map[string]json.RawMessage{}
+	}
+
 	auths := map[string]json.RawMessage{}
 	if raw, ok := top["auths"]; ok {
 		if err := json.Unmarshal(raw, &auths); err != nil {
 			return fmt.Errorf("%s: auths is not a JSON object, refusing to rewrite it: %w", path, err)
+		}
+		if auths == nil {
+			auths = map[string]json.RawMessage{}
 		}
 	}
 

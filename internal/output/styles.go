@@ -54,6 +54,13 @@ const (
 	StatusConfigured = "configured"
 	StatusUnchanged  = "unchanged"
 	StatusDeleted    = "deleted"
+	// StatusPruned marks a stale object an apply deleted.
+	StatusPruned = "pruned"
+	// StatusWouldCreate, StatusWouldConfigure and StatusWouldDelete are what
+	// a dry run says of an object the real run creates, changes or deletes.
+	StatusWouldCreate    = "would create"
+	StatusWouldConfigure = "would configure"
+	StatusWouldDelete    = "would delete"
 	// StatusLeftBehind marks an object prune or delete declined to remove:
 	// a protected kind, or one that no longer belongs to the instance.
 	StatusLeftBehind = "left behind"
@@ -101,7 +108,7 @@ func statusStyle(status string) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(ColorYellow)
 	case StatusUnchanged, StatusKept:
 		return lipgloss.NewStyle().Faint(true)
-	case StatusDeleted:
+	case StatusDeleted, StatusPruned:
 		return lipgloss.NewStyle().Foreground(colorRed)
 	case StatusLeftBehind, StatusTerminating, StatusWouldSkip, StatusWouldKeep, StatusWouldLetGo:
 		return lipgloss.NewStyle().Foreground(ColorYellow)
@@ -129,7 +136,7 @@ func statusIcon(status string) string {
 		return "~"
 	case StatusUnchanged, StatusKept:
 		return "="
-	case StatusDeleted:
+	case StatusDeleted, StatusPruned:
 		return "-"
 	case StatusLeftBehind, StatusTerminating, StatusWouldRefuse, StatusWouldSkip, StatusWouldKeep, StatusWouldLetGo, StatusCannotCheck:
 		return "!"

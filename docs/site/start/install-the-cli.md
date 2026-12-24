@@ -180,15 +180,52 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.2.0
 
-Check these if you scaffold modules from a script.
+No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.
 
+**Apply and status**
+
+- **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
+- **Ctrl-C and SIGTERM during an apply now end with exit code 1,** after the record is written, not with 130 or 143. That is so during `--wait` too. A second Ctrl-C ends the process at once.
+- **`--no-prune` keeps the skipped resources on record,** those that are still the instance's. A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
+- **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
+- **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
+- **`module build`, `module vet` and `module apply` use `kubernetes.namespace` of the config file** when you pass no `-n` and set no `OPM_NAMESPACE`. Before, they used `default`. If the file names another namespace than `default` and the app runs in `default`, `module apply` exits with code 2 and writes nothing. Pass `-n default` to update the app that runs, or `-n <namespace>` to install a new one. If the app runs in both, a plain apply now updates the one in the namespace of the config file. If that namespace does not exist yet, add `--create-namespace`.
+- **A controller-managed instance that the controller reports as failed is now `NotReady`.** `opm instance status` exits 2 with the reason, also while the resources of an earlier apply run well, and while the controller has not yet reconciled the latest change. A suspended instance is `NotReady` too.
+- **An instance whose last apply by the CLI did not finish is `NotReady`,** and `status` says so and exits 2. Run the apply again.
+- **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
+- **`opm instance diff` says what apply does with each orphan,** for example that a volume claim is kept. It accepts `--no-prune` and `--delete-data`.
+
+**Delete**
+
+- **Deleting a provider that other instances use is refused** with exit code 2, and the refusal names them, also when the instance is controller-managed without `spec.prune`. Delete those instances first, or pass `--force-provider`. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
+- **Every delete reads one `TransformerRegistration`, the one of the instance's name.** If you may not read it, the delete says that it could not check and goes on. Any other failed read stops the delete before anything is removed.
+- **Deleting a provider that the CLI applies removes its `TransformerRegistration` too,** if you may delete it. If you may not, the delete says what stays and how to remove it.
+
+**Values files**
+
+- **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
+  - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
+  - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
+  - A field beside `values` in a JSON or YAML file is an error. In a CUE file it is a warning when nothing uses it.
+
+**Publish**
+
+- **A publish refuses more.** It refuses a file that looks like a secret (`.env`, `.env.*`, `.envrc`, an SSH private key) and a module published as a catalog. `.env.example` and the like pass, and so does an environment file that the module embeds. A private key is refused even when the module embeds it. Move any other such file out of the directory. Look at a version you published before: everyone who can read it can read its files.
+- **Symbolic links.** A publish never uploaded a link. It now refuses one that the module loads through (an embedded file, or CUE in a package that the module loads; in a catalog, every `.cue` file and directory with CUE files): replace it with a copy. Other links still publish, and the plan lists them as left out.
+- **A publish judges what it uploads.** With `--skip-override-check`, a publish is now refused when the module does not load without the local replacement, for example when the replaced dependency is not published yet. Publish the dependency first.
+- **The publish plan lists the files.** Every publish and dry run prints each file it uploads and the total size.
+- **One version rule.** `opm module version set`, `opm catalog version set`, `opm module vet` and a publish refuse a version with build metadata (`+build`) or leading zeros. `version set` also refuses a version outside the major of the module path. To move to the next major, change the module path first.
+
+**Config and scripts**
+
+- **`opm config init` and `opm config vet` use the file you name.** With `--config` or `OPM_CONFIG` set, `init` writes that file (before, it wrote `~/.opm/config.cue`), and `vet` checks it.
+- **A mistyped subcommand fails.** `opm module vett` exits 1 and names the nearest command. Before, it printed help and exited 0.
+- **An argument that no command reads is an error.** `opm config vet ci.cue` and `opm version junk` exit 1. To check a file, use `opm config vet --config ci.cue`.
 - **`opm module init` does not nest.** In a directory that already holds an OPM module (`identity/identity.cue`), `opm module init <path>` is refused. To repair that module, add `--dir .`. To create another module there all the same, add `--dir <name>`. A plain CUE module at the top of a repository changes nothing. It is refused too in a folder whose `cue.mod/module.cue` already names the path you give; add `--dir .` to repair it.
 - **A scaffold starts in the major of its path.** A `@v2` path gives version `2.0.0`. Before, it gave `0.1.0`, which failed vet.
 - **Some names are refused at the start:** a CUE keyword such as `if`, `identity`, more than 63 characters, and a major such as `@v01`.
-
-### 1.1.1
-
-No command changes. To build the CLI from source, you need Go 1.27.5 or newer.
+- **A registry that never answers is an error after one minute.** Older versions waited for ever. The error names the registry.
+- **To build the CLI from source, you need Go 1.27.5 or newer.**
 
 ### 1.1.0
 

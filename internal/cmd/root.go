@@ -50,6 +50,14 @@ The help of a command states where it differs, for example
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Annotations[cmdutil.SkipConfigLoadAnnotation] == "true" {
+				// These commands resolve and read the config file
+				// themselves, so they need the flags that say which.
+				cfg.Flags = config.GlobalFlags{
+					Config:     configFlag,
+					Registry:   registryFlag,
+					Verbose:    verboseFlag,
+					Timestamps: timestampsFlag,
+				}
 				output.SetupLogging(output.LogConfig{Verbose: verboseFlag})
 				return nil
 			}

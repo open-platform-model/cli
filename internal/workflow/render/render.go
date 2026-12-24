@@ -68,6 +68,7 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 		printValidationError(err)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
+	WarnIgnoredFields(k, sources...)
 	inst, err := k.AcquireInstanceFromDir(ctx, instanceDir, sources...)
 	if err != nil {
 		// What the package is decides, not its file names: a module package

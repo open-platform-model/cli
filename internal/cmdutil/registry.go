@@ -21,10 +21,9 @@ func NoRegistryError(cfg *config.GlobalConfig, op string, err error) error {
 	if err == nil || cfg == nil || config.RegistryConfigured(cfg.Registry) {
 		return nil
 	}
-	return &opmexit.ExitError{
-		Code: opmexit.ExitValidationError,
-		Err:  config.NewNoRegistryError(op, cfg.ConfigPath, err),
-	}
+	noRegistry := config.NewNoRegistryError(op, cfg.ConfigPath, err)
+	noRegistry.ConfigFlag = cfg.Flags.Config
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: noRegistry}
 }
 
 // UnservedError returns NoRegistryError for a refusal that says a registry
