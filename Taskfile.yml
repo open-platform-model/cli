@@ -390,7 +390,7 @@ tasks:
       - golangci-lint run ./...
 
   lint:config:
-    desc: Verify .golangci.yml against the committed schema, and that .golangci-lint-version, the schema and the workflows agree (offline)
+    desc: Verify .golangci.yml, and that .golangci-lint-version, the installed linter and the workflows agree (offline)
     cmds:
       - bash .github/scripts/lint-config-check.sh
 

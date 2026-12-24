@@ -101,7 +101,7 @@ openspec/                  specs, active changes and archive
 | `task build` / `task build:all` / `task install` | Build `bin/opm` / cross-compile / install with version ldflags | Run the tool |
 | `task fmt` / `task vet` / `task tidy` / `task generate` | `go fmt` and `goimports` / `go vet` / `go mod tidy` / `go generate` | After a Go edit |
 | `task lint` | `task lint:config`, then `golangci-lint run ./...` | Before you finish |
-| `task lint:config` | Verify `.golangci.yml` against the committed schema, offline | After a lint config or version change |
+| `task lint:config` | Verify `.golangci.yml` with the linter's own schema, offline | After a lint config or version change |
 | `task lint:fix` | `golangci-lint run --fix` | Lint findings that auto-fix |
 | `task cite-lint` | Refuse a decision number or lone enhancement id in a comment | After a comment edit |
 | `task openspec:check` | `openspec validate --all --strict` | After a spec or change edit |

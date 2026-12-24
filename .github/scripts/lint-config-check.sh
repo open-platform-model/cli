@@ -2,16 +2,14 @@
 # Linter configuration check, offline. It replaces the configuration check
 # of golangci/golangci-lint-action, which downloads the JSON schema from
 # golangci-lint.run on every run and failed the required Lint job when that
-# download timed out. The same command, golangci-lint config verify, runs
-# here against the schema committed under .github/golangci-lint/.
+# download timed out. golangci-lint config verify of the installed linter
+# runs here instead, against the schema built into its binary.
 #
 # One file, .golangci-lint-version, names the linter version CI installs.
-# This check refuses a tree where that file, the committed schema, its
-# checksum and the workflows' use of the action disagree:
+# This check refuses a tree where that file, the installed linter and the
+# workflows' use of the action disagree:
 #
 #   - .golangci-lint-version is vX.Y.Z;
-#   - .github/golangci-lint/golangci.vX.Y.jsonschema.json exists, is the
-#     only schema there, and matches .github/golangci-lint/SHA256SUMS;
 #   - every use of the action in .github/workflows/ is pinned to one commit
 #     SHA, reads the version file (version-file, never version) and has its
 #     own configuration check off (verify: false), and its workflow runs
@@ -19,16 +17,13 @@
 #   - go.mod has no golangci-lint line (the action reads one before the
 #     version file);
 #   - the installed golangci-lint is of the same X.Y (a patch difference is
-#     allowed: the schema is per minor line);
-#   - golangci-lint config verify --schema <file> passes for .golangci.yml.
+#     allowed);
+#   - golangci-lint config verify passes for .golangci.yml.
 #
 # The linter runs with its proxy variables set to a closed local port, so a
 # run that reaches for the network fails at once.
 #
-# The schema is jsonschema/golangci.jsonschema.json of
-# github.com/golangci/golangci-lint at the tag the version file names (the
-# file golangci-lint.run serves as golangci.vX.Y.jsonschema.json). To move
-# the linter: references/lint-config.md.
+# To move the linter: references/lint-config.md.
 #
 # Usage: lint-config-check.sh [--root DIR]
 #
@@ -53,7 +48,6 @@ fi
 cd "$root"
 
 version_file=.golangci-lint-version
-schema_dir=.github/golangci-lint
 action=golangci/golangci-lint-action
 script=.github/scripts/lint-config-check.sh
 
@@ -73,31 +67,6 @@ else
     minor=${BASH_REMATCH[1]}
   else
     fail "$version_file holds '$version'; want vX.Y.Z"
-  fi
-fi
-
-# The committed schema and its checksum.
-schema=""
-if [ -n "$minor" ]; then
-  schema=$schema_dir/golangci.v$minor.jsonschema.json
-  if [ ! -f "$schema" ]; then
-    fail "$schema is missing: $version_file names $version, so commit the schema of the v$minor line"
-    schema=""
-  fi
-  for f in "$schema_dir"/*.jsonschema.json; do
-    [ -e "$f" ] || continue
-    [ "$f" = "$schema_dir/golangci.v$minor.jsonschema.json" ] || fail "$f is not the schema of $version; remove it"
-  done
-  if [ -n "$schema" ]; then
-    want=$(basename "$schema")
-    if [ ! -f "$schema_dir/SHA256SUMS" ]; then
-      fail "$schema_dir/SHA256SUMS is missing"
-    elif [ "$(awk 'NF' "$schema_dir/SHA256SUMS" | wc -l)" -ne 1 ] ||
-      [ "$(awk 'NF {print $2}' "$schema_dir/SHA256SUMS")" != "$want" ]; then
-      fail "$schema_dir/SHA256SUMS must hold one line, for $want"
-    elif ! (cd "$schema_dir" && sha256sum --check --status SHA256SUMS); then
-      fail "$schema does not match $schema_dir/SHA256SUMS"
-    fi
   fi
 fi
 
@@ -177,11 +146,11 @@ elif [ -n "$minor" ]; then
   have=$(golangci-lint version --short 2>/dev/null || true)
   if [[ ! "$have" =~ ^v?${minor//./\\.}\. ]]; then
     fail "installed golangci-lint is '$have' but $version_file names $version; install a v$minor release"
-  elif [ -n "$schema" ]; then
+  else
     HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 \
       https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 NO_PROXY='' no_proxy='' \
-      golangci-lint config verify --schema "$schema" ||
-      fail ".golangci.yml does not pass golangci-lint config verify against $schema"
+      golangci-lint config verify --config .golangci.yml ||
+      fail ".golangci.yml does not pass golangci-lint config verify of $version"
   fi
 fi
 
@@ -189,4 +158,4 @@ if [ "$problems" -gt 0 ]; then
   echo "lint-config: $problems problem(s)" >&2
   exit 1
 fi
-echo "lint-config: ok ($version, $schema, no network)"
+echo "lint-config: ok ($version, no network)"

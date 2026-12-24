@@ -105,9 +105,9 @@ func (r *DiffResult) SummaryLine() string {
 	return strings.Join(parts, ", ")
 }
 
-// comparer wraps the diff comparison logic. It uses dyff by default but
+// Comparer wraps the diff comparison logic. It uses dyff by default but
 // can be replaced with a different implementation.
-type comparer interface {
+type Comparer interface {
 	// Compare compares two YAML documents and returns a human-readable diff.
 	// Returns empty string if there are no differences.
 	Compare(rendered, live *unstructured.Unstructured) (string, error)
@@ -116,8 +116,8 @@ type comparer interface {
 // dyffComparer is the default comparer implementation using homeport/dyff.
 type dyffComparer struct{}
 
-// NewComparer creates a new comparer using dyff.
-func NewComparer() comparer {
+// NewComparer creates a new Comparer using dyff.
+func NewComparer() Comparer {
 	return &dyffComparer{}
 }
 
@@ -358,7 +358,7 @@ type DiffOptions struct {
 // returned in DiffResult.Errors and the remaining resources are still compared; the caller must
 // not report a result with Errors as free of differences.
 // instanceName is unused but kept for caller context (logging reserved for future use).
-func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, comparer comparer, opts ...DiffOptions) (*DiffResult, error) {
+func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, comparer Comparer, opts ...DiffOptions) (*DiffResult, error) {
 	var diffOpts DiffOptions
 	if len(opts) > 0 {
 		diffOpts = opts[0]
