@@ -592,7 +592,7 @@ func formatTreeTable(result *TreeResult, colored bool) string {
 	if result.Instance.Module != "" {
 		mod := result.Instance.Module
 		if result.Instance.Version != "" {
-			mod += "@" + result.Instance.Version
+			mod += ", version " + result.Instance.Version
 		}
 		header += " (" + mod + ")"
 	}

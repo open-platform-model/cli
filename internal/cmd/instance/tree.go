@@ -90,7 +90,6 @@ func runInstanceTree(ctx context.Context, identifier string, cfg *config.GlobalC
 
 	k8sClient, err := cmdutil.NewK8sClient(target.K8sConfig, cfg.Log.Kubernetes.APIWarnings)
 	if err != nil {
-		instanceLog.Error("connecting to cluster", "error", err)
 		return err
 	}
 

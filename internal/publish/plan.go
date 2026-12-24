@@ -73,27 +73,34 @@ func (p *Plan) Render() string {
 	p.renderFiles(&b, row)
 	p.renderLeftOut(&b, row)
 
+	p.renderVerdict(&b)
+	return b.String()
+}
+
+// renderVerdict closes the plan: GO, INCOMPLETE or REFUSED.
+func (p *Plan) renderVerdict(b *strings.Builder) {
 	// A catalog's registry work is done only when the compatibility walk
 	// finished too — a walk aborted mid-flight must not render the GO the
 	// gates never finished earning.
 	registryDone := p.RegistryChecked && (p.Kind != KindCatalog || p.CompatChecked)
 
 	switch {
+	case p.Go() && registryDone && p.DryRun:
+		fmt.Fprintf(b, "\n  GO (dry run): a publish would push %s:%s; nothing was pushed\n", p.RegistryRepo, p.Tag)
 	case p.Go() && registryDone:
-		fmt.Fprintf(&b, "\n  GO — pushing %s:%s\n", p.RegistryRepo, p.Tag)
+		fmt.Fprintf(b, "\n  GO — pushing %s:%s\n", p.RegistryRepo, p.Tag)
 	case p.Go():
 		// Every local gate passed but the already-published lookup never
 		// completed (registry unreachable): a GO here would be a verdict the
 		// gates never finished earning.
-		fmt.Fprintf(&b, "\n  INCOMPLETE — every local gate passed, but the registry could not be\n  reached for the already-published check; nothing was pushed\n")
+		fmt.Fprintf(b, "\n  INCOMPLETE — every local gate passed, but the registry could not be\n  reached for the already-published check; nothing was pushed\n")
 	default:
 		noun := "refusal"
 		if len(p.Refusals) != 1 {
 			noun = "refusals"
 		}
-		fmt.Fprintf(&b, "\n  REFUSED — %d %s\n", len(p.Refusals), noun)
+		fmt.Fprintf(b, "\n  REFUSED — %d %s\n", len(p.Refusals), noun)
 	}
-	return b.String()
 }
 
 // compatDevExemptRow is the compat row for a dev build (enhancement 0011): the gate ran,

@@ -144,7 +144,9 @@ func TestExecuteInstanceDelete_DeleteDataDeletesClaims(t *testing.T) {
 	assert.NotEmpty(t, lineWith(out, "PersistentVolumeClaim/apps/data", output.StatusDeleted), out)
 	assert.Empty(t, lineWith(out, "PersistentVolumeClaim/apps/data", output.StatusKept), out)
 	assert.NotContains(t, out, "kubectl delete pvc")
-	assert.Contains(t, out, "all resources have been deleted")
+	// Without --wait nothing was checked to be gone, so it does not say so.
+	assert.Contains(t, out, "the cluster accepted the delete of every resource")
+	assert.NotContains(t, out, "all resources have been deleted")
 }
 
 // A dry run lists the claim as kept and says how many a real run would keep;

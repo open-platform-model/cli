@@ -137,7 +137,6 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 	// cluster Platform CR by default (enhancement 0006).
 	k8sClient, err := cmdutil.NewK8sClient(k8sConfig, cfg.Log.Kubernetes.APIWarnings)
 	if err != nil {
-		output.Error("connecting to cluster", "error", err)
 		return err
 	}
 
