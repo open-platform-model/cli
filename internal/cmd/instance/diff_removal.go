@@ -47,7 +47,7 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 	set(removal.Protected, "left behind: "+kubernetes.ProtectedKindReason)
 	set(removal.KeptClaims, fateClaim)
 
-	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID)
+	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
 	for i := range leftBehind {
 		set([]k8sinventory.Entry{leftBehind[i].Entry}, "left behind: "+leftBehind[i].Reason)
 	}

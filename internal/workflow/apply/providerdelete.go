@@ -233,9 +233,12 @@ func ReleaseClaims(ctx context.Context, client *kubernetes.Client, rec *inventor
 	for _, claim := range claims {
 		name := claim.GetName()
 		gvk := claim.GroupVersionKind()
+		// A copy, because the finalizer removal below needs the claim as read.
+		judged := claim.DeepCopy()
+		kubernetes.AsOwnedBy(judged, rec.PreviousInstanceUUID, rec.InstanceUUID)
 		verdict := ownership.CanDelete(ownership.DeleteInput{
 			Object:       ownership.Object{Group: gvk.Group, Kind: gvk.Kind, Name: name},
-			Live:         claim,
+			Live:         judged,
 			InstanceUUID: rec.InstanceUUID,
 		})
 		if !verdict.Proceed() {
