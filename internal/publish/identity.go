@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"cuelang.org/go/cue"
+
+	"github.com/open-platform-model/cli/internal/cueedit"
 )
 
 // identityFieldNames are the schema-fixed paths publish reads, per
@@ -103,6 +105,14 @@ func resolveVersion(p *Plan, opts Options) {
 	}
 
 	flag := opts.VersionFlag
+	effective := flag
+	if ver.State == StateConcrete {
+		effective = ver.Value
+	}
+	if effective != "" && !gateVersionForm(p, effective, ver.Pos) {
+		return
+	}
+
 	switch {
 	case ver.State == StateConcrete && flag != "" && flag != ver.Value:
 		p.refuse(Refusal{
@@ -121,9 +131,9 @@ func resolveVersion(p *Plan, opts Options) {
 			p.TagSource += " (default)"
 		}
 	case flag != "":
-		// Open + flag: the fill writes the working tree (enhancement 0011) — an in-memory
-		// overlay would publish bytes the tree does not hold. Push performs
-		// the write; the plan records it.
+		// Open + flag: the fill is written into the staged copy that is
+		// uploaded, and into the working tree once the push has succeeded
+		// (enhancement 0011). The plan records it.
 		ver.Filled = true
 		ver.Value = flag
 		p.FillVersion = flag
@@ -143,6 +153,25 @@ func resolveVersion(p *Plan, opts Options) {
 			Action:      fmt.Sprintf("Supply it:  opm %s version set <version>\n        or: opm %s publish --version <version>", p.Kind, p.Kind),
 		})
 	}
+}
+
+// gateVersionForm refuses a version that no registry tag can name, and
+// reports whether the version passed. A version that is not even SemVer
+// shaped is the conformance check's finding when it found one.
+func gateVersionForm(p *Plan, version, pos string) bool {
+	err := cueedit.CheckVersion(version)
+	if err == nil {
+		return true
+	}
+	if cueedit.HasVersionShape(version) || p.Go() {
+		p.refuse(Refusal{
+			Headline:    fmt.Sprintf("version %q cannot be published", version),
+			Evidence:    [][]string{{"version", version, pos}},
+			Consequence: err.Error(),
+			Action:      "Use MAJOR.MINOR.PATCH, with an optional pre-release and no leading zeros.",
+		})
+	}
+	return false
 }
 
 // requireConcreteModulePath refuses when ModulePath is declared but unfilled

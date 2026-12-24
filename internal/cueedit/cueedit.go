@@ -20,6 +20,7 @@ import (
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+	"golang.org/x/mod/semver"
 )
 
 // ErrIdentityShape reports that identity/identity.cue does not match
@@ -38,13 +39,22 @@ var ErrCueModShape = errors.New("cue.mod/module.cue does not match its expected 
 // versionRE mirrors core.#VersionType (bare SemVer 2.0, no "v" prefix).
 var versionRE = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
-// CheckVersion reports whether version has core.#VersionType's shape: a bare
-// SemVer 2.0 (MAJOR.MINOR.PATCH with optional pre-release and build metadata,
-// no "v" prefix). Shared by the writers and by commands that validate the
-// argument before touching any file.
+// HasVersionShape reports whether version has core.#VersionType's shape.
+func HasVersionShape(version string) bool {
+	return versionRE.MatchString(version)
+}
+
+// CheckVersion reports whether version can be published: a bare SemVer
+// (MAJOR.MINOR.PATCH with an optional pre-release, no "v" prefix) in the
+// canonical form a registry tag takes, so with no build metadata and no
+// leading zeros. It is the one version rule of the writers, `version set`,
+// `vet` and publish.
 func CheckVersion(version string) error {
-	if !versionRE.MatchString(version) {
+	if !HasVersionShape(version) {
 		return fmt.Errorf("version %q is not a bare SemVer (expected MAJOR.MINOR.PATCH, no \"v\" prefix)", version)
+	}
+	if v := "v" + version; !semver.IsValid(v) || semver.Canonical(v) != v {
+		return fmt.Errorf("version %q is not canonical: a published version has no build metadata (+...) and no leading zeros", version)
 	}
 	return nil
 }

@@ -1,14 +1,13 @@
 package publish
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"os"
 
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/modregistry"
 	"cuelang.org/go/mod/module"
-	"cuelang.org/go/mod/modzip"
 	"golang.org/x/mod/semver"
 
 	"github.com/open-platform-model/library/opm/helper/registryhttp"
@@ -62,41 +61,22 @@ func gateAlreadyPublished(ctx context.Context, p *Plan, opts Options) error {
 	return nil
 }
 
-// Push publishes the plan: write the --version fill into the working tree
-// when one is pending (enhancement 0011 — the pushed bytes come from disk), zip the
-// committed directory, and put it through CUE's own module machinery. Callers
+// Push publishes the plan: put the zip that Run built and judged through
+// CUE's own module machinery, then write a pending --version fill into the
+// working tree (enhancement 0011), so a failed push changes nothing. Callers
 // invoke it only on a GO plan outside --dry-run. A failed push is named by
 // RegistryFailure.
 func Push(ctx context.Context, opts Options, p *Plan) error {
 	if !p.Go() {
 		return fmt.Errorf("internal error: push invoked on a refused plan")
 	}
-	if p.FillVersion != "" {
-		if _, err := cueedit.SetIdentityVersion(p.Dir, p.FillVersion); err != nil {
-			return fmt.Errorf("filling identity Version: %w", err)
-		}
+	if p.zip == nil {
+		return errNoUpload
 	}
 
 	mv, err := module.NewVersion(p.DeclaredPath, p.Tag)
 	if err != nil {
 		return fmt.Errorf("forming module version from %s and %s: %w", p.DeclaredPath, p.Tag, err)
-	}
-
-	zipFile, err := os.CreateTemp("", "opm-publish-*.zip")
-	if err != nil {
-		return fmt.Errorf("creating zip staging file: %w", err)
-	}
-	defer func() {
-		zipFile.Close()
-		os.Remove(zipFile.Name())
-	}()
-
-	if err := modzip.CreateFromDir(zipFile, mv, p.Dir); err != nil {
-		return fmt.Errorf("zipping %s: %w", p.Dir, err)
-	}
-	info, err := zipFile.Stat()
-	if err != nil {
-		return fmt.Errorf("reading zip staging file: %w", err)
 	}
 
 	client := p.registryClient
@@ -105,8 +85,14 @@ func Push(ctx context.Context, opts Options, p *Plan) error {
 			return err
 		}
 	}
-	if err := client.PutModule(ctx, mv, zipFile, info.Size()); err != nil {
+	if err := client.PutModule(ctx, mv, bytes.NewReader(p.zip), int64(len(p.zip))); err != nil {
 		return RegistryFailure(fmt.Sprintf("pushing %s:%s", p.RegistryRepo, p.Tag), RegistryHost(opts.Registry, p.DeclaredPath), err)
+	}
+
+	if p.FillVersion != "" {
+		if _, err := cueedit.SetIdentityVersion(p.Dir, p.FillVersion); err != nil {
+			return fmt.Errorf("%s:%s is published, but the version could not be written into identity/identity.cue: %w", p.RegistryRepo, p.Tag, err)
+		}
 	}
 	return nil
 }
