@@ -62,6 +62,7 @@ func stopController(ctx context.Context, client *kubernetes.Client, rec *invento
 			InstanceName:          ControllerInstanceName,
 			Namespace:             ControllerNamespace,
 			InstanceUUID:          rec.InstanceUUID,
+			PreviousInstanceUUID:  rec.PreviousInstanceUUID,
 			InventoryLive:         []*unstructured.Unstructured{rest[i]},
 			InventoryRecordExists: true,
 		})
