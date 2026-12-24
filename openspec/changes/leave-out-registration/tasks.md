@@ -1,8 +1,8 @@
 ## 1. Remove the provider upgrade gate
 
-- [ ] 1.1 Remove the gate, its sources, its tests, its help text and its docs page
-- [ ] 1.2 Keep the tests of `status.requiredContracts`
-- [ ] 1.3 Run `task check:commit` and `task test:unit`
+- [x] 1.1 Remove the gate, its sources, its tests, its help text and its docs page
+- [x] 1.2 Keep the tests of `status.requiredContracts`
+- [x] 1.3 Run `task check:commit` and `task test:unit`
 
 ## 2. Leave the registration out
 

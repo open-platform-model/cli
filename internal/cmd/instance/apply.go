@@ -43,15 +43,6 @@ Apply records what it deployed in a ModuleInstance custom resource, so the
 ModuleInstance CRD must be installed first (run 'opm controller install
 --crds-only'). Apply fails fast with a hint if it is missing or out of date.
 
-When the render holds a TransformerRegistration of a provider, or no longer
-holds one that the instance applied before, and a controller has recorded a
-platform, apply asks before its first write what instances would lose. It
-refuses the whole apply with exit code 2, and writes nothing, when instances
-would lose a contract that they require, and it only warns when nobody would.
-No flag lifts the refusal. A registration that the apply does not change is not
-checked. When instances could lose and the check cannot be made, apply fails
-and writes nothing; a registry that refuses your credentials gives exit code 4.
-
 Pruning keeps PersistentVolumeClaims: a claim the module no longer renders
 stays in the cluster and in the inventory, is listed with the status "kept",
 and does not fail the apply. Pass --delete-data to prune such claims and the
@@ -161,7 +152,6 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 		Result:    result,
 		K8sClient: k8sClient,
 		Log:       instanceLog,
-		Providers: workflowapply.NewProviderSources(cfg),
 		Options: workflowapply.Options{
 			DryRun:                 flags.DryRun,
 			CreateNS:               flags.CreateNS,

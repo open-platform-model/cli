@@ -176,11 +176,8 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
-### 1.0.6
+### 1.1.0
 
-Nothing changes for you if no module in your cluster registers its own catalog as a provider. `kubectl get transformerregistrations` lists the ones that do.
-
-- **An apply that would break other apps is refused.** `opm instance apply` and `opm module apply` check a new version of a provider before their first write. When the controller would refuse it, and other instances depend on the provider, the command writes nothing and exits with code 2. See [A provider upgrade is refused](/docs/diagnostics/provider-upgrade-refused/). Check a script that upgrades a provider.
 - **Apply an instance that uses a provider once more.** The CLI now records which contracts an instance needs, so that the instance is counted when somebody upgrades or removes the provider. An instance from an older CLI has no such record until you apply it again.
 
 ### 1.0.5

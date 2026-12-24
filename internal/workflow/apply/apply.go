@@ -93,12 +93,6 @@ type Request struct {
 	Log       *log.Logger
 	Options   Options
 
-	// Providers acquires what the provider upgrade check judges a rendered
-	// TransformerRegistration against. The two apply commands set it; nil
-	// skips the check, for `opm controller install`, whose render holds no
-	// claim.
-	Providers ProviderSources
-
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
@@ -247,13 +241,6 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// Nothing is left to apply: a closing line says so, since no summary
 	// and no success line follows an apply of nothing.
 	allLetGo := len(guard.LetGo) > 0 && len(applyResources) == 0
-
-	// Gate 7: the provider upgrade check over the objects the apply sends and
-	// the recorded ones the render dropped. Last, because it is the only gate
-	// that fetches from a registry.
-	if err := checkProviders(ctx, req, applyResources, staleSet, instanceLog); err != nil {
-		return err
-	}
 
 	// The first write of the apply: every check that can refuse has passed.
 	if err := ensureNamespace(ctx, req.K8sClient, namespace, createNamespace && !dryRun, instanceLog); err != nil {
