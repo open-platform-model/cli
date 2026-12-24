@@ -39,7 +39,7 @@ func providerClaim() *unstructured.Unstructured {
 			"provides":    []any{contract},
 			"providerRef": map[string]any{"name": "demo", "namespace": "apps"},
 		},
-		"status": map[string]any{"active": true},
+		"status": map[string]any{"accepted": true, "active": true},
 	}}
 }
 
@@ -331,6 +331,34 @@ func TestDeleteProvider_AUserBeingDeletedDoesNotCount(t *testing.T) {
 	leaving.SetDeletionTimestamp(&now)
 
 	out, _, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, nil, providerClaim(), leaving)
+
+	require.NoError(t, err, out)
+}
+
+// A user whose own delete is held for its users still runs.
+func TestDeleteProvider_AUserWhoseOwnDeleteIsHeldCounts(t *testing.T) {
+	held := consumer()
+	held.SetFinalizers([]string{"opmodel.dev/cleanup"})
+	now := metav1.Now()
+	held.SetDeletionTimestamp(&now)
+	require.NoError(t, unstructured.SetNestedSlice(held.Object, []any{
+		map[string]any{"type": "Ready", "status": "False", "reason": "DependentsRemain"},
+	}, "status", "conditions"))
+
+	_, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, nil, providerClaim(), held)
+
+	requireExitCode(t, err, opmexit.ExitValidationError)
+	assert.Contains(t, err.Error(), "other/shop")
+	assert.Empty(t, writes)
+}
+
+// A registration that the controller refuses now serves nobody, also while it
+// still carries the finalizer of an earlier acceptance.
+func TestDeleteProvider_ARefusedRegistrationHasNoUsers(t *testing.T) {
+	refused := providerClaim()
+	require.NoError(t, unstructured.SetNestedField(refused.Object, false, "status", "accepted"))
+
+	out, _, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, nil, refused, consumer())
 
 	require.NoError(t, err, out)
 }
