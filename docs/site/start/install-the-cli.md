@@ -218,6 +218,7 @@ The output changed too. Check these if a script of yours reads it.
 - **The header of `opm instance tree`** reads `name (module path, version v1.2.3)`.
 - **Warnings are new** for `--out-dir` without `--split`, and for older files in the folder of a split.
 - **`opm module init` repairs more:** when it creates `cue.mod/module.cue`, it writes the dependencies too.
+- **The log line "connecting to cluster" before a connection error is gone.** The error itself is printed once.
 
 ### 1.2.0
 
