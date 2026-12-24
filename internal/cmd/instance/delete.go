@@ -223,6 +223,7 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	if err != nil {
 		return err
 	}
+	instanceLog = output.InstanceLogger(rsf.LogName())
 
 	// Said before the question: on a controller-managed instance the flag
 	// does not change what the controller does, and the user must know that
