@@ -30,7 +30,7 @@ After the identity and coordinate checks and the `#config` validation pass, `opm
 
 ### Requirement: mod vet accepts values files for validation
 
-The `opm mod vet` command SHALL support `--values` / `-f` flags for providing external values files (CUE format), matching the behavior of `mod build`.
+The `opm mod vet` command SHALL support `--values` / `-f` flags for providing external values files (in the formats of the `values-files` capability), matching the behavior of `mod build`.
 
 #### Scenario: Validate with external values
 
