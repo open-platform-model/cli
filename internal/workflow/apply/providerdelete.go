@@ -127,14 +127,21 @@ func providedBy(claim *unstructured.Unstructured, rec *inventory.Record) bool {
 }
 
 // serving reports whether instances may render against the claim: the
-// controller accepted it and holds it, or it is active.
+// controller accepts it, and it is active or held. A claim that was accepted
+// once and is refused now can keep the finalizer and serves nobody.
 func serving(claim *unstructured.Unstructured) bool {
+	accepted, _, _ := unstructured.NestedBool(claim.Object, "status", "accepted") //nolint:errcheck // a wrong-typed field reads as not accepted
+	if !accepted {
+		return false
+	}
 	active, _, _ := unstructured.NestedBool(claim.Object, "status", "active") //nolint:errcheck // a wrong-typed field reads as not active
 	return active || slices.Contains(claim.GetFinalizers(), inventory.ClaimFinalizer)
 }
 
 // otherInstances lists every instance but rec with what it requires, leaving
-// out the ones that are being deleted: they use nothing any more. A caller
+// out the ones that are being deleted: they use nothing any more. One that is
+// a provider itself and whose own delete is held still runs, so it counts. A
+// caller
 // who may not list them in all namespaces gets the ones of rec's namespace,
 // and the reason the list is incomplete.
 func otherInstances(ctx context.Context, client *kubernetes.Client, rec *inventory.Record) ([]registration.Instance, string, error) {
@@ -154,13 +161,31 @@ func otherInstances(ctx context.Context, client *kubernetes.Client, rec *invento
 	var instances []registration.Instance
 	for i := range list.Items {
 		mi := &list.Items[i]
-		if mi.GetName() == rec.Name && mi.GetNamespace() == rec.Namespace || mi.GetDeletionTimestamp() != nil {
+		if mi.GetName() == rec.Name && mi.GetNamespace() == rec.Namespace || leaving(mi) {
 			continue
 		}
 		requires, _, _ := unstructured.NestedStringSlice(mi.Object, "status", "requiredContracts") //nolint:errcheck // a wrong-typed field requires nothing
 		instances = append(instances, registration.Instance{Name: mi.GetNamespace() + "/" + mi.GetName(), Requires: requires})
 	}
 	return instances, unchecked, nil
+}
+
+// leaving reports whether the delete of mi has begun: it is being deleted, and
+// the controller does not hold it for its own users.
+func leaving(mi *unstructured.Unstructured) bool {
+	return mi.GetDeletionTimestamp() != nil && readyReason(mi) != claimDependentsRemain
+}
+
+// readyReason is the reason of the Ready condition, "" when there is none.
+func readyReason(obj *unstructured.Unstructured) string {
+	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions") //nolint:errcheck // a wrong-typed field holds no condition
+	for _, c := range conditions {
+		if cond, ok := c.(map[string]any); ok && cond["type"] == "Ready" {
+			reason, _ := cond["reason"].(string) //nolint:errcheck // a wrong-typed reason reads as none
+			return reason
+		}
+	}
+	return ""
 }
 
 // UsersAppearedError says that instances started to use a provider after its

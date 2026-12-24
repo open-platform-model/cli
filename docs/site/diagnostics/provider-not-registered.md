@@ -94,7 +94,7 @@ You cannot hand over a module that you applied from a local folder, because the 
 
 ## Delete a provider
 
-`opm instance delete` of a provider that other instances use is refused before anything is deleted, with exit code 2, and names those instances. A dry run shows the same refusal. It holds for a controller-managed instance without `spec.prune` too. An instance that is being deleted does not count. Delete the instances first, then the provider.
+`opm instance delete` of a provider that other instances use is refused before anything is deleted, with exit code 2, and names those instances. A dry run shows the same refusal. It holds for a controller-managed instance without `spec.prune` too. An instance that is being deleted does not count, unless other instances use it as a provider too. Delete the instances first, then the provider.
 
 To delete it anyway, pass `--force-provider`. The instances then have no provider. For an instance that the controller manages, the flag sets the annotation `opmodel.dev/force-provider-delete: "true"` on the `ModuleInstance`. A controller 1.0.x does not know the annotation and holds the registration while instances use it: the command says what blocks.
 
