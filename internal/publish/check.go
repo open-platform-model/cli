@@ -13,6 +13,8 @@ import (
 	"cuelang.org/go/mod/module"
 	"golang.org/x/mod/semver"
 
+	"github.com/open-platform-model/library/opm/helper/registryhttp"
+
 	"github.com/open-platform-model/cli/internal/cuemod"
 )
 
@@ -113,6 +115,7 @@ func RegistryCheck(ctx context.Context, opts CheckOptions) (*CheckReport, error)
 	if refusal != nil {
 		return nil, fmt.Errorf("the published build's root package does not load: %w", refusal.Err)
 	}
+	checkDeclaredKind(report, root)
 	checkDeclaredIdentity(report, root)
 
 	// The member inventory, by the same walk publish runs over a working
@@ -158,6 +161,19 @@ func checkCompat(ctx context.Context, opts CheckOptions, lopts Options, repo, ve
 	}
 	report.CompatRan = true
 	return nil
+}
+
+// checkDeclaredKind reports a published build that states another kind than
+// Catalog: a module has no members, so it would otherwise read as clean.
+func checkDeclaredKind(report *CheckReport, root cue.Value) {
+	got, err := root.LookupPath(cue.ParsePath("kind")).String()
+	if err != nil || got == KindCatalog.kindName() {
+		return
+	}
+	report.finding(Refusal{
+		Headline:    fmt.Sprintf("expected kind %q, got %q", KindCatalog.kindName(), got),
+		Consequence: "This command checks catalogs. A platform cannot use this build as one.",
+	})
 }
 
 // checkDeclaredIdentity is the consumer twin's assertion: the pulled
@@ -215,7 +231,7 @@ func checkDeclaredIdentity(report *CheckReport, root cue.Value) {
 // answer, or none, is a *ConnectivityError; a failure that asks no registry
 // (the registry mapping does not build) is a plain error.
 func fetchPublishedTree(ctx context.Context, registry, repo, version string) (string, error) {
-	reg, err := modconfig.NewRegistry(&modconfig.Config{Env: registryEnv(registry)})
+	reg, err := modconfig.NewRegistry(&modconfig.Config{Env: registryEnv(registry), Transport: registryhttp.Transport()})
 	if err != nil {
 		return "", fmt.Errorf("building module registry resolver: %w", err)
 	}

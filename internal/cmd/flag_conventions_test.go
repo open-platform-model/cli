@@ -67,7 +67,8 @@ func TestInstanceDeleteForceIsADeprecatedAliasOfYes(t *testing.T) {
 	require.NotNil(t, f, "the old spelling still parses")
 	assert.Equal(t, "use --yes", f.Deprecated)
 	assert.True(t, f.Hidden, "a deprecated flag is not in the help")
-	assert.NotContains(t, c.Flags().FlagUsages(), "--force")
+	// --force-provider is another flag and is listed.
+	assert.NotContains(t, c.Flags().FlagUsages(), "--force ")
 	assert.Contains(t, c.Flags().FlagUsages(), "--yes")
 
 	var warnings bytes.Buffer
@@ -120,9 +121,10 @@ func TestDeleteDataFlagOnDeleteAndBothApplies(t *testing.T) {
 	}
 }
 
-// No other command offers --delete-data, so the flag keeps one meaning.
+// No other command offers --delete-data, so the flag keeps one meaning. diff
+// takes it to preview what an apply with it removes, and deletes nothing.
 func TestDeleteDataFlagIsOnNoOtherCommand(t *testing.T) {
-	allowed := map[string]bool{"opm instance delete": true, "opm instance apply": true, "opm module apply": true}
+	allowed := map[string]bool{"opm instance delete": true, "opm instance apply": true, "opm module apply": true, "opm instance diff": true}
 	walkCommands(NewRootCmd(), func(c *cobra.Command) {
 		if c.Flags().Lookup("delete-data") != nil {
 			assert.True(t, allowed[c.CommandPath()], "%s offers --delete-data", c.CommandPath())

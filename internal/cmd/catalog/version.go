@@ -39,6 +39,9 @@ release automation owns) stays defaulted with its marker intact. Setting
 the version the file already declares writes nothing (no mtime change) and
 reports the no-op.
 
+The version must be one a publish accepts: no build metadata, no leading
+zeros, and within the major of the declared module path.
+
 The command is offline: no registry access, no schema fetch. It refuses an
 identity file that does not structurally carry a Version field; run
 'opm catalog publish --dry-run' for full conformance checking — every

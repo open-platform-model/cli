@@ -59,7 +59,7 @@ func makeModuleInstanceCRD(hasOwner, hasInventory bool) *unstructured.Unstructur
 	if hasOwner {
 		specProps["owner"] = map[string]any{"type": "string"}
 	}
-	statusProps := map[string]any{}
+	statusProps := map[string]any{"previousInstanceUUID": map[string]any{"type": "string"}}
 	if hasInventory {
 		statusProps["inventory"] = map[string]any{"type": "object"}
 	}

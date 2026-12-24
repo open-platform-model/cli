@@ -573,6 +573,28 @@ func TestUninstall_RemoveFinalizersRefusesADeploymentItDoesNotDelete(t *testing.
 	assert.Empty(t, fc.Writes()[before:])
 }
 
+// A Deployment that still carries the earlier identity the record keeps is the
+// instance's, so the uninstall stops it.
+func TestUninstall_RemoveFinalizersStopsADeploymentOfTheEarlierIdentity(t *testing.T) {
+	ctx := context.Background()
+	fc := installedCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer))
+	deploy := fc.mustGet(deploymentGVR, ControllerNamespace, ControllerDeploymentName)
+	labels := deploy.GetLabels()
+	labels[opmlabels.ModuleInstanceUUID] = "uuid-before"
+	deploy.SetLabels(labels)
+	_, err := fc.client.ResourceClient(deploymentGVR, ControllerNamespace).Update(ctx, deploy, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	record := fc.mustGet(moduleInstanceGVR, ControllerNamespace, ControllerInstanceName)
+	require.NoError(t, unstructured.SetNestedField(record.Object, "uuid-before", "status", "previousInstanceUUID"))
+	_, err = fc.client.ResourceClient(moduleInstanceGVR, ControllerNamespace).Update(ctx, record, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	_, err = Uninstall(ctx, fc.client, UninstallOptions{RemoveFinalizers: true, Timeout: time.Second})
+	require.NoError(t, err)
+	assert.False(t, fc.exists(deploymentGVR, ControllerNamespace, ControllerDeploymentName))
+	assert.Empty(t, finalizersOf(t, fc, "default", "jellyfin"))
+}
+
 // The same for a running Deployment the record does not list.
 func TestUninstall_RemoveFinalizersRefusesAnUnrecordedDeployment(t *testing.T) {
 	fc := newFakeCluster(t, moduleInstanceFixture("default", "jellyfin", cleanupFinalizer),

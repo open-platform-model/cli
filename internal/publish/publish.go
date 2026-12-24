@@ -187,11 +187,24 @@ type Plan struct {
 	KernelAccepted bool
 	Replacements   []Replacement
 
-	// FillVersion, when non-empty, is the version Push writes into
-	// identity/identity.cue (through internal/cueedit) before zipping (enhancement 0011):
-	// the fill writes the working tree, because the pushed bytes come from
-	// disk.
+	// FillVersion, when non-empty, is the version --version fills into an open
+	// Version (enhancement 0011). The uploaded identity/identity.cue holds it,
+	// and Push writes it into the working tree once the push has succeeded.
 	FillVersion string
+
+	// LeftOut lists the symbolic links the publish does not upload and that
+	// the artifact does not load through.
+	LeftOut []SymLink
+	// embedded holds the paths the artifact's embed attributes name.
+	embedded map[string]bool
+
+	// Files lists what the publish uploads, and TotalSize their sum in bytes.
+	Files     []UploadFile
+	TotalSize int64
+
+	// zip is the upload itself, built once: the gates judge the files it was
+	// made from and Push sends these bytes.
+	zip []byte
 
 	// RegistryChecked reports the already-published lookup completed. When
 	// the registry was unreachable it stays false, and a refusal-free plan

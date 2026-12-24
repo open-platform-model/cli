@@ -28,7 +28,7 @@ type RenderFlags struct {
 // AddTo registers the render flags on the given cobra command.
 func (f *RenderFlags) AddTo(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVarP(&f.Values, "values", "f", nil,
-		"Additional values files (can be repeated)")
+		"Values file in CUE, JSON or YAML, used in place of the module's debugValues (can be repeated)")
 	cmd.Flags().StringVarP(&f.Namespace, "namespace", "n", "",
 		"Target namespace")
 	cmd.Flags().StringVar(&f.InstanceName, "instance-name", "",
@@ -150,7 +150,7 @@ type InstanceFileFlags struct {
 // AddTo registers the instance file flags on the given cobra command.
 func (f *InstanceFileFlags) AddTo(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVarP(&f.Values, "values", "f", nil,
-		"Values files added on top of the instance package, which already includes its values.cue (can be repeated)")
+		"Values file in CUE, JSON or YAML, added on top of the instance package, which already includes its values.cue (can be repeated)")
 	cmd.Flags().StringVar(&f.Platform, "platform", "",
 		instancePlatformFlagHelp)
 	cmd.Flags().BoolVar(&f.SkipUnprovided, "skip-unprovided", false,

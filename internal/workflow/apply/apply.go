@@ -6,12 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -96,6 +100,9 @@ type Request struct {
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
+	// omitPreviousIdentity is set when the installed ModuleInstance CRD has
+	// no status.previousInstanceUUID.
+	omitPreviousIdentity bool
 }
 
 func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orchestration for apply flow spans gates, apply, prune, and CR spec+status writes
@@ -130,13 +137,18 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// Pre-apply gates 1-3 (cluster probes). Skipped entirely on dry-run — they
 	// exist to protect writes, and a dry-run writes nothing (enhancement 0006).
 	if !dryRun {
-		recordsContracts, err := runClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling)
+		fields, err := runClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling)
 		if err != nil {
 			// Not Printed: the gates return bare errors without logging, so
 			// claiming otherwise makes a missing CRD exit silently.
-			return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+			code := opmexit.ExitValidationError
+			if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+				code = opmexit.ExitPermissionDenied
+			}
+			return &opmexit.ExitError{Code: code, Err: err}
 		}
-		req.omitRequiredContracts = !recordsContracts
+		req.omitRequiredContracts = !fields.RequiredContracts
+		req.omitPreviousIdentity = !fields.PreviousInstanceUUID
 	}
 
 	// Ownership has to be resolved on dry-run too: with no record the resolver
@@ -257,6 +269,16 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// From the first write on, SIGINT and SIGTERM stop the apply instead of
+	// killing the process, so that what was applied is still recorded. A second
+	// signal kills it.
+	if !dryRun {
+		sigCtx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stopSignals()
+		context.AfterFunc(sigCtx, stopSignals)
+		ctx = sigCtx
+	}
+
 	// The first write of the apply: every check that can refuse has passed.
 	if err := ensureNamespace(ctx, req.K8sClient, namespace, createNamespace && !dryRun, instanceLog); err != nil {
 		return err
@@ -284,21 +306,32 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			BudgetStart:       budgetStart,
 			NewNamespaces:     newNamespaces,
 		})
-		if err != nil {
+		// An apply that did not finish prunes nothing and records what it
+		// applied, on top of what the record held.
+		partial := partialApply{
+			req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
+			result: applyResult, digest: manifestDigest, log: instanceLog,
+		}
+		switch {
+		case !dryRun && ctx.Err() != nil:
+			return partial.interrupted(ctx, len(applyResources), err)
+		case err != nil:
+			if applyResult != nil {
+				logApplyErrors(applyResult, namespace, instanceLog)
+			}
 			instanceLog.Error("apply failed", "error", err)
+			if !dryRun && instanceID != "" {
+				partial.record(ctx)
+			}
 			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 		}
 
-		if len(applyResult.Errors) > 0 {
-			instanceLog.Warn(fmt.Sprintf("%d resource(s) had errors", len(applyResult.Errors)))
-			for _, e := range applyResult.Errors {
-				instanceLog.Error(e.Error())
-			}
-		}
+		logApplyErrors(applyResult, namespace, instanceLog)
 
-		if dryRun {
-			instanceLog.Info(FormatDryRunSummary(applyResult))
-		} else {
+		if len(applyResult.Errors) > 0 && !dryRun {
+			return partial.refused(ctx, len(applyResources))
+		}
+		if !dryRun {
 			instanceLog.Info(FormatApplySummary(applyResult))
 		}
 	}
@@ -307,36 +340,24 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	// CRDs and Namespaces are never pruned (kubernetes.IsProtectedKind); they
-	// are listed as left behind instead, in the preview and the real run.
-	prunable, protected := inventory.SplitProtected(staleSet)
-
-	// A stale PersistentVolumeClaim is pruned only with --delete-data. Kept,
-	// it stays in the record, so a later apply with the flag finds it stale.
-	var keptClaims []k8sinventory.Entry
-	if !req.Options.DeleteData {
-		prunable, keptClaims = inventory.SplitDataClaims(prunable)
-		if !req.Options.NoPrune {
-			// A claim that is already gone is not kept and leaves the record.
-			keptClaims = inventory.ClaimsInCluster(ctx, req.K8sClient, keptClaims)
-		}
-	}
+	// are listed as left behind instead, in the preview and the real run. A
+	// stale PersistentVolumeClaim is pruned only with --delete-data: kept, it
+	// stays in the record, so a later apply with the flag finds it stale.
+	removal := inventory.PlanRemoval(ctx, req.K8sClient, staleSet, req.Options.NoPrune, req.Options.DeleteData)
+	prunable, protected, keptClaims := removal.Prunable, removal.Protected, removal.KeptClaims
 
 	// The preview asks the verdict of the real prune, with the identity the
 	// record holds. A stale object it cannot read fails the dry run after
 	// the rest of the preview, as it fails the real apply after the prune.
 	var previewErr error
+	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
-		previewErr = previewPrune(ctx, req.K8sClient, prunable, protected, recordedIdentity(prevRecord), instanceLog)
+		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
+	pruned := 0
 	if !dryRun && instanceID != "" {
-		applyHadErrors := applyResult != nil && len(applyResult.Errors) > 0
-		if applyHadErrors {
-			instanceLog.Warn("apply had errors — skipping pruning and inventory write")
-			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("%d resource(s) failed to apply", len(applyResult.Errors)), Printed: true}
-		}
-
 		// Entries prune failed to delete are still in the cluster: they stay
 		// in the record, so the next apply finds them stale and retries.
 		recordEntries := recordedRender
@@ -349,8 +370,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				// Judged with the identity the record holds, the one that
 				// applied the stale objects; the write below is what moves
 				// the record to the render's identity.
-				notPruned, pruneExit, err = pruneStale(ctx, req.K8sClient, prunable, recordedIdentity(prevRecord), instanceLog)
+				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 				if err != nil {
+					partial := partialApply{
+						req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
+						result: applyResult, digest: manifestDigest, log: instanceLog,
+					}
+					partial.record(ctx)
 					return err
 				}
 				recordEntries = append(append([]k8sinventory.Entry{}, recordedRender...), notPruned...)
@@ -363,9 +389,16 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				logKeptClaims(keptClaims, false, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
 			}
+		} else if skipped := inventory.OwnedStale(ctx, req.K8sClient, staleSet, recordedIdentity(prevRecord), previousIdentity(prevRecord)); len(skipped) > 0 {
+			// What --no-prune skips and is still the instance's stays in the
+			// record, so that a later apply prunes it and a delete removes it.
+			logSkippedByNoPrune(skipped, instanceLog)
+			recordEntries = append(append([]k8sinventory.Entry{}, recordedRender...), skipped...)
 		}
 
-		if err := WriteInstanceRecord(ctx, req, prevRecord, recordEntries, manifestDigest, instanceLog); err != nil {
+		writeCtx, cancel := recordContext(ctx)
+		defer cancel()
+		if err := WriteInstanceRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, instanceLog); err != nil {
 			return err
 		}
 
@@ -380,20 +413,22 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(nothingAppliedLine(len(guard.LetGo), false))
 	}
 
-	if applyResult != nil && len(applyResult.Errors) == 0 && !dryRun {
-		if applyResult.Unchanged == applyResult.Applied {
-			output.Println(output.FormatCheckmark(req.Options.SuccessUpToDateMessage))
-		} else {
-			output.Println(output.FormatCheckmark(req.Options.SuccessAppliedMessage))
-		}
-	}
-
 	if applyResult != nil && len(applyResult.Errors) > 0 {
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("%d resource(s) failed to apply", len(applyResult.Errors)), Printed: true}
+		// Only a dry run gets here: a real apply returned above.
+		failure := fmt.Errorf("dry run failed: %d of %d resource(s) would be refused", len(applyResult.Errors), len(applyResources))
+		instanceLog.Error(failure.Error())
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
 	}
 
 	if previewErr != nil {
 		return previewErr
+	}
+
+	switch {
+	case dryRun && !allLetGo:
+		instanceLog.Info(dryRunClosingLine(applyResult, wouldPrune))
+	case !dryRun && !allLetGo:
+		output.Println(output.FormatCheckmark(closingLine(req, applyResult, pruned)))
 	}
 
 	if req.Options.Wait && !dryRun {
@@ -401,6 +436,27 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	return nil
+}
+
+// previousIdentity is the identity the instance had before the recorded one,
+// while objects may still carry it; empty otherwise.
+func previousIdentity(rec *inventory.Record) string {
+	if rec == nil {
+		return ""
+	}
+	return rec.PreviousInstanceUUID
+}
+
+// unsettledIdentity is the earlier identity that objects of the record may
+// still carry when it takes the identity current: the recorded one when it
+// differs, else the one the record already holds as previous.
+func unsettledIdentity(rec *inventory.Record, current string) string {
+	for _, id := range []string{recordedIdentity(rec), previousIdentity(rec)} {
+		if id != "" && id != current {
+			return id
+		}
+	}
+	return ""
 }
 
 // recordedIdentity is the instance identity the record holds; empty when
@@ -415,16 +471,20 @@ func recordedIdentity(rec *inventory.Record) string {
 
 // pruneStale deletes the prunable stale resources the delete verdict allows
 // for instanceUUID, the identity the instance's record holds, and reports
-// each one the verdict leaves behind on its own line. It returns the entries it
-// could not delete, each already reported on its own line with the delete
+// each one it deleted and each one the verdict leaves behind on its own line.
+// It returns the number it deleted and the entries it could not delete, each already reported on its own line with the delete
 // error; the caller keeps them in the record and fails the command after the
 // write with exitCode: 1, or, when a failed API discovery request stopped the
 // prune, the code of that failure (4 denied, 3 unavailable). The error result
 // is for a failure that names no entries, where the caller must stop before
 // the write so that no entry is dropped unseen.
-func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger) (notPruned []k8sinventory.Entry, exitCode int, err error) {
+func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (notPruned []k8sinventory.Entry, pruned, exitCode int, err error) {
 	exitCode = opmexit.ExitGeneralError
-	leftBehind, err := inventory.PruneStaleResources(ctx, client, prunable, instanceUUID)
+	deleted, leftBehind, err := inventory.PruneStale(ctx, client, prunable, instanceUUID, also...)
+	for _, e := range deleted {
+		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusPruned))
+	}
+	pruned = len(deleted)
 	// Not the instance's any more: reported, left in the cluster, and out
 	// of the record, since the caller records only what it returns here.
 	for i := range leftBehind {
@@ -432,12 +492,12 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sin
 		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", lb.Reason)
 	}
 	if err == nil {
-		return nil, exitCode, nil
+		return nil, pruned, exitCode, nil
 	}
 	var pruneErr *inventory.PruneError
 	if !errors.As(err, &pruneErr) {
 		instanceLog.Error("pruning stale resources failed", "error", err)
-		return nil, exitCode, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+		return nil, pruned, exitCode, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 	}
 	for i, e := range pruneErr.Failed {
 		instanceLog.Error(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, statusPruneFailed), "error", pruneErr.Errs[i])
@@ -445,7 +505,7 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sin
 			exitCode = cmdutil.ExitCodeFromK8sError(pruneErr.Errs[i])
 		}
 	}
-	return pruneErr.Failed, exitCode, nil
+	return pruneErr.Failed, pruned, exitCode, nil
 }
 
 // statusPruneFailed is the status of a stale resource whose delete failed.
@@ -463,8 +523,8 @@ const statusPruneFailed = "prune failed"
 // An entry the preview could not read is listed as "cannot check" with the
 // error. The real prune fails on it, so the returned error carries the code
 // the real apply would exit with (see pruneStale); it is already printed.
-func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger) error {
-	wouldPrune, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, prunable, instanceUUID)
+func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (int, error) {
+	wouldPrune, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, prunable, instanceUUID, also...)
 	if len(wouldPrune) > 0 {
 		instanceLog.Info(fmt.Sprintf("would prune %d stale resource(s)", len(wouldPrune)))
 		for _, e := range wouldPrune {
@@ -484,13 +544,13 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, prot
 		logLeftBehind(protected, instanceLog)
 	}
 	if err == nil {
-		return nil
+		return len(wouldPrune), nil
 	}
 
 	var pruneErr *inventory.PruneError
 	if !errors.As(err, &pruneErr) {
 		instanceLog.Error("checking stale resources failed", "error", err)
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+		return 0, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 	}
 	exitCode := opmexit.ExitGeneralError
 	for i, e := range pruneErr.Failed {
@@ -501,7 +561,7 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, prot
 	}
 	failure := fmt.Errorf("dry run: %d stale resource(s) could not be checked, so a real apply could not prune them; fix the cause and run the dry run again", len(pruneErr.Failed))
 	instanceLog.Error(failure.Error())
-	return &opmexit.ExitError{Code: exitCode, Err: failure, Printed: true}
+	return 0, &opmexit.ExitError{Code: exitCode, Err: failure, Printed: true}
 }
 
 // logKeptClaims reports the stale PersistentVolumeClaims prune keeps because
@@ -539,21 +599,21 @@ func RunClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling
 	return err
 }
 
-// runClusterGates is RunClusterGates that also reports whether the
-// ModuleInstance CRD has status.requiredContracts, from the field floor's read.
-func runClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) (recordsContracts bool, err error) {
+// runClusterGates is RunClusterGates that also reports the
+// fields of the ModuleInstance CRD, from the field floor's read.
+func runClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) (fields inventory.CRDFields, err error) {
 	if err := inventory.GateCRDPresent(ctx, client); err != nil {
-		return false, err
+		return inventory.CRDFields{}, err
 	}
-	recordsContracts, err = inventory.ReadCRDFieldFloor(ctx, client)
+	fields, err = inventory.ReadCRDFields(ctx, client)
 	if err != nil {
-		return false, err
+		return inventory.CRDFields{}, err
 	}
 	if skipCeiling {
 		output.Debug("controller-version ceiling skipped: the controller's own install checks its target instead")
-		return recordsContracts, nil
+		return fields, nil
 	}
-	return recordsContracts, inventory.GateControllerVersionCeiling(ctx, client, version.Version)
+	return fields, inventory.GateControllerVersionCeiling(ctx, client, version.Version)
 }
 
 // namespaceToCreate reports whether --create-namespace has a namespace to
@@ -649,6 +709,16 @@ func unreadableRecordError(name, namespace string, cause error, nothingChanged b
 // WriteInstanceRecord writes the ModuleInstance CR spec, then its status subset
 // on the status subresource.
 func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, instanceLog *log.Logger) error {
+	return writeRecord(ctx, req, prevRecord, currentEntries, manifestDigest, false, instanceLog)
+}
+
+// writeRecord is WriteInstanceRecord. partial marks the record of an apply
+// that did not finish: it claims no digest of a full apply, keeps the time of
+// the last one and keeps the contracts of both renders. A record of an
+// unfinished apply, or one that lists objects beyond the render, also keeps
+// the earlier identity of the instance, so that prune and delete accept the
+// objects that still carry it.
+func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) error {
 	result := req.Result
 	name := result.Instance.Name
 	namespace := result.Instance.Namespace
@@ -698,12 +768,43 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
 	}
 
+	if partial {
+		statusInput.LastAppliedRenderDigest = ""
+		statusInput.LastAppliedSourceDigest = ""
+		statusInput.LastAppliedConfigDigest = ""
+		statusInput.ClearDigests = true
+		statusInput.LastAppliedAt = ""
+		if prevRecord != nil {
+			statusInput.LastAppliedAt = prevRecord.LastAppliedAt
+			if statusInput.RequiredContracts != nil {
+				statusInput.RequiredContracts = unionStrings(prevRecord.RequiredContracts, statusInput.RequiredContracts)
+			}
+		}
+	}
+
+	if partial || beyondRender(currentEntries, sent) {
+		switch other := unsettledIdentity(prevRecord, statusInput.InstanceUUID); {
+		case other == "":
+		case req.omitPreviousIdentity:
+			// The CRD has no status.previousInstanceUUID: the record keeps
+			// the earlier identity alone.
+			statusInput.InstanceUUID = other
+		default:
+			statusInput.PreviousInstanceUUID = other
+		}
+	}
+
 	if err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput); err != nil {
 		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
 	output.Debug("inventory written to ModuleInstance CR", "revision", revision)
 	return nil
+}
+
+// beyondRender reports whether entries lists an object the render does not.
+func beyondRender(entries []k8sinventory.Entry, rendered []*unstructured.Unstructured) bool {
+	return len(k8sinventory.StaleSet(entries, CurrentInventoryEntries(rendered))) > 0
 }
 
 // SkippedContracts is the render's skipped demands as the
