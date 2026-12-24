@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/cue"
 
 	"github.com/open-platform-model/library/opm/kernel"
@@ -71,7 +73,7 @@ func loadValuesSources(k *kernel.Kernel, valuesFiles []string) ([]kernel.Source,
 		}
 		src, err := k.LoadSourceFromFile(valuesFile)
 		if err != nil {
-			return nil, fmt.Errorf("loading values file %q: %w", valuesFile, err)
+			return nil, findings.New(fmt.Sprintf("values file %q does not load", valuesFile), err, nil)
 		}
 		sources = append(sources, src)
 	}

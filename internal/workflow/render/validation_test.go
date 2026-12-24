@@ -44,45 +44,37 @@ func captureValidationOutput(t *testing.T, err error) (logs, details string) {
 	return logBuf.String(), string(raw)
 }
 
-func TestPrintValidationError_RenderErrorPrintsDiagnostics(t *testing.T) {
+func TestPrintValidationError_RenderErrorPrintsItsFindings(t *testing.T) {
 	renderErr := &kernel.RenderError{
-		Err: &liberrors.UnresolvedDemandsError{Demands: []liberrors.UnresolvedDemand{
-			{Component: "web", Kind: "trait", FQN: "opmodel.dev/catalogs/opm@v4#Expose", Alternatives: []string{"example.com/catalogs/extra@v1#Expose"}},
-		}},
-		Diagnostics: kernel.RenderDiagnostics{
-			Unresolved: []liberrors.UnresolvedDemand{
+		Err: errors.Join(
+			&liberrors.UnresolvedDemandsError{Demands: []liberrors.UnresolvedDemand{
 				{Component: "web", Kind: "trait", FQN: "opmodel.dev/catalogs/opm@v4#Expose", Alternatives: []string{"example.com/catalogs/extra@v1#Expose"}},
-			},
-			Unmatched: []liberrors.UnmatchedComponent{{
-				Component: "worker",
-				Candidates: []liberrors.CandidateVerdict{
-					{Transformer: "opmodel.dev/catalogs/opm@v4#DeploymentTransformer", MissingLabels: []string{"workload.opmodel.dev/type=stateless"}},
-				},
 			}},
-			OverSubscribed: []liberrors.OverSubscribedContract{
+			&liberrors.OverSubscribedContractsError{Contracts: []liberrors.OverSubscribedContract{
 				{Key: "opmodel.dev/contracts/ingress@v1", Catalogs: []string{"opmodel.dev/catalogs/a@v1", "opmodel.dev/catalogs/b@v1"}},
+			}},
+		),
+		Diagnostics: kernel.RenderDiagnostics{Unmatched: []liberrors.UnmatchedComponent{{
+			Component: "worker",
+			Candidates: []liberrors.CandidateVerdict{
+				{Transformer: "opmodel.dev/catalogs/opm@v4#DeploymentTransformer", MissingLabels: []string{"workload.opmodel.dev/type=stateless"}},
 			},
-			FailedPairs: []kernel.RenderPair{{Component: "db", Transformer: "opmodel.dev/catalogs/opm@v4#StatefulSetTransformer"}},
-		},
+		}}},
 	}
 
 	logs, details := captureValidationOutput(t, fmt.Errorf("wrapped: %w", renderErr))
 
-	assert.Contains(t, logs, "render failed")
-	assert.Contains(t, logs, renderErr.Err.Error(), "the kernel's message is printed verbatim")
-	assert.Contains(t, details, `component "web": unresolved trait demand "opmodel.dev/catalogs/opm@v4#Expose"`)
-	assert.Contains(t, details, "implemented at: example.com/catalogs/extra@v1#Expose")
-	assert.Contains(t, details, `component "worker": no transformer matched`)
-	assert.NotContains(t, details, "candidate", "the default output stays one line per unmatched component")
-	assert.Contains(t, details, `contract "opmodel.dev/contracts/ingress@v1"`)
-	assert.Contains(t, details, "opmodel.dev/catalogs/a@v1, opmodel.dev/catalogs/b@v1")
-	assert.Contains(t, details, `component "db": transformer opmodel.dev/catalogs/opm@v4#StatefulSetTransformer failed`)
+	assert.Contains(t, logs, "render failed: 2 issues")
+	assert.Contains(t, details, `components.web: needs the trait "opmodel.dev/catalogs/opm@v4#Expose", and the platform has it only as example.com/catalogs/extra@v1#Expose`)
+	assert.Contains(t, details, `"opmodel.dev/contracts/ingress@v1" has more than one provider on the platform`)
+	assert.NotContains(t, details, "candidate", "the candidates are for --verbose")
+	assert.NotContains(t, logs+details, "render refused", "the kernel's text is not printed")
 }
 
 // The candidate matrix the kernel now carries on the unmatched rows is
 // printed in verbose mode only: the labels the predicate found missing, or
 // the FQNs the always-unify rung conflicted at (looked up on the Unify rows).
-func TestFormatRenderDiagnostics_UnmatchedCandidatesVerbose(t *testing.T) {
+func TestFormatCandidates_UnmatchedCandidatesVerbose(t *testing.T) {
 	d := kernel.RenderDiagnostics{
 		Unmatched: []liberrors.UnmatchedComponent{{
 			Component: "worker",
@@ -97,40 +89,33 @@ func TestFormatRenderDiagnostics_UnmatchedCandidatesVerbose(t *testing.T) {
 		},
 	}
 
-	compact := formatRenderDiagnostics(d, false)
-	assert.Equal(t, `component "worker": no transformer matched`, compact)
-
-	verbose := formatRenderDiagnostics(d, true)
-	assert.Contains(t, verbose, `component "worker": no transformer matched`)
-	assert.Contains(t, verbose, `  candidate "opmodel.dev/catalogs/opm@v4#DeploymentTransformer" did not match: missing labels workload.opmodel.dev/type=stateless`)
-	assert.Contains(t, verbose, `  candidate "opmodel.dev/catalogs/opm@v4#StatefulSetTransformer" did not match: bodies conflict at opmodel.dev/catalogs/opm/resources/container@v1`)
+	verbose := formatCandidates(d)
+	assert.Contains(t, verbose, `component "worker": candidate "opmodel.dev/catalogs/opm@v4#DeploymentTransformer" did not match: missing labels workload.opmodel.dev/type=stateless`)
+	assert.Contains(t, verbose, `component "worker": candidate "opmodel.dev/catalogs/opm@v4#StatefulSetTransformer" did not match: bodies conflict at opmodel.dev/catalogs/opm/resources/container@v1`)
 	assert.NotContains(t, verbose, "JobTransformer", "a matched candidate is not a refusal")
 }
 
-func TestPrintValidationError_SkewErrorVerbatim(t *testing.T) {
+func TestPrintValidationError_SkewErrorNamesBothVersions(t *testing.T) {
 	skew := &liberrors.SkewError{Path: "opmodel.dev/catalogs/opm@v4", ModuleVersion: "v4.1.0", PlatformVersion: "v4.0.1"}
 
-	logs, _ := captureValidationOutput(t, errors.Join(skew))
+	logs, details := captureValidationOutput(t, errors.Join(skew))
 
-	assert.Contains(t, logs, "render failed")
-	assert.Contains(t, logs, skew.Error(), "the kernel's skew message names the path and both versions")
+	assert.Contains(t, logs, "render failed: 1 issue")
+	assert.Contains(t, details, `the module needs "opmodel.dev/catalogs/opm@v4" v4.1.0 and the platform has v4.0.1`)
 }
 
-func TestPrintValidationError_CoreTooOldVerbatim(t *testing.T) {
+func TestPrintValidationError_CoreTooOldNamesTheRelease(t *testing.T) {
 	tooOld := &liberrors.PlatformCoreTooOldError{Platform: "p", Field: "providedBy", Since: "2.0.0-alpha.12"}
 
-	logs, _ := captureValidationOutput(t, fmt.Errorf("render refused before staging: %w", tooOld))
+	logs, details := captureValidationOutput(t, fmt.Errorf("render refused before staging: %w", tooOld))
 
 	assert.Contains(t, logs, "render failed")
-	assert.Contains(t, logs, tooOld.Error(), "the library's message names the platform, the field and the release")
+	assert.Contains(t, details, "use v2.0.0-alpha.12 or later")
 }
 
-// A module that lists no core at the kernel's major prints the library's
-// message whole on one error line, with the core path that the module lists.
-// The load failure inside the error carries a source position, so a print
-// that took only CUE errors with positions would show a grouped block and a
-// count of issues instead.
-func TestPrintValidationError_ModuleCoreMissingPrintsTheLibraryMessage(t *testing.T) {
+// A module that lists no core at the kernel's major is named with the core
+// path that it lists, and the load failure inside the error is not printed.
+func TestPrintValidationError_ModuleCoreMissing(t *testing.T) {
 	loadFailure := cuecontext.New().CompileString("a: 1\na: 2\n", cue.Filename("instance.cue")).Err()
 	require.Error(t, loadFailure)
 	missing := &liberrors.ModuleCoreMissingError{
@@ -142,33 +127,9 @@ func TestPrintValidationError_ModuleCoreMissingPrintsTheLibraryMessage(t *testin
 
 	logs, details := captureValidationOutput(t, fmt.Errorf("instance synthesis: %w", missing))
 
-	assert.Contains(t, logs, "render failed")
-	assert.Contains(t, logs, missing.Error(), "the library's message is printed whole")
-	assert.Contains(t, logs, "opmodel.dev/core@v2", "the message names the core path that the module lists")
-	assert.NotContains(t, logs, "issue", "no count of issues")
-	assert.Empty(t, details, "no grouped block of messages and positions")
-}
-
-// A collision refuses the render first, platform-wide, and its fix comes
-// before any other: its rows print ahead of every other refusing row,
-// naming the registry entries defining each key as the kernel carries them.
-func TestFormatRenderDiagnostics_CollisionsPrintFirst(t *testing.T) {
-	d := kernel.RenderDiagnostics{
-		Collisions: []liberrors.ContractCollision{
-			{Key: "opmodel.dev/catalogs/opm/resources/container@v1beta1", Catalogs: []string{"opmodel.dev/catalogs/opm@v4", "testing.opmodel.dev/catalogs/opm-shadow@v1"}},
-			{Key: "opmodel.dev/catalogs/opm/traits/expose@v1beta1", Catalogs: []string{"opmodel.dev/catalogs/opm@v4", "testing.opmodel.dev/catalogs/opm-shadow@v1"}},
-		},
-		Unresolved: []liberrors.UnresolvedDemand{
-			{Component: "web", Kind: "trait", FQN: "opmodel.dev/catalogs/opm/traits/backup@v1alpha1"},
-		},
-	}
-
-	got := formatRenderDiagnostics(d, false)
-	lines := strings.Split(got, "\n")
-	require.GreaterOrEqual(t, len(lines), 3, got)
-	assert.Equal(t, `contract "opmodel.dev/catalogs/opm/resources/container@v1beta1": defined by more than one enabled registry entry: opmodel.dev/catalogs/opm@v4, testing.opmodel.dev/catalogs/opm-shadow@v1`, lines[0])
-	assert.Equal(t, `contract "opmodel.dev/catalogs/opm/traits/expose@v1beta1": defined by more than one enabled registry entry: opmodel.dev/catalogs/opm@v4, testing.opmodel.dev/catalogs/opm-shadow@v1`, lines[1])
-	assert.Equal(t, `component "web": unresolved trait demand "opmodel.dev/catalogs/opm/traits/backup@v1alpha1"`, lines[2])
+	assert.Contains(t, logs, "render failed: 1 issue")
+	assert.Contains(t, details, "example.com/modules/app@v0 does not depend on opmodel.dev/core@v1 (it lists opmodel.dev/core@v2)")
+	assert.NotContains(t, details, "conflicting values")
 }
 
 // A not-routable refusal carries no row: the kernel's message under the
@@ -177,13 +138,12 @@ func TestPrintValidationError_NotRoutablePrintsTheKernelMessage(t *testing.T) {
 	notRoutable := &liberrors.NotRoutableError{}
 	logs, details := captureValidationOutput(t, &kernel.RenderError{Err: notRoutable})
 
-	assert.Contains(t, logs, "render failed")
-	assert.Contains(t, logs, notRoutable.Error())
-	assert.Empty(t, details)
+	assert.Contains(t, logs, "render failed: 1 issue")
+	assert.Contains(t, details, "the platform cannot route its contracts")
 }
 
-func TestFormatRenderDiagnostics_EmptyIsEmpty(t *testing.T) {
-	assert.Empty(t, formatRenderDiagnostics(kernel.RenderDiagnostics{Pairs: []kernel.RenderPair{{Component: "web", Transformer: "x"}}}, true),
+func TestFormatCandidates_EmptyIsEmpty(t *testing.T) {
+	assert.Empty(t, formatCandidates(kernel.RenderDiagnostics{Pairs: []kernel.RenderPair{{Component: "web", Transformer: "x"}}}),
 		"matched pairs are not refusals and are not repeated")
 }
 
@@ -214,11 +174,11 @@ func TestPrintValidationError_UsesGroupedFormatting(t *testing.T) {
 	logs, details := captureValidationOutput(t, cfgErr)
 
 	assert.Contains(t, logs, "render failed: 2 issues")
-	assert.Contains(t, details, "field not allowed")
+	assert.Contains(t, details, `the module has no field "test"`)
 	assert.Contains(t, details, "values.test")
 	assert.Contains(t, details, "> values.cue:2:3")
 	assert.Contains(t, details, "> values.cue:4:10")
-	assert.Contains(t, details, "conflicting values \"test\"")
+	assert.Contains(t, details, "got a string, want a group of fields")
 	assert.NotContains(t, logs, "values do not satisfy #config")
 }
 
@@ -321,4 +281,32 @@ func TestRefusalHint(t *testing.T) {
 	assert.Contains(t, unprovidedHint, "install one")
 	assert.Contains(t, unprovidedHint, "--platform <dir>")
 	assert.Contains(t, unprovidedHint, "--skip-unprovided")
+}
+
+// With --verbose a render refusal also says why each candidate did not match.
+func TestPrintValidationError_VerboseNamesTheCandidates(t *testing.T) {
+	renderErr := &kernel.RenderError{
+		Err: &liberrors.UnmatchedComponentsError{},
+		Diagnostics: kernel.RenderDiagnostics{Unmatched: []liberrors.UnmatchedComponent{{
+			Component: "worker",
+			Candidates: []liberrors.CandidateVerdict{
+				{Transformer: "opmodel.dev/catalogs/opm@v4#Deployment", MissingLabels: []string{"workload.opmodel.dev/type=stateless"}},
+			},
+		}}},
+	}
+	output.SetupLogging(output.LogConfig{Verbose: true})
+	t.Cleanup(func() { output.SetupLogging(output.LogConfig{}) })
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = stderr })
+
+	printValidationError(renderErr)
+
+	os.Stderr = stderr
+	require.NoError(t, w.Close())
+	printed, err := io.ReadAll(r)
+	require.NoError(t, err)
+	assert.Contains(t, string(printed), `component "worker": candidate "opmodel.dev/catalogs/opm@v4#Deployment" did not match: missing labels`)
 }

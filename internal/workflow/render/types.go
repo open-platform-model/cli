@@ -3,6 +3,8 @@ package render
 import (
 	"context"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/library/opm/kernel"
@@ -123,6 +125,10 @@ type InstanceFileOpts struct {
 // instance.cue on disk): a local module-package directory (ModulePath) or a
 // published module resolved from the registry (Published).
 type ModuleOpts struct {
+	// Relocate, when set, moves the findings of a failed render to where the
+	// values came from.
+	Relocate findings.Relocate
+
 	// ModulePath is the directory containing the user's module CUE package.
 	// Unused when Published is set.
 	ModulePath string

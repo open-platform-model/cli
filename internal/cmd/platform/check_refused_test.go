@@ -66,7 +66,7 @@ func TestPlatformCheck_BuildFailureExitCodes(t *testing.T) {
 			registry: cuemodtest.Registry,
 			version:  "v0.9.0",
 			code:     opmexit.ExitNotFound,
-			message:  "import failed",
+			message:  "example.com/dep@v0.9.0 is not in the registry",
 			shows:    func(string) string { return "platform.cue:3:8" },
 			notShown: login,
 		},

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/mod/modfile"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
@@ -365,7 +367,7 @@ func resolveClusterCR(ctx context.Context, doc *ClusterPlatform, opts ResolveOpt
 		for _, e := range entries {
 			paths = append(paths, e.Path)
 		}
-		return "", Resolution{}, &GenerationError{Modules: paths, Err: fmt.Errorf("cluster Platform %q: %w", s.Name, err)}
+		return "", Resolution{}, &GenerationError{Modules: paths, Err: findings.Wrap(fmt.Sprintf("cluster Platform %q", s.Name), err)}
 	}
 	return dir, Resolution{
 		Source:          SourceClusterCR,

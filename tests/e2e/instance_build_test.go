@@ -252,9 +252,7 @@ func TestE2E_InstanceBuild_SkewRefusedByConfig(t *testing.T) {
 	assert.Empty(t, stdout, "nothing is rendered when the render is refused before evaluation")
 	assert.Contains(t, stderr, "skew policy: refuse (config)", "provenance reports the refuse policy and its source")
 	assert.Contains(t, stderr, "render failed")
-	assert.Contains(t, stderr, `version skew on "`+config.DefaultCatalogPath+`"`)
-	assert.Contains(t, stderr, "module requires "+required)
-	assert.Contains(t, stderr, "platform carries "+olderCatalogPin)
+	assert.Contains(t, stderr, `the module needs "`+config.DefaultCatalogPath+`" `+required+" and the platform has "+olderCatalogPin)
 }
 
 // TestE2E_InstanceBuild_OlderCorePlatformIsARepin covers "An older-core
@@ -288,7 +286,7 @@ type: "kubernetes"
 	assert.Equal(t, opmexit.ExitValidationError, exitCode(t, err), "stderr: %s", stderr)
 	assert.Empty(t, stdout, "nothing is rendered when the render is refused before staging")
 	assert.Contains(t, stderr, "render failed")
-	assert.Contains(t, stderr, "providedBy")
+	assert.Contains(t, stderr, "an opmodel.dev/core that is too old")
 	assert.Contains(t, stderr, "1.2.0")
 	assert.Contains(t, stderr, "the platform module at "+platformDir)
 	// The re-pin names the core release the kernel was verified against.
@@ -375,20 +373,18 @@ func TestE2E_InstanceBuild_CollidingPlatformIsRefused(t *testing.T) {
 			assert.Equal(t, opmexit.ExitValidationError, exitCode(t, err), "stderr: %s", stderr)
 			assert.Empty(t, stdout, "nothing is rendered for a colliding platform")
 			assert.Contains(t, stderr, "render failed")
-			row := `contract "opmodel.dev/catalogs/opm/resources/container@v1beta1": defined by more than one enabled registry entry: opmodel.dev/catalogs/opm@v4, testing.opmodel.dev/catalogs/opm-shadow@v1`
+			row := `"opmodel.dev/catalogs/opm/resources/container@v1beta1" is defined by more than one enabled catalog (opmodel.dev/catalogs/opm@v4, testing.opmodel.dev/catalogs/opm-shadow@v1): enable only one`
 			assert.Contains(t, stderr, row)
 			assert.NotContains(t, stderr, "Hint:")
 
-			// The details block follows the kernel's message; its first
-			// line is a collision row.
-			var first string
-			for _, line := range strings.Split(stderr, "\n") {
-				if strings.HasPrefix(line, "contract ") || strings.HasPrefix(line, "component ") {
-					first = line
-					break
-				}
-			}
-			assert.Equal(t, row, first, "stderr: %s", stderr)
+			// The findings follow the headline, and the first one is a
+			// collision row.
+			_, findings, ok := strings.Cut(stderr, "render failed: ")
+			require.True(t, ok, "stderr: %s", stderr)
+			_, findings, ok = strings.Cut(findings, "\n")
+			require.True(t, ok, "stderr: %s", stderr)
+			first, _, _ := strings.Cut(strings.TrimLeft(findings, " \n"), "\n")
+			assert.Equal(t, row, strings.TrimSpace(first), "stderr: %s", stderr)
 		})
 	}
 }

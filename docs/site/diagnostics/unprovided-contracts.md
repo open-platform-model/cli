@@ -9,11 +9,12 @@ weight: 27
 
 ## The message
 
-<!-- The kernel's refusal names the component, the demanded contract key and, for a provider-fulfilled contract nothing on the platform provides, the tail "provider-fulfilled, no provider on this platform". The CLI prints the diagnostics rows and then the hint below, whatever the platform source (`--platform`, the cluster Platform, or the render's own deps). Exit code 2. Check against: library/opm/errors/match.go (UnresolvedDemand.describe), cli/internal/workflow/render/validation.go (unprovidedHint) -->
+<!-- The finding names the component, the demanded contract key and, for a provider-fulfilled contract nothing on the platform provides, says that nothing provides it. The CLI prints the finding and then the hint below, whatever the platform source (`--platform`, the cluster Platform, or the render's own deps). Exit code 2. Check against: library/opm/errors/explain.go (demandMessage), cli/internal/workflow/render/validation.go (unprovidedHint) -->
 
 ```text
-ERRO render failed: 1 unresolved demand(s):
-  component "db": unresolved trait demand "opmodel.dev/catalogs/opm/traits/backup@v1alpha1": defined by "opmodel.dev/catalogs/opm@v4" and nothing on this platform implements it; provider-fulfilled, no provider on this platform
+ERRO render failed: 1 issue
+
+components.db: needs the trait "opmodel.dev/catalogs/opm/traits/backup@v1alpha1" of the catalog "opmodel.dev/catalogs/opm@v4", and nothing on this platform provides it
 
 Hint: a provider-fulfilled contract has no provider on this platform: install one, pass --platform <dir> with a platform that carries one, or pass --skip-unprovided to render the rest
 ```

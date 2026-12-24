@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/mod/modfile"
 	"cuelang.org/go/mod/module"
 	"github.com/open-platform-model/library/opm/kernel"
@@ -327,7 +329,7 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 func acquireModule(ctx context.Context, k *kernel.Kernel, mv module.Version, route string) (*libmodule.Module, error) {
 	mod, err := k.AcquireModuleFromRegistry(ctx, mv.Path(), mv.Version())
 	if err != nil {
-		return nil, fmt.Errorf("loading %s (registry %s): %w", mv, route, err)
+		return nil, findings.Wrap(fmt.Sprintf("loading %s (registry %s)", mv, route), err)
 	}
 	return mod, nil
 }

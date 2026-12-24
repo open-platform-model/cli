@@ -110,21 +110,6 @@ Multiple flag group structs SHALL be usable on the same cobra command without fl
 - **THEN** the command SHALL have all 6 flags registered (values, namespace, instance-name, platform, kubeconfig, context)
 - **AND** each flag SHALL be independently settable without conflict
 
-### Requirement: PrintValidationError groups CUE positions on any error
-
-When the error chain carries CUE errors with at least one valid source position, `PrintValidationError` SHALL print a summary line counting the distinct issues followed by the grouped CUE details (each distinct message once, with every source position that reports it). Typed kernel refusals (unresolved demands) and `ValidationError` values with details keep their dedicated formats. For other errors, `PrintValidationError` SHALL use the standard key-value log format.
-
-#### Scenario: Kernel validation error with CUE positions
-
-- **WHEN** `PrintValidationError` is called with the error returned by the kernel's values validation for a values file that violates `#config`
-- **THEN** the output SHALL include the summary message with the issue count
-- **AND** the output SHALL include the grouped CUE details, each with the values file position, as plain text on stderr
-
-#### Scenario: Generic error without CUE details
-
-- **WHEN** `PrintValidationError` is called with a plain `error`
-- **THEN** the output SHALL use the standard error log format with the message and error key-value pair
-
 ### Requirement: Positional instance arguments preserve the selector semantics
 
 The `instance` subcommands that consume `InstanceSelectorFlags` SHALL resolve their positional `<file|name|uuid>` argument to the same selector the former `--instance-name`/`--instance-id` flags carried: identical resolution, output, and exit codes for equivalent inputs. <!-- Was: --release-name/--release-id (0002 D-X4.2), then --instance-name/--instance-id flags -->
@@ -226,25 +211,6 @@ For an over-subscription refusal the render refusal printer SHALL print every co
 - **WHEN** `printValidationError` is called with a refusal carrying two over-subscribed contract keys
 - **THEN** both keys and their competing catalogs SHALL be printed, read from one typed cause rather than from two separately joined errors
 
-### Requirement: Unresolved demands are rendered from the demand rows and name the defining catalog
-
-Unresolved demands SHALL be rendered from the demand rows themselves, without reconstructing an aggregate error to reach the formatter, and each row SHALL name the catalog that defines the demanded contract when the row carries one.
-
-#### Scenario: Unresolved demands format from rows
-
-- **WHEN** the CLI formats a render refusal carrying unresolved demands
-- **THEN** the formatter SHALL take the demand rows directly, and its output SHALL name each component, kind and contract key with the same-base alternatives the platform implements, or an explicit nothing-implements line
-
-#### Scenario: A defined but unimplemented demand names its catalog
-
-- **WHEN** an unresolved-demand row carries the registry key of the catalog that defines the demanded contract
-- **THEN** the line SHALL name that catalog, distinguishing "defined by this catalog and implemented by nothing" from a contract no enabled catalog defines at all
-
-#### Scenario: A demand no catalog defines keeps the plain line
-
-- **WHEN** an unresolved-demand row carries no defining catalog
-- **THEN** the output SHALL keep the nothing-implements line unchanged, naming no catalog
-
 ### Requirement: ResolveInventory resolves the record by instance ID or by instance name
 
 `query.ResolveInventory` (in `internal/workflow/query`) SHALL resolve a `ModuleInstance` record from an `*InstanceSelectorFlags`. If `InstanceID` is non-empty, it SHALL resolve via `inventory.FindRecordByInstanceUUID` (list the namespace's CRs, match `status.instanceUUID`); otherwise it SHALL resolve via `inventory.GetRecord` (direct GET by `InstanceName`).
@@ -328,3 +294,26 @@ When no registry is configured (no `--registry`, no `OPM_REGISTRY`, no `registry
 
 - **WHEN** a configured registry holds no version of the looked-up path
 - **THEN** the command refuses as before and does not say that no registry is configured
+
+### Requirement: PrintValidationError prints the findings of a kernel error
+
+For an error of the kernel or of CUE, `PrintValidationError` SHALL print the header with the number of findings, then the findings. A `ValidationError` with details keeps its own form. For other errors it SHALL use the key-value log format.
+
+#### Scenario: Kernel validation error
+
+- **WHEN** it is called with the error of the kernel's values validation
+- **THEN** it prints the count and one finding per problem with the values file position
+
+#### Scenario: Generic error
+
+- **WHEN** it is called with a plain `error`
+- **THEN** it uses the standard error log format
+
+### Requirement: An unresolved demand is a finding
+
+A refused demand SHALL print as the library's finding for its component, which names the contract and what the platform has instead.
+
+#### Scenario: Alternatives exist
+
+- **WHEN** the platform implements the contract at another version
+- **THEN** the finding names the component, the contract and that version

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/library/opm/kernel"
@@ -353,8 +355,10 @@ func selectionLabel(t ctrllib.Target, versionFlag string) string {
 // moduleRenderer renders the controller module as the controller's instance,
 // against the module's own dependency pins only.
 func moduleRenderer(cfg *config.GlobalConfig, k8sConfig *config.ResolvedKubernetesConfig) ctrllib.RenderFunc {
-	return func(ctx context.Context, res *modref.Resolution, values kernel.Source) (*workflowrender.Result, error) {
-		return workflowrender.FromModule(ctx, ctrllib.ModuleRenderOpts(cfg, k8sConfig, res, values))
+	return func(ctx context.Context, res *modref.Resolution, values kernel.Source, relocate findings.Relocate) (*workflowrender.Result, error) {
+		opts := ctrllib.ModuleRenderOpts(cfg, k8sConfig, res, values)
+		opts.Relocate = relocate
+		return workflowrender.FromModule(ctx, opts)
 	}
 }
 
