@@ -11,6 +11,8 @@ import (
 	"cuelang.org/go/mod/modzip"
 	"golang.org/x/mod/semver"
 
+	"github.com/open-platform-model/library/opm/helper/registryhttp"
+
 	"github.com/open-platform-model/cli/internal/cueedit"
 )
 
@@ -19,7 +21,7 @@ import (
 // and Podman credentials under CUE's logins.json, so push and pull share one
 // path (enhancement 0011). No os.Setenv — the resolved registry rides the config struct.
 func NewRegistryClient(registry string) (*modregistry.Client, error) {
-	resolver, err := modconfig.NewResolver(&modconfig.Config{CUERegistry: registry})
+	resolver, err := modconfig.NewResolver(&modconfig.Config{CUERegistry: registry, Transport: registryhttp.Transport()})
 	if err != nil {
 		return nil, fmt.Errorf("resolving registry configuration: %w", err)
 	}

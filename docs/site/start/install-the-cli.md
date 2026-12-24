@@ -187,10 +187,12 @@ No command and no flag is removed. Check a script that reads the text of an appl
 - **`--no-prune` keeps the skipped resources on record,** those that are still the instance's. A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
 - **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
 - **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
-
-### 1.1.1
-
-No command changes. To build the CLI from source, you need Go 1.27.5 or newer.
+- **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
+  - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
+  - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
+  - A field beside `values` in a JSON or YAML file is an error. In a CUE file it is a warning when nothing uses it.
+- **A registry that never answers is an error after one minute.** Older versions waited for ever. The error names the registry.
+- **To build the CLI from source, you need Go 1.27.5 or newer.**
 
 ### 1.1.0
 
