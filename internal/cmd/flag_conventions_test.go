@@ -67,7 +67,8 @@ func TestInstanceDeleteForceIsADeprecatedAliasOfYes(t *testing.T) {
 	require.NotNil(t, f, "the old spelling still parses")
 	assert.Equal(t, "use --yes", f.Deprecated)
 	assert.True(t, f.Hidden, "a deprecated flag is not in the help")
-	assert.NotContains(t, c.Flags().FlagUsages(), "--force")
+	// --force-provider is another flag and is listed.
+	assert.NotContains(t, c.Flags().FlagUsages(), "--force ")
 	assert.Contains(t, c.Flags().FlagUsages(), "--yes")
 
 	var warnings bytes.Buffer

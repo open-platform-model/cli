@@ -178,6 +178,13 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+One flag is added and none is removed. Check a script that deletes a provider.
+
+- **Deleting a provider that other instances use is refused** with exit code 2, and the refusal names them. Delete those instances first, or pass `--force-provider`. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
+- **Deleting a provider that the CLI applies removes its `TransformerRegistration` too,** if you may delete it. If you may not, the delete says what stays and how to remove it.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

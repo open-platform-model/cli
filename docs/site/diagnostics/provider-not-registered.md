@@ -91,3 +91,13 @@ kubectl patch moduleinstance backup-provider -n default --type merge \
 The controller then renders the module at the recorded version and values, applies all of it, and registers the provider. After this, `opm instance apply` only edits the instance, and the controller applies it.
 
 You cannot hand over a module that you applied from a local folder, because the controller reads modules only from a registry. Publish the module first, and apply the instance again from the registry before you hand it over.
+
+## Delete a provider
+
+`opm instance delete` of a provider that other instances use is refused before anything is deleted, with exit code 2, and names those instances. A dry run shows the same refusal. Delete the instances first, then the provider.
+
+To delete it anyway, pass `--force-provider`. The instances then have no provider. For an instance that the controller manages, the flag sets the annotation `opmodel.dev/force-provider-delete: "true"` on the `ModuleInstance`. A controller 1.0.x does not know the annotation and holds the registration while instances use it: the command says what blocks.
+
+For an instance that the CLI applies, the command also removes the `TransformerRegistration` that an earlier time under the controller left. That needs `delete` and `patch` on `transformerregistrations.opmodel.dev`. Without them the command says what stays and how to remove it.
+
+If you may not list instances in all namespaces, the command says that it checked only one namespace.
