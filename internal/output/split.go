@@ -50,6 +50,31 @@ func WriteSplitManifests(resources []*unstructured.Unstructured, opts SplitOptio
 	return nil
 }
 
+// OtherManifests lists the manifest files (.yaml, .yml, .json) in the output
+// directory that writing resources does not write: files of an earlier build,
+// or of something else. A missing directory has none.
+func OtherManifests(resources []*unstructured.Unstructured, opts SplitOptions) []string {
+	entries, err := os.ReadDir(opts.OutDir)
+	if err != nil {
+		return nil
+	}
+	written := make(map[string]bool, len(resources))
+	usedNames := make(map[string]int)
+	for _, res := range resources {
+		written[buildFilename(res, opts.Format, usedNames)] = true
+	}
+	var other []string
+	for _, e := range entries {
+		switch filepath.Ext(e.Name()) {
+		case ".yaml", ".yml", ".json":
+			if !e.IsDir() && !written[e.Name()] {
+				other = append(other, e.Name())
+			}
+		}
+	}
+	return other
+}
+
 // buildFilename creates a filename for a resource.
 func buildFilename(res *unstructured.Unstructured, format Format, usedNames map[string]int) string {
 	ext := ".yaml"

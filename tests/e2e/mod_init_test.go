@@ -194,7 +194,7 @@ func modInitThenVet(t *testing.T, name string) {
 	// …and every publish gate short of the push: dry-run reports GO.
 	stdout, stderr, err = runOPMPublish(t, moduleDir, env, "module", "publish", "--dry-run")
 	require.NoError(t, err, "dry-run failed\nstdout: %s\nstderr: %s", stdout, stderr)
-	assert.Contains(t, stdout, "GO — pushing example.com/modules/my_app:v0.1.0")
+	assert.Contains(t, stdout, "GO (dry run): a publish would push example.com/modules/my_app:v0.1.0")
 
 	// …and the kernel's loader accepts it: the scaffold's identity is a plain
 	// literal, so metadata.version is concrete at the shape gate. A build that

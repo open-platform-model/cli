@@ -292,6 +292,17 @@ Version: %q
 `, modulePath, version)
 }
 
+// CreatesCueMod reports that the plan writes a cue.mod/module.cue where there
+// was none, which then states no dependency.
+func (p *RepairPlan) CreatesCueMod() bool {
+	for _, a := range p.Actions {
+		if a.Create && a.File == filepath.Join("cue.mod", "module.cue") {
+			return true
+		}
+	}
+	return false
+}
+
 // Apply runs every planned action in order.
 func (p *RepairPlan) Apply() error {
 	for _, a := range p.Actions {

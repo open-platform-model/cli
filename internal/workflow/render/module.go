@@ -46,6 +46,11 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	src, err := acquireModule(ctx, k, opts)
 	if err != nil {
+		if opts.Published == nil {
+			if rootErr := cmdutil.RequireModuleRoot(opts.ModulePath); rootErr != nil {
+				return nil, rootErr
+			}
+		}
 		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
 			return nil, failed
 		}

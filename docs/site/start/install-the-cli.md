@@ -210,6 +210,16 @@ Also new:
 - Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
 - `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
 
+The output changed too. Check these if a script of yours reads it.
+
+- **A publish dry run says `GO (dry run)`** and that nothing was pushed. It no longer says that it is pushing.
+- **`opm instance delete` without `--wait`** says that the cluster accepted the delete, not that all resources have been deleted.
+- **`opm platform check` prints the verdict first** and lists the defined contracts only with `--verbose`. Contracts that nothing implements are counted in one line; those that need a provider are still listed.
+- **The header of `opm instance tree`** reads `name (module path, version v1.2.3)`.
+- **Warnings are new** for `--out-dir` without `--split`, and for older files in the folder of a split.
+- **`opm module init` repairs more:** when it creates `cue.mod/module.cue`, it writes the dependencies too.
+- **The log line "connecting to cluster" before a connection error is gone.** The error itself is printed once.
+
 ### 1.2.0
 
 No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.
