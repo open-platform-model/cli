@@ -196,6 +196,10 @@ func TestGate_Namespace(t *testing.T) {
 	for _, tt := range passing {
 		t.Run(tt.name, func(t *testing.T) {
 			files := withDeclaredPath(moduleFiles(), tt.path)
+			if tt.kind == KindCatalog {
+				// The fixture is a module; a catalog publish refuses its kind.
+				files = edit(files, "module.cue", strings.Replace(files["module.cue"], `kind: "Module"`, `kind: "Catalog"`, 1))
+			}
 			p := runFixture(t, tt.kind, files)
 			assert.Empty(t, p.Refusals, refusalHeadlines(p))
 		})

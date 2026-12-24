@@ -37,6 +37,9 @@ order, alignment, any type assertion on the field, and release-automation
 marker lines all survive byte-for-byte. Setting the version the file
 already declares writes nothing (no mtime change) and reports the no-op.
 
+The version must be one a publish accepts: no build metadata, no leading
+zeros, and within the major of the declared module path.
+
 The command is offline: no registry access, no schema fetch. It refuses an
 identity file that does not structurally carry a Version field; run
 'opm module vet' for full conformance checking.

@@ -132,3 +132,25 @@ Version: "1.0.0"
 	require.NoError(t, readErr)
 	assert.Contains(t, string(data), `"1.0.0"`)
 }
+
+func TestRunVersionSet_RefusesWhatCannotBePublished(t *testing.T) {
+	const content = `package identity
+
+ModulePath: "opmodel.dev/modules/web_app@v0"
+Version:    "0.1.0"
+`
+	for _, version := range []string{"0.2.0+b1", "0.02.0", "0.2.0-01", "1.0.0"} {
+		t.Run(version, func(t *testing.T) {
+			dir := writeVersionSetIdentity(t, content)
+
+			err := RunVersionSet(publish.KindModule, version, []string{dir})
+			var exitErr *opmexit.ExitError
+			require.True(t, errors.As(err, &exitErr), "%v", err)
+			assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
+
+			data, readErr := os.ReadFile(filepath.Join(dir, "identity", "identity.cue"))
+			require.NoError(t, readErr)
+			assert.Equal(t, content, string(data))
+		})
+	}
+}
