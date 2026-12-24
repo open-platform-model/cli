@@ -122,3 +122,21 @@ func TestWrite_TargetAppearedMeanwhile(t *testing.T) {
 	assert.Equal(t, []string{"web"}, entries(t, parent), "only the directory someone else created remains")
 	assert.Empty(t, entries(t, target), "the other directory is left untouched")
 }
+
+func TestWrite_CreatesMissingParents(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "deploy", "prod", "web")
+
+	require.NoError(t, write(context.Background(), target, testFiles(), "reg", writeOps{tidy: tidyOK, rename: os.Rename}))
+	assert.FileExists(t, filepath.Join(target, InstanceFile))
+}
+
+func TestWrite_FailureRemovesTheParentsItCreated(t *testing.T) {
+	parent := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(parent, "deploy"), 0o755))
+	target := filepath.Join(parent, "deploy", "prod", "web")
+
+	require.Error(t, write(context.Background(), target, testFiles(), "reg", writeOps{tidy: tidyFails(errors.New("x")), rename: os.Rename}))
+	assert.Equal(t, []string{"deploy"}, entries(t, parent))
+	assert.Empty(t, entries(t, filepath.Join(parent, "deploy")))
+}
