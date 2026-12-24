@@ -127,8 +127,14 @@ type LeftBehind struct {
 // as failed, with the discovery error. When any failed, the error is a
 // *PruneError naming the entries that are still in the cluster.
 func PruneStaleResources(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string) (leftBehind []LeftBehind, err error) {
-	_, leftBehind, err = runPrune(ctx, client, stale, instanceUUID, false)
+	_, leftBehind, err = PruneStale(ctx, client, stale, instanceUUID)
 	return leftBehind, err
+}
+
+// PruneStale is PruneStaleResources that also returns the entries it deleted,
+// which leaves out one that was gone already.
+func PruneStale(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string) (deleted []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
+	return runPrune(ctx, client, stale, instanceUUID, false)
 }
 
 // PreviewPruneStaleResources is PruneStaleResources without the deletes: it

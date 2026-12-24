@@ -178,6 +178,15 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+No command and no flag is removed. Check a script that reads the text of an apply.
+
+- **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
+- **`--no-prune` keeps the skipped resources on record.** A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
+- **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
+- **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

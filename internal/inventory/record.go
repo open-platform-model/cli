@@ -70,6 +70,9 @@ type Record struct {
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
 
+	// RequiredContracts is the CR's status.requiredContracts.
+	RequiredContracts []string
+
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.
 	SourceLocal bool

@@ -98,7 +98,7 @@ When `opm controller uninstall` deleted every recorded object and the delete of 
 
 ### Requirement: Install with `--rbac` creates the `opm-cli-user` role
 
-`opm controller install --rbac` SHALL additionally create a ClusterRole `opm-cli-user` granting full verbs on `moduleinstances`, `get/patch/update` on `moduleinstances/status`, and `get/list` on `platforms`. When `--user <U>` or `--group <G>` is supplied alongside `--rbac`, the command SHALL also create a ClusterRoleBinding binding that subject to the role. Without `--rbac`, no RBAC objects beyond those of the controller module's render are created.
+`opm controller install --rbac` SHALL additionally create a ClusterRole `opm-cli-user` with full verbs on `moduleinstances`, `get/patch/update` on its status, `get/list` on `platforms`, and `get` on `transformerregistrations` and the `moduleinstances` CustomResourceDefinition. With `--user` or `--group` it SHALL also bind that subject. Without `--rbac`, no such RBAC objects are created.
 
 #### Scenario: RBAC off by default
 

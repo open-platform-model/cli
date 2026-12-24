@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -142,8 +143,13 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 		"spec": spec,
 	}}
 
-	if in.Values != nil {
-		values, err := jsonNormalizeMap(in.Values)
+	// An empty map is written as no spec.values at all. Server-side apply of
+	// {} over earlier values reaches the API server as null, which the CRD
+	// refuses.
+	var values map[string]any
+	if len(in.Values) > 0 {
+		var err error
+		values, err = jsonNormalizeMap(in.Values)
 		if err != nil {
 			return 0, fmt.Errorf("normalizing spec.values for ModuleInstance %q: %w", in.Name, err)
 		}
@@ -160,8 +166,29 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 	if err != nil {
 		return 0, err
 	}
+	// The same merge stores an empty map nested in the values as null when
+	// the map had keys before. Applying the same document again restores it.
+	if holdsEmptyMap(values) {
+		stored, _, _ := unstructured.NestedFieldNoCopy(applied.Object, "spec", "values") //nolint:errcheck // a missing field differs below
+		if !reflect.DeepEqual(stored, any(values)) {
+			if applied, err = ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace); err != nil {
+				return 0, err
+			}
+		}
+	}
 	output.Debug("applied ModuleInstance spec", "name", in.Name, "namespace", in.Namespace, "owner", in.Owner)
 	return applied.GetGeneration(), nil
+}
+
+// holdsEmptyMap reports whether a map nested in v, at any depth of maps, has
+// no keys.
+func holdsEmptyMap(v map[string]any) bool {
+	for _, child := range v {
+		if m, ok := child.(map[string]any); ok && (len(m) == 0 || holdsEmptyMap(m)) {
+			return true
+		}
+	}
+	return false
 }
 
 // specAnnotations is the one annotations map a spec apply carries: the
@@ -305,6 +332,11 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {
 		rec.DataPolicy = dataPolicy
+	}
+
+	//nolint:errcheck // best-effort read; a wrong-typed status.requiredContracts reads as none
+	if contracts, ok, _ := unstructured.NestedStringSlice(obj.Object, "status", "requiredContracts"); ok {
+		rec.RequiredContracts = contracts
 	}
 
 	//nolint:errcheck // best-effort read; a wrong-typed status.inventory yields empty inventory

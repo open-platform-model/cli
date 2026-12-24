@@ -296,7 +296,7 @@ func recordStep(result *DeleteResult, step StepResult, dryRun bool, instanceLog 
 	case step.Outcome.Skip != "":
 		result.LeftBehind = append(result.LeftBehind, LeftBehindResource{Kind: kind, Namespace: ns, Name: name, Reason: step.Outcome.Message})
 	case dryRun:
-		instanceLog.Info(output.FormatResourceLine(kind, ns, name, output.StatusUnchanged))
+		instanceLog.Info(output.FormatResourceLine(kind, ns, name, output.StatusWouldDelete))
 		result.Deleted++
 	default:
 		instanceLog.Info(output.FormatResourceLine(kind, ns, name, output.StatusDeleted))

@@ -31,7 +31,7 @@ const (
 // GateCRDPresent verifies the ModuleInstance CRD exists. A NotFound is the
 // actionable missing-CRD error; any other read error is surfaced as-is.
 func GateCRDPresent(ctx context.Context, client *kubernetes.Client) error {
-	_, err := client.Dynamic.Resource(crdGVR).Get(ctx, CRDNameModuleInstances, metav1.GetOptions{})
+	_, err := readModuleInstanceCRD(ctx, client)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("ModuleInstance CRD not found — %s", crdInstallHint)
@@ -54,9 +54,12 @@ func GateCRDFieldFloor(ctx context.Context, client *kubernetes.Client) error {
 // read, whether the CRD has status.requiredContracts. That field is not part
 // of the floor: an apply to a CRD without it leaves it out.
 func ReadCRDFieldFloor(ctx context.Context, client *kubernetes.Client) (recordsContracts bool, err error) {
-	crd, err := client.Dynamic.Resource(crdGVR).Get(ctx, CRDNameModuleInstances, metav1.GetOptions{})
+	crd, err := readModuleInstanceCRD(ctx, client)
 	if err != nil {
 		return false, fmt.Errorf("reading ModuleInstance CRD: %w", err)
+	}
+	if crd == nil {
+		return true, nil
 	}
 	if err := CheckCRDFieldFloor(crd); err != nil {
 		return false, err

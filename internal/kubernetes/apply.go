@@ -67,6 +67,10 @@ type ApplyResult struct {
 
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
+
+	// Objects are the objects applied without error, in apply order: what a
+	// caller records when the apply did not finish.
+	Objects []*unstructured.Unstructured
 }
 
 // resourceError captures an error for a specific resource.
@@ -107,8 +111,10 @@ type stageOutcome struct {
 // creates (a Namespace of the first stage that did not exist, or one named in
 // opts.NewNamespaces): the server cannot validate it yet, so it is logged as
 // skipped and counted in Skipped. A resource that fails to apply is logged and
-// recorded in Errors, and the remaining resources are still applied.
-// instanceName is used for logging only.
+// recorded in Errors, and the remaining resources are still applied; the
+// caller reports the errors. When ctx is canceled, the request in flight
+// finishes, nothing further is sent, and ctx's error is returned with the
+// result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
 	result := &ApplyResult{}
 	instanceLog := output.InstanceLogger(instanceName)
@@ -195,18 +201,25 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		name := res.GetName()
 		ns := res.GetNamespace()
 
+		if err := ctx.Err(); err != nil {
+			return applied, err
+		}
+
 		if reason := skips.reason(res); reason != "" {
 			instanceLog.Warn(reason)
 			result.Skipped++
 			continue
 		}
 
-		status, absentBefore, err := applyOne(ctx, client, res, opts)
+		// A request that is canceled in flight may still be applied by the
+		// server, and the caller would not record it: let it finish.
+		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyRequestTimeout)
+		status, absentBefore, err := applyOne(reqCtx, client, res, opts)
+		cancel()
 		if IsDiscoveryFailure(err) {
 			return applied, fmt.Errorf("applying %s/%s: %w", kind, name, err)
 		}
 		if err != nil {
-			instanceLog.Warn(fmt.Sprintf("applying %s/%s: %v", kind, name, err))
 			result.Errors = append(result.Errors, resourceError{
 				Kind:      kind,
 				Name:      name,
@@ -225,10 +238,30 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		case output.StatusUnchanged:
 			result.Unchanged++
 		}
+		if opts.DryRun {
+			status = dryRunStatus(status)
+		}
+		result.Objects = append(result.Objects, res)
 		instanceLog.Info(output.FormatResourceLine(kind, ns, name, status))
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// applyRequestTimeout bounds the requests of one object once they are
+// detached from the caller's cancellation.
+const applyRequestTimeout = 30 * time.Second
+
+// dryRunStatus words the status of a dry run: nothing was created or changed.
+func dryRunStatus(status string) string {
+	switch status {
+	case output.StatusCreated:
+		return output.StatusWouldCreate
+	case output.StatusConfigured:
+		return output.StatusWouldConfigure
+	default:
+		return status
+	}
 }
 
 // waitEstablished waits until every CustomResourceDefinition among applied
