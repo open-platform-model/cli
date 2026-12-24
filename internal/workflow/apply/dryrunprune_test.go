@@ -237,7 +237,7 @@ func TestPreviewPrune_ListsLeftBehind(t *testing.T) {
 		{Version: "v1", Kind: "ConfigMap", Namespace: "default", Name: "stale"},
 		{Version: "v1", Kind: "ConfigMap", Namespace: "default", Name: "gone"},
 	})
-	_, err := previewPrune(ctx, client, prunable, protected, "", output.InstanceLogger("demo"))
+	_, err := previewPrune(ctx, client, "default", prunable, protected, "", output.InstanceLogger("demo"))
 	require.NoError(t, err)
 	assert.Contains(t, logBuf.String(), "would prune 1 stale resource(s)")
 	assert.NotEmpty(t, logLine(logBuf.String(), "ConfigMap/default/stale", "would prune"))
@@ -247,13 +247,13 @@ func TestPreviewPrune_ListsLeftBehind(t *testing.T) {
 
 	logBuf.Reset()
 	prunable, protected = inventory.SplitProtected([]k8sinventory.Entry{{Kind: "Namespace", Name: "ns"}})
-	_, err = previewPrune(ctx, client, prunable, protected, "", output.InstanceLogger("demo"))
+	_, err = previewPrune(ctx, client, "default", prunable, protected, "", output.InstanceLogger("demo"))
 	require.NoError(t, err)
 	assert.NotContains(t, logBuf.String(), "would prune", "nothing prunable, no would-prune block")
 	assertLeftBehind(t, logBuf.String(), "Namespace/ns")
 
 	logBuf.Reset()
-	_, err = previewPrune(ctx, client, nil, nil, "", output.InstanceLogger("demo"))
+	_, err = previewPrune(ctx, client, "default", nil, nil, "", output.InstanceLogger("demo"))
 	require.NoError(t, err)
 	assert.Empty(t, logBuf.String(), "an empty stale set reports nothing")
 }

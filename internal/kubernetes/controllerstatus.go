@@ -111,3 +111,9 @@ func writeControllerVerdict(sb *strings.Builder, c *ControllerStatus) {
 // cluster that runs no controller.
 const NoController = "no opm controller is running in this cluster, so nothing applies this instance; " +
 	"install it with 'opm controller install'"
+
+// NoControllerDeployment is the warning where no controller Deployment is
+// found but one has reported on the cluster before, so that whether one runs
+// cannot be told.
+const NoControllerDeployment = "found no controller Deployment in this cluster; " +
+	"if no controller runs, nothing applies this change: opm controller install"

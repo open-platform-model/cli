@@ -8,7 +8,11 @@ import (
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 const (
@@ -58,4 +62,20 @@ func TestGuard_NamesTheOtherInstance(t *testing.T) {
 	err = guard(newDynamicClient(object))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "belongs to module instance "+otherUUID, "with no record the UUID is all there is")
+}
+
+// A user who may list only in their namespace still reads names.
+func TestOwnerNamer_FallsBackToTheNamespace(t *testing.T) {
+	client := newDynamicClient(ownerRecord("m1", "apps", otherUUID))
+	client.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("list", "moduleinstances",
+		func(a k8stesting.Action) (bool, runtime.Object, error) {
+			if a.GetNamespace() == "" {
+				return true, nil, apierrors.NewForbidden(ModuleInstanceGVR.GroupResource(), "", nil)
+			}
+			return false, nil, nil
+		})
+
+	got := NewOwnerNamer(client, "apps").Name(context.Background(), "x belongs to module instance "+otherUUID+", not this one")
+
+	assert.Equal(t, "x belongs to instance apps/m1, not this one", got)
 }

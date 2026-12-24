@@ -63,9 +63,13 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	}
 	output.Debug("thin-editor spec written", "generation", generation)
 
-	if inventory.ControllerAbsent(ctx, req.K8sClient) {
+	switch inventory.FindController(ctx, req.K8sClient) {
+	case inventory.ControllerAbsent:
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"the spec of %s/%s is written, but %s", namespace, name, kubernetes.NoController)}
+	case inventory.ControllerNotFound:
+		req.Log.Warn(kubernetes.NoControllerDeployment)
+	case inventory.ControllerAssumed:
 	}
 
 	req.Log.Info("waiting for the controller to reconcile", "generation", generation)
@@ -109,8 +113,12 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
 		modulePath, moduleVersion)))
-	if inventory.ControllerAbsent(ctx, req.K8sClient) {
+	switch inventory.FindController(ctx, req.K8sClient) {
+	case inventory.ControllerAbsent:
 		req.Log.Warn(kubernetes.NoController)
+	case inventory.ControllerNotFound:
+		req.Log.Warn(kubernetes.NoControllerDeployment)
+	case inventory.ControllerAssumed:
 	}
 	return nil
 }

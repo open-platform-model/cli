@@ -25,7 +25,7 @@ apply stopped before any change
 An object that another instance adopted is not a refusal. The apply prints one warning for it and goes on:
 
 ```text
-WARN ConfigMap/default/settings was adopted by module instance 9a40c1de-52f0-5b0e-8c11-4f2a9f3d1e17; this instance no longer applies it and drops it from its inventory; to take it back, annotate it opmodel.dev/adopt=6f1c0a52-8d1e-5c1b-9a61-0d4c6c2f7be2
+WARN ConfigMap/default/settings was adopted by instance default/other; this instance no longer applies it and drops it from its inventory; to take it back, annotate it opmodel.dev/adopt=6f1c0a52-8d1e-5c1b-9a61-0d4c6c2f7be2
 ```
 
 ## What it means
@@ -33,10 +33,12 @@ WARN ConfigMap/default/settings was adopted by module instance 9a40c1de-52f0-5b0
 | Message | Meaning | Exit code |
 | --- | --- | --- |
 | `exists and is not managed by OPM` | The object is in the cluster and no OPM apply wrote it. The instance does not have it in its inventory. | 1 |
-| `belongs to module instance <UUID>` | An OPM apply of another instance wrote the object. The instance does not have it in its inventory. | 1 |
+| `belongs to instance <namespace>/<name>` | An OPM apply of another instance wrote the object. The instance does not have it in its inventory. | 1 |
 | `is being deleted` | The object has a deletion timestamp. Kubernetes removes it when its finalizers are done. No annotation lifts this refusal. | 1 |
 | `cannot check whether ... already exists` | The read of the object failed, so `opm` cannot tell who owns it. | 4 when the read was denied, 3 when the API server was unavailable, 1 otherwise |
-| `was adopted by module instance <UUID>`, `is being adopted by module instance <UUID>` | The `opmodel.dev/adopt` annotation of the object names another instance. This instance does not apply the object, does not delete it, and removes it from its inventory. | 0 |
+| `was adopted by instance <namespace>/<name>`, `is being adopted by instance <namespace>/<name>` | The `opmodel.dev/adopt` annotation of the object names another instance. This instance does not apply the object, does not delete it, and removes it from its inventory. | 0 |
+
+The message shows the UUID, as `module instance <UUID>`, when `opm` can read no `ModuleInstance` with that UUID. The value of the annotation is always a UUID.
 
 An object that the inventory of the instance already lists is always applied, also when its labels name another instance. Only a deletion timestamp or an `opmodel.dev/adopt` annotation for another instance stops it.
 
@@ -83,8 +85,8 @@ Wait until the object is gone, then apply again. If it does not go away, find wh
 
 Three cases refuse objects that the instance wrote itself.
 
-- **Leftover CustomResourceDefinitions and Namespaces.** `opm instance delete` and `opm controller uninstall` never delete a CustomResourceDefinition or a Namespace, and leave the labels on them. If you install the module again under another instance name, another namespace or another module path, the new instance has another UUID and the leftovers are refused as `belongs to module instance`. Annotate each one as the refusal shows. If nothing else uses them, you can delete them instead.
-- **An instance with no record whose identity changed.** The UUID of an instance comes from its module path, its name and its namespace. If the `ModuleInstance` of the instance was deleted, or `opm` `v1.0.0-alpha.1` or older recorded the instance in a Secret, and one of the three changed since, then every object is refused as `belongs to module instance`. The refusal adds a line that says so. Annotate each object as shown. You do not have to remove anything first.
+- **Leftover CustomResourceDefinitions and Namespaces.** `opm instance delete` and `opm controller uninstall` never delete a CustomResourceDefinition or a Namespace, and leave the labels on them. If you install the module again under another instance name, another namespace or another module path, the new instance has another UUID and the leftovers are refused as `belongs to module instance <UUID>`. Annotate each one as the refusal shows. If nothing else uses them, you can delete them instead.
+- **An instance with no record whose identity changed.** The UUID of an instance comes from its module path, its name and its namespace. If the `ModuleInstance` of the instance was deleted, or `opm` `v1.0.0-alpha.1` or older recorded the instance in a Secret, and one of the three changed since, then every object is refused as `belongs to module instance <UUID>`. The refusal adds a line that says so. Annotate each object as shown. You do not have to remove anything first.
 - **An object of the instance that is being deleted.** See "The object is being deleted" above.
 
 ## What a dry run shows
@@ -93,7 +95,7 @@ Three cases refuse objects that the instance wrote itself.
 
 ```text
 ERRO m:demo: r:ConfigMap/default/settings                      ! would refuse reason="ConfigMap/default/settings exists and is not managed by OPM; to let this instance take it over, annotate it opmodel.dev/adopt=6f1c0a52-8d1e-5c1b-9a61-0d4c6c2f7be2"
-WARN m:demo: r:ConfigMap/default/shared                        ! would skip reason="ConfigMap/default/shared is being adopted by module instance 9a40c1de-52f0-5b0e-8c11-4f2a9f3d1e17; this instance does not apply it; to let this instance take it over, annotate it opmodel.dev/adopt=6f1c0a52-8d1e-5c1b-9a61-0d4c6c2f7be2"
+WARN m:demo: r:ConfigMap/default/shared                        ! would skip reason="ConfigMap/default/shared is being adopted by instance default/other; this instance does not apply it; to let this instance take it over, annotate it opmodel.dev/adopt=6f1c0a52-8d1e-5c1b-9a61-0d4c6c2f7be2"
 ```
 
 | Line | Meaning | Exit code of the dry run |
