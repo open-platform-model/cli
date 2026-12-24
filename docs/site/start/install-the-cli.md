@@ -190,12 +190,12 @@ No command and no flag is removed. Exit codes changed, so that the same failure 
 | A `--platform` directory that is not a platform module (`module vet`, `build`, `apply`, `platform check`) | 2 | 1, or 5 in `platform check` |
 | A file or directory that does not exist, `-f` files and `--platform` included | 5 | 1 or 2 |
 | A module or version that is not published (`module build`, `module apply`, `module init`, `instance init`, `controller install --version`) | 5 | 2 |
-| A dependency version that is not published (`instance vet`, `build`, `apply`, `diff`, `platform check`, `publish`) | 5 | 2 |
-| The same in `module vet`, `module eval`, `tidy` and `instance status <file>` | 5 | 1 |
+| A dependency version that is not published (`instance vet`, `build`, `apply`, `diff`, `platform check`, `platform pull`, `publish`) | 5 | 2 |
+| The same in `module vet`, `module eval`, `tidy`, and `instance status`, `tree`, `events` and `delete` with a file or directory | 5 | 1 |
 | A registry that refuses access (401 or 403) | 4 | 1, 2 or 3 |
 | `catalog registry check` with a 403 | 4 | 5 |
-| A registry that cannot be reached or fails: `module build` of a directory, `instance vet`, `build`, `apply`, `diff`, `platform check` | 3 | 2 |
-| The same in `module eval`, `instance status <file>`, `tidy` and `instance init` | 3 | 1 |
+| A registry that cannot be reached or fails: `module build` of a directory, `instance vet`, `build`, `apply`, `diff`, `platform check`, `platform pull` | 3 | 2 |
+| The same in `module eval`, `tidy`, `instance init`, and `instance status`, `tree`, `events` and `delete` with a file or directory | 3 | 1 |
 | The cluster cannot be reached (`apply`, `diff`, `module apply`, `status`) | 3 | 1 or 2 |
 | The cluster gives no answer during the rights check of `controller install` | 3 | 4 |
 | The cluster denies the read (`platform check`, `platform pull`) | 4 | 5 |
@@ -209,7 +209,6 @@ Also new:
 - `module vet`, `module eval` and `publish` name the file and line of a syntax error.
 - Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
 - `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
-- The log line "connecting to cluster" before a connection error is gone. The error itself is printed once.
 
 The output changed too. Check these if a script of yours reads it.
 
