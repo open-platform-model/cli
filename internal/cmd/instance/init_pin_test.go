@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cuelang.org/go/mod/module"
@@ -18,9 +19,9 @@ import (
 )
 
 // TestAcquireModule_Pinned pins init's exit code for each failure of the
-// module acquire: only a registry that gave no response exits 3. A registry
-// that answered, whatever it answered, exits 1 today; these rows stay test
-// pins rather than spec text.
+// module acquire, the one every command gives for it: 3 for a registry that
+// cannot be reached or fails, 4 for one that refuses the caller, 5 for a
+// module it does not hold.
 func TestAcquireModule_Pinned(t *testing.T) {
 	held := cuemodtest.Registry
 	status := func(code int) func(t *testing.T) string {
@@ -36,13 +37,13 @@ func TestAcquireModule_Pinned(t *testing.T) {
 		want     int
 	}{
 		{"refused connection", func(*testing.T) string { return cuemodtest.UnreachableRegistry }, cuemodtest.DepModule, opmexit.ExitConnectivityError},
-		{"module not held", held, "example.com/missing@v0", opmexit.ExitGeneralError},
-		{"403", status(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitGeneralError},
-		{"401", status(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitGeneralError},
-		{"429", status(http.StatusTooManyRequests), cuemodtest.DepModule, opmexit.ExitGeneralError},
-		{"503", status(http.StatusServiceUnavailable), cuemodtest.DepModule, opmexit.ExitGeneralError},
-		{"token endpoint answers 401", token(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitGeneralError},
-		{"token endpoint answers 403", token(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitGeneralError},
+		{"module not held", held, "example.com/missing@v0", opmexit.ExitNotFound},
+		{"403", status(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitPermissionDenied},
+		{"401", status(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitPermissionDenied},
+		{"429", status(http.StatusTooManyRequests), cuemodtest.DepModule, opmexit.ExitConnectivityError},
+		{"503", status(http.StatusServiceUnavailable), cuemodtest.DepModule, opmexit.ExitConnectivityError},
+		{"token endpoint answers 401", token(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitPermissionDenied},
+		{"token endpoint answers 403", token(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitPermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DOCKER_CONFIG", t.TempDir())
@@ -53,19 +54,18 @@ func TestAcquireModule_Pinned(t *testing.T) {
 
 			_, err = acquireModule(context.Background(), config.NewKernel(registry), mv, registry)
 			require.Error(t, err)
-			assert.Equal(t, tc.want, initExitCode(t, initError(err)), "%v", err)
+			path, _, _ := strings.Cut(tc.module, "@")
+			failed := fetchError(context.Background(), &config.GlobalConfig{Registry: registry}, err, path)
+			assert.Equal(t, tc.want, initExitCode(t, failed), "%v", failed)
 		})
 	}
 }
 
 // TestInitWrite_Pinned pins init's exit code when the staged package's
-// dependency closure does not resolve: no response exits 3, a dependency the
-// registry does not hold exits 1, and nothing is left behind either way. A
-// token endpoint that refuses the caller is a registry that answered, so it
-// exits 1 like every other answer, and so does a token endpoint that is rate
-// limited (429) or failing (503); while the library read those answers as no
-// response, the 401, 429 and 503 rows exited 3 and were printed as "registry
-// unreachable". The registry's own answer stays in the message.
+// dependency closure does not resolve: 3 for a registry that cannot be reached
+// or fails, 4 for one that refuses the caller, 1 for a dependency the registry
+// does not hold, and nothing is left behind. The registry's own answer stays
+// in the message.
 func TestInitWrite_Pinned(t *testing.T) {
 	token := func(code int) func(t *testing.T) string {
 		return func(t *testing.T) string { return cuemodtest.TokenRegistry(t, code) }
@@ -79,10 +79,10 @@ func TestInitWrite_Pinned(t *testing.T) {
 	}{
 		{"refused connection", func(*testing.T) string { return cuemodtest.UnreachableRegistry }, cuemodtest.DepModule, opmexit.ExitConnectivityError, ""},
 		{"dependency not held", cuemodtest.Registry, "example.com/missing@v0", opmexit.ExitGeneralError, ""},
-		{"token endpoint answers 401", token(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitGeneralError, "401 Unauthorized"},
-		{"token endpoint answers 403", token(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitGeneralError, ""},
-		{"token endpoint answers 429", token(http.StatusTooManyRequests), cuemodtest.DepModule, opmexit.ExitGeneralError, "429 Too Many Requests"},
-		{"token endpoint answers 503", token(http.StatusServiceUnavailable), cuemodtest.DepModule, opmexit.ExitGeneralError, "503 Service Unavailable"},
+		{"token endpoint answers 401", token(http.StatusUnauthorized), cuemodtest.DepModule, opmexit.ExitPermissionDenied, "401 Unauthorized"},
+		{"token endpoint answers 403", token(http.StatusForbidden), cuemodtest.DepModule, opmexit.ExitPermissionDenied, ""},
+		{"token endpoint answers 429", token(http.StatusTooManyRequests), cuemodtest.DepModule, opmexit.ExitConnectivityError, "429 Too Many Requests"},
+		{"token endpoint answers 503", token(http.StatusServiceUnavailable), cuemodtest.DepModule, opmexit.ExitConnectivityError, "503 Service Unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DOCKER_CONFIG", t.TempDir())
@@ -93,9 +93,12 @@ func TestInitWrite_Pinned(t *testing.T) {
 				instinit.ValuesFile:   []byte("package instance\n"),
 			}
 			parent := t.TempDir()
-			err := instinit.Write(context.Background(), filepath.Join(parent, "web"), files, tc.registry(t))
+			registry := tc.registry(t)
+			err := instinit.Write(context.Background(), filepath.Join(parent, "web"), files, registry)
 			require.Error(t, err)
-			assert.Equal(t, tc.want, initExitCode(t, initError(err)), "%v", err)
+			dep, _, _ := strings.Cut(tc.imp, "@")
+			failed := fetchError(context.Background(), &config.GlobalConfig{Registry: registry}, err, dep)
+			assert.Equal(t, tc.want, initExitCode(t, failed), "%v", failed)
 			if tc.answer != "" {
 				assert.Contains(t, err.Error(), tc.answer, "the registry's own answer stays in the message")
 				assert.NotContains(t, err.Error(), "unreachable")

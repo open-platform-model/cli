@@ -26,7 +26,7 @@ If `<dir>` exists and is not empty, the command SHALL refuse with the general er
 
 ### Requirement: pull has no local fallback
 
-A cluster without a readable Platform CR SHALL fail the command with the not-found error code naming the CR: there is no cluster package to reproduce, and the local default platform is not it. A Platform whose recorded registry cannot be generated (an unpublished pin, a legacy spec without versions) SHALL fail with the validation error code and the generation diagnostic. A cluster that cannot be reached SHALL fail with the connectivity error code.
+With no readable Platform CR the command SHALL fail with the not-found error code, naming the CR; no local platform stands in. A recorded registry that cannot be generated SHALL fail with the generation diagnostic: an unpublished pin as not found, a legacy spec without versions with the validation error code. A cluster that cannot be reached SHALL fail with the connectivity error code, and a read of the Platform that the cluster denies SHALL fail with the permission error code.
 
 #### Scenario: No Platform CR
 

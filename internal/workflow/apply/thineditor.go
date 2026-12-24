@@ -75,7 +75,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("waiting for the controller to reconcile", "generation", generation)
 	outcome, err := inventory.WaitForReconcile(ctx, req.K8sClient, name, namespace, generation, req.Options.Timeout)
 	if err != nil {
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 
 	if !outcome.Reconciled() {

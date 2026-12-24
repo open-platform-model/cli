@@ -35,13 +35,8 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	if opts.K8sConfig == nil {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("kubernetes config not resolved")}
 	}
-	if opts.Published == nil {
-		if opts.ModulePath == "" {
-			return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("module path is required")}
-		}
-		if pathErr := cmdutil.ValidateModuleInputPath(opts.ModulePath); pathErr != nil {
-			return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: pathErr}
-		}
+	if err := checkModuleInput(opts); err != nil {
+		return nil, err
 	}
 
 	namespace := opts.K8sConfig.Namespace.Value
@@ -51,15 +46,16 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	src, err := acquireModule(ctx, k, opts)
 	if err != nil {
-		printValidationError(err)
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
+			return nil, failed
+		}
+		return nil, inputFailure(err)
 	}
 	mod := src.module
 
 	values, err := moduleValues(k, src, opts)
 	if err != nil {
-		printValidationError(err)
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		return nil, inputFailure(err)
 	}
 
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
@@ -74,6 +70,9 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		Values:    values,
 	})
 	if err != nil {
+		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
+			return nil, failed
+		}
 		printValidationError(err)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
@@ -104,6 +103,29 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	// after the render. A published module's bytes come from the registry: no
 	// local provenance, no module context.
 	return renderInstance(ctx, env, inst, opts.K8sConfig, src.moduleRoot, src.local)
+}
+
+// checkModuleInput checks a local module directory before anything is loaded.
+// A published module has none.
+func checkModuleInput(opts ModuleOpts) error {
+	if opts.PlatformFlag != "" {
+		if err := cmdutil.RequirePath("platform directory", opts.PlatformFlag); err != nil {
+			return err
+		}
+	}
+	if opts.Published != nil {
+		return nil
+	}
+	if opts.ModulePath == "" {
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("module path is required")}
+	}
+	if err := cmdutil.RequirePath("module directory", opts.ModulePath); err != nil {
+		return err
+	}
+	if err := cmdutil.ValidateModuleInputPath(opts.ModulePath); err != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+	}
+	return nil
 }
 
 // moduleValues returns the values sources of a module render: the caller's
@@ -263,4 +285,12 @@ func validateValuesFiles(k *kernel.Kernel, configSchema cue.Value, sources []ker
 		return fmt.Errorf("module does not define #config; values files cannot be validated")
 	}
 	return k.ValidateConfigDetailed(configSchema, sources)
+}
+
+// fetched lists the module paths that loading this module may fetch.
+func (o ModuleOpts) fetched() []string {
+	if o.Published != nil {
+		return []string{o.Published.Path}
+	}
+	return cmdutil.Dependencies(o.ModulePath)
 }

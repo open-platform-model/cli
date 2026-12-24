@@ -5,6 +5,7 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
@@ -82,6 +83,11 @@ func NewClient(opts ClientOptions) (*Client, error) {
 		warningLevel = "warn" // default
 	}
 	restConfig.WarningHandler = &opmWarningHandler{level: warningLevel, logger: outputWarningLogger{}}
+
+	server := restConfig.Host
+	restConfig.Wrap(func(next http.RoundTripper) http.RoundTripper {
+		return unreachableTransport{server: server, next: next}
+	})
 
 	dynamicClient, err := dynamic.NewForConfig(restConfig)
 	if err != nil {

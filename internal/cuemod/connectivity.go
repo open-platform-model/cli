@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 
 	liberrors "github.com/open-platform-model/library/opm/errors"
 )
@@ -67,4 +68,18 @@ func IsVersionNotHeld(err error) bool {
 func fetchKindIs(err error, kind liberrors.FetchKind) bool {
 	var fe *liberrors.FetchError
 	return errors.As(liberrors.Classify(err), &fe) && fe.Kind == kind
+}
+
+// IsCorruptDownload reports whether a fetch failed because what arrived does
+// not match the digest the registry states for it. CUE's OCI client gives
+// that failure no type of its own, so its text is the only signal.
+func IsCorruptDownload(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "digest mismatch")
+}
+
+// IsRateLimited reports a refusal that is a rate limit: some registries answer
+// it with 403, the status of a denied login, and only the text tells them
+// apart.
+func IsRateLimited(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "rate limit")
 }

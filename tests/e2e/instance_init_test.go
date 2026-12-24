@@ -220,7 +220,7 @@ func TestE2E_InstanceInit_PublishedFixture(t *testing.T) {
 
 	_, stderr, err = runOPMWithEnv(t, workDir, home, timeout, "instance", "init", "other", path, "-n", "demo", "--version", "0.0.999")
 	require.Error(t, err)
-	assert.Equal(t, 2, exitCode(t, err), "stderr: %s", stderr)
+	assert.Equal(t, 5, exitCode(t, err), "stderr: %s", stderr)
 	assert.Contains(t, stderr, "no published version 0.0.999")
 	_, statErr := os.Stat(filepath.Join(workDir, "other"))
 	assert.True(t, os.IsNotExist(statErr), "an unpublished pin writes nothing")

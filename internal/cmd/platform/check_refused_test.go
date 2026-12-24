@@ -65,7 +65,7 @@ func TestPlatformCheck_BuildFailureExitCodes(t *testing.T) {
 			name:     "registry does not hold the pin",
 			registry: cuemodtest.Registry,
 			version:  "v0.9.0",
-			code:     opmexit.ExitValidationError,
+			code:     opmexit.ExitNotFound,
 			message:  "import failed",
 			shows:    func(string) string { return "platform.cue:3:8" },
 			notShown: login,

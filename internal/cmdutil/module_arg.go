@@ -100,6 +100,12 @@ func ResolveModuleArg(ctx context.Context, cfg *config.GlobalConfig, args []stri
 		return nil, noReg
 	}
 	if err != nil {
+		var refusal interface{ Unserved() string }
+		if errors.As(err, &refusal) && refusal.Unserved() != "" {
+			if denied := DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
+				return nil, denied
+			}
+		}
 		return nil, moduleArgError(err)
 	}
 	for _, line := range modref.Report(res) {
@@ -140,13 +146,9 @@ func moduleArgError(err error) error {
 	var refusalErr *modref.RefusalError
 	if errors.As(err, &refusalErr) {
 		PrintRefusals([]publish.Refusal{refusalErr.Refusal})
-		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		return &opmexit.ExitError{Code: RefusalCode(refusalErr.Refusal), Err: err, Printed: true}
 	}
-	var connErr *publish.ConnectivityError
-	if errors.As(err, &connErr) {
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
-	}
-	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+	return publishError(err)
 }
 
 // checkModuleDir requires a local module argument to be an existing
@@ -155,15 +157,15 @@ func moduleArgError(err error) error {
 func checkModuleDir(dir, verb string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("module path %q not found", dir)}
+		if missing := RequirePath("module directory", dir); missing != nil {
+			return missing
 		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("stat %q: %w", dir, err)}
 	}
 	if !info.IsDir() {
 		return &opmexit.ExitError{
-			Code: opmexit.ExitGeneralError,
-			Err:  fmt.Errorf("module %s expects a directory; CUE packages span all files in a dir. Use 'opm instance %s %s' for an instance file", verb, verb, dir),
+			Code: opmexit.ExitValidationError,
+			Err:  fmt.Errorf("opm module %s expects a directory, not a file; for an instance file run: opm instance %s %s", verb, verb, dir),
 		}
 	}
 	return nil

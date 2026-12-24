@@ -39,12 +39,16 @@ Exit codes:
   0  success
   1  general error, usage errors included (unknown command or flag,
      wrong number of arguments)
-  2  validation error or refusal
-  3  connectivity error (cluster or registry unreachable)
-  4  permission denied
-  5  not found
+  2  validation error or refusal: broken input (a file that does not parse
+     or load, a value outside the schema, a platform that does not build) or
+     no registry configured
+  3  connectivity error: the registry or the cluster cannot be reached or
+     fails, or a download is corrupt
+  4  permission denied by the registry or the cluster
+  5  not found: a path, a published module or version, an instance, a
+     Platform
 
-The help of a command states where it differs, for example
+Every command gives the same code for the same failure. The help of a command states where it differs, for example
 'opm instance status', which exits 2 when a resource is not ready.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
