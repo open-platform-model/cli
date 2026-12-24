@@ -35,7 +35,7 @@ A provider-fulfilled contract that no enabled transformer implements SHALL be li
 #### Scenario: A directory that is not a platform module is refused
 
 - **WHEN** the resolved location is a directory with no CUE module manifest
-- **THEN** the command fails with a not-found style error naming the directory, before any build is attempted
+- **THEN** the command exits 2 naming the directory, before any build is attempted, and a directory that does not exist exits 5
 
 ### Requirement: opm platform check is registered under a platform command group and never applies, renders or contacts a cluster
 

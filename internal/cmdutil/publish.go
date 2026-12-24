@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/publish"
@@ -45,6 +47,9 @@ func (f *PublishFlags) AddTo(cmd *cobra.Command) {
 // registry credential 4, unexpected 1.
 func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind, args []string, flags *PublishFlags) error {
 	dir := ResolveModulePath(args)
+	if err := RequirePath(string(kind)+" directory", dir); err != nil {
+		return err
+	}
 
 	k := config.NewKernel(cfg.Registry)
 	schemaVal, err := k.SchemaCache().Get()
@@ -110,11 +115,32 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 		if !plan.Go() {
 			PrintRefusals(plan.Refusals)
 		}
+		if failed := refusalFetchFailure(cmd.Context(), cfg, dir, plan.Refusals); failed != nil {
+			return failed
+		}
 	}
 	if runErr != nil {
 		return publishError(runErr)
 	}
 
+	if err := planVerdict(cmd.Context(), cfg, plan); err != nil {
+		return err
+	}
+
+	if flags.DryRun {
+		return nil
+	}
+
+	if err := publish.Push(cmd.Context(), opts, plan); err != nil {
+		return publishError(err)
+	}
+	output.Info(output.FormatCheckmark(fmt.Sprintf("Published %s:%s", plan.RegistryRepo, plan.Tag)))
+	return nil
+}
+
+// planVerdict is the error of a plan that may not be pushed: a refused one, or
+// one whose registry does not let its history be read.
+func planVerdict(ctx context.Context, cfg *config.GlobalConfig, plan *publish.Plan) error {
 	if !plan.Go() {
 		n := len(plan.Refusals)
 		noun := "refusal"
@@ -127,15 +153,27 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 			Printed: true,
 		}
 	}
-
-	if flags.DryRun {
-		return nil
+	// A registry that refuses to list a path answers like one that holds
+	// nothing, which some registries also do for a path that was never
+	// published. So it is said, and the push gives the real answer.
+	if plan.RegistryChecked && plan.NeverPublished() && config.RegistryConfigured(cfg.Registry) {
+		if listing := publish.ProbeListing(ctx, cfg.Registry, plan.DeclaredPath); listing.Refused {
+			output.Warn("could not check whether this version exists: the registry refused to list the path; the push gives the answer",
+				"path", plan.DeclaredPath, "answer", listing.Answer)
+		}
 	}
+	return nil
+}
 
-	if err := publish.Push(cmd.Context(), opts, plan); err != nil {
-		return publishError(err)
+// refusalFetchFailure is FetchFailure for the first refusal that a registry is
+// the cause of: the tree did not load because a dependency could not be
+// fetched, so the artifact was not judged.
+func refusalFetchFailure(ctx context.Context, cfg *config.GlobalConfig, dir string, refusals []publish.Refusal) error {
+	for _, r := range refusals {
+		if failed := FetchFailure(ctx, cfg, r.Err, Dependencies(dir)...); failed != nil {
+			return failed
+		}
 	}
-	output.Info(output.FormatCheckmark(fmt.Sprintf("Published %s:%s", plan.RegistryRepo, plan.Tag)))
 	return nil
 }
 
@@ -167,6 +205,11 @@ func CoreSchemaError(cfg *config.GlobalConfig, err error) error {
 	if noReg := NoRegistryError(cfg, "loading core schema", err); noReg != nil {
 		return noReg
 	}
+	if cuemod.IsCorruptDownload(err) || cuemod.IsFetchNotFound(err) {
+		if failed := FetchFailure(context.Background(), cfg, err, coreModulePath); failed != nil {
+			return failed
+		}
+	}
 	return publishError(publish.RegistryFailure("loading core schema", publish.RegistryHost(cfg.Registry, coreModulePath), err))
 }
 
@@ -182,8 +225,14 @@ const coreModulePath = "opmodel.dev/core"
 // (*publish.RegistryError). In none of them was the artifact judged.
 // Anything else is unexpected (1).
 func publishError(err error) error {
+	if cuemod.IsCorruptDownload(err) {
+		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s\n  %w", corruptDownload, err)}
+	}
 	var regErr *publish.RegistryError
 	if errors.As(err, &regErr) {
+		if regErr.Unauthorized && cuemod.IsRateLimited(err) {
+			return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s: %w", rateLimited, err)}
+		}
 		if regErr.Unauthorized {
 			return &opmexit.ExitError{
 				Code: opmexit.ExitPermissionDenied,
@@ -197,4 +246,15 @@ func publishError(err error) error {
 		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
 	}
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+}
+
+// PublishError is the exit error of a registry operation that failed, as
+// publish words and codes it, and nil for any other error.
+func PublishError(err error) error {
+	var regErr *publish.RegistryError
+	var connErr *publish.ConnectivityError
+	if !errors.As(err, &regErr) && !errors.As(err, &connErr) {
+		return nil
+	}
+	return publishError(err)
 }

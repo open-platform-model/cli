@@ -146,18 +146,17 @@ func TestRunTidy(t *testing.T) {
 			setup: func(t *testing.T) (string, *config.GlobalConfig) {
 				return filepath.Join(t.TempDir(), "nope"), &config.GlobalConfig{}
 			},
-			wantCode:    opmexit.ExitValidationError,
-			wantMsg:     "is not a CUE module root (no cue.mod/module.cue)",
-			wantAbsPath: true,
+			wantCode: opmexit.ExitNotFound,
+			wantMsg:  "not found",
 		},
 		{
-			name: "unreachable registry is a resolution failure",
+			name: "unreachable registry is a connectivity failure",
 			kind: publish.KindModule,
 			setup: func(t *testing.T) (string, *config.GlobalConfig) {
 				dir, _ := untidy(t)
 				return dir, &config.GlobalConfig{Registry: cuemodtest.UnreachableRegistry}
 			},
-			wantCode: opmexit.ExitGeneralError,
+			wantCode: opmexit.ExitConnectivityError,
 			wantMsg:  "connection refused",
 		},
 		{
@@ -206,6 +205,10 @@ func TestRunTidy(t *testing.T) {
 			var exitErr *opmexit.ExitError
 			require.ErrorAs(t, err, &exitErr)
 			assert.Equal(t, tc.wantCode, exitErr.Code)
+			if tc.wantCode == opmexit.ExitNotFound {
+				assert.Contains(t, err.Error(), tc.wantMsg)
+				return
+			}
 			abs, absErr := filepath.Abs(dir)
 			require.NoError(t, absErr)
 

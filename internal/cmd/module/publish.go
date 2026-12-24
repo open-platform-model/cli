@@ -39,8 +39,9 @@ holds it, and it is written into the working tree once the push has
 succeeded. It asserts a declared Version and never overwrites one.
 
 Exit codes: 0 published (or dry-run GO), 2 refused or no registry
-configured, 3 a registry operation failed (unreachable, or another
-registry error), 4 the registry refused the credentials.
+configured or a tree that does not load, 3 a registry operation failed
+(unreachable, or another registry error), 4 the registry refused access,
+5 a directory or a dependency version that does not exist.
 
 Arguments:
   path    Path to the module directory (default: current directory)

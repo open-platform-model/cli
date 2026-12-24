@@ -34,6 +34,10 @@ type Refusal struct {
 	// answered that it holds no version of it at all, "" otherwise. A command
 	// reads it to name a missing registry configuration as the cause instead.
 	Unserved string
+
+	// Missing marks a refusal because what was asked for is not published.
+	// The command exits 5 (not found) for it.
+	Missing bool
 }
 
 // Details renders evidence, consequence, and action as the refusal's detail

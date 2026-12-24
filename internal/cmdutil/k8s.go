@@ -26,6 +26,9 @@ func NewK8sClient(k8sConfig *config.ResolvedKubernetesConfig, apiWarnings string
 		APIWarnings: apiWarnings,
 	})
 	if err != nil {
+		if isEmptyKubeconfig(err) {
+			err = &noClusterError{err: err}
+		}
 		return nil, &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
 	}
 	return client, nil
@@ -117,3 +120,13 @@ func isEmptyKubeconfig(err error) bool {
 	}
 	return false
 }
+
+// noClusterError words a missing kubeconfig for a user who has none yet. The
+// cause stays in the chain for IsNoKubeContext.
+type noClusterError struct{ err error }
+
+func (e *noClusterError) Error() string {
+	return "no cluster is configured: no kubeconfig file or context was found; pass --kubeconfig or --context, or set KUBECONFIG"
+}
+
+func (e *noClusterError) Unwrap() error { return e.err }

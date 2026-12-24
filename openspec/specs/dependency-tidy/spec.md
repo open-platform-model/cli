@@ -32,7 +32,7 @@ Tidy SHALL resolve modules through the registry mapping the CLI resolves for eve
 #### Scenario: Unreachable registry
 
 - **WHEN** a dependency must be fetched and the registry that serves it cannot be reached
-- **THEN** the command exits 1 with the resolver's error text, and no file is written
+- **THEN** the command exits 3 with the resolver's error text, and no file is written. A registry that refuses the caller exits 4, and a directory that does not exist exits 5
 
 ### Requirement: `opm module tidy` and `opm catalog tidy` rewrite the dependency block of `cue.mod/module.cue` to the exact content `cue mod tidy` produces
 
@@ -93,15 +93,6 @@ Tidy is a CUE module operation: it SHALL NOT read or validate the artifact's OPM
 - **WHEN** `opm module tidy` runs with no argument inside a module root
 - **THEN** that module is tidied
 
-### Requirement: Tidy refuses a path that is not a module root with exit 2 before any registry access
-
-A path that does not exist, is not a directory, or has no `cue.mod/module.cue` SHALL be refused with exit 2 before any registry access. The refusal names the absolute path it checked; for `opm module tidy` on an existing directory without `cue.mod`, it also points at `opm module init` (no catalog equivalent exists, so `opm catalog tidy` names only the path).
-
-#### Scenario: Not a module root
-
-- **WHEN** `opm module tidy ./sub` names a directory with no `cue.mod/module.cue`, even when a parent directory has one
-- **THEN** the command exits 2 naming the absolute path it checked, and no file anywhere is written
-
 ### Requirement: On success tidy prints one line saying whether it changed anything and rewrites no file of an already-tidy module
 
 `opm module tidy` and `opm catalog tidy`:  On success the command SHALL print one line saying whether it changed anything: which files it updated (`cue.mod/module.cue`, `cue.mod/local-module.cue`, or both), or that the module was already tidy and nothing was written. An already-tidy module SHALL NOT have any file rewritten or its mtime changed.
@@ -125,11 +116,25 @@ A path that does not exist, is not a directory, or has no `cue.mod/module.cue` S
 - **WHEN** `opm module tidy` or `opm catalog tidy` succeeds
 - **THEN** output from the embedded CUE tooling does not reach the terminal except through the command's own error message
 
-### Requirement: Tidy exit codes are 0 tidied, already tidy or check passed, 1 resolution or registry failure and 2 not tidy or not a module root
+### Requirement: Tidy refuses a directory that is not a module root before any registry access
 
-`opm module tidy` and `opm catalog tidy`:  Exit codes SHALL be: 0 tidied, already tidy, or check passed; 1 dependency resolution or registry failure; 2 not tidy under `--check`, or the target is not a module root.
+A directory with no `cue.mod/module.cue`, or a path that is a file, SHALL be refused with exit 2 before any registry access, and a path that does not exist with exit 5. The refusal names the path; for `opm module tidy` on an existing directory without `cue.mod`, it also points at `opm module init`.
+
+#### Scenario: Not a module root
+
+- **WHEN** `opm module tidy ./sub` names a directory with no `cue.mod/module.cue`, even when a parent directory has one
+- **THEN** the command exits 2 naming the absolute path it checked, and no file anywhere is written
+
+#### Scenario: A path that does not exist
+
+- **WHEN** tidy is given a path that does not exist
+- **THEN** it exits 5 naming the path
+
+### Requirement: Tidy exit codes follow the failure
+
+`opm module tidy` and `opm catalog tidy` SHALL exit 0 when tidied, already tidy or check passed; 1 for a dependency that does not resolve; 2 when not tidy under `--check` or not a module root; 3 when the registry cannot be reached or fails; 4 when it refuses access; 5 for a path or a dependency version that does not exist.
 
 #### Scenario: Exit codes by outcome
 
 - **WHEN** `opm module tidy` or `opm catalog tidy` ends
-- **THEN** the exit code is 0 when it tidied, found the module already tidy, or the check passed; 1 on a dependency resolution or registry failure; 2 when the module is not tidy under `--check`, or the target is not a module root
+- **THEN** the exit code is the one that fits the outcome

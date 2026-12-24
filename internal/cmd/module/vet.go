@@ -2,6 +2,7 @@ package modulecmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -49,10 +50,10 @@ the identity and #config checks pass. Fill the Version with
 'opm module version set <version>', or let 'opm module publish --version'
 fill it.
 
-Exit codes: 0 valid, 1 usage error or the platform could not be generated
-or acquired, 2 validation failure, render refusal or no registry
-configured, 3 the core schema fetch failed (registry unreachable, or
-another registry error), 4 the registry refused the credentials.
+Exit codes: 0 valid, 1 usage error, 2 broken input, validation failure,
+render refusal, a platform that does not build or no registry configured,
+3 the registry cannot be reached or fails, 4 the registry refused access,
+5 a path or a module that does not exist.
 
 Arguments:
   path    Path to module directory (default: current directory)
@@ -98,6 +99,9 @@ func runVet(ctx context.Context, cfg *config.GlobalConfig, args []string, rf *cm
 // renderSkippedOpenVersion, which says how to fill the Version. No cluster
 // connection is required.
 func runVetModuleOnly(ctx context.Context, cfg *config.GlobalConfig, modulePath string, rf *cmdutil.RenderFlags) error {
+	if err := cmdutil.RequirePath("module directory", modulePath); err != nil {
+		return err
+	}
 	if err := cmdutil.ValidateModuleInputPath(modulePath); err != nil {
 		return &opmexit.ExitError{
 			Code: opmexit.ExitGeneralError,
@@ -125,10 +129,11 @@ func runVetModuleOnly(ctx context.Context, cfg *config.GlobalConfig, modulePath 
 		Registry:       cfg.Registry,
 	})
 	if err != nil {
-		return &opmexit.ExitError{
-			Code: opmexit.ExitGeneralError,
-			Err:  err,
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(modulePath)...); failed != nil {
+			return failed
 		}
+		cmdutil.PrintValidationError("module does not load", err)
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 	if len(plan.Refusals) > 0 {
 		cmdutil.PrintRefusals(plan.Refusals)
@@ -159,13 +164,15 @@ func runVetModuleOnly(ctx context.Context, cfg *config.GlobalConfig, modulePath 
 	// to the module's debugValues.
 	sources, err := render.ResolveModuleValues(k, mod, modulePath, rf.Values)
 	if err != nil {
-		// A -f file that cannot be read or parsed is an input error, not a
-		// verdict on the module; a module without debugValues is.
-		code := opmexit.ExitValidationError
-		if len(rf.Values) > 0 {
-			code = opmexit.ExitGeneralError
+		// Both are verdicts on the input: a -f file that does not parse, and
+		// a module without debugValues. A -f file that does not exist is
+		// exit 5.
+		var exitErr *opmexit.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr
 		}
-		return &opmexit.ExitError{Code: code, Err: err}
+		cmdutil.PrintValidationError("values cannot be read", err)
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 
 	if err := validateVetValues(k, mod, modName, sources, len(rf.Values) > 0); err != nil {

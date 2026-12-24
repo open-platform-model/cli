@@ -42,9 +42,9 @@ reading the output:
   1  usage error, or the instance record could not be read for another reason
   2  a resource is not ready, or a tracked resource could not be read; also
      when the controller does not report a controller-managed instance ready
-  3  the cluster could not be reached
+  3  the cluster could not be reached (or, for a file argument, the registry)
   4  permission denied
-  5  the instance or its resources were not found
+  5  the instance or its resources were not found, or the file argument
 
 Arguments:
   file         Path to an instance.cue file or directory containing one.

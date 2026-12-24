@@ -20,8 +20,9 @@ import (
 // tidy the artifact's cue.mod exactly as `cue mod tidy` would, resolving
 // through the CLI's registry (cfg.Registry). Tidy is a CUE module operation,
 // so the kind only changes wording; OPM identity is never read. Exit codes:
-// 0 tidied, already tidy or check passed; 1 resolution or registry failure;
-// 2 not a module root, or not tidy under check.
+// 0 tidied, already tidy or check passed; 1 a dependency that does not
+// resolve; 2 not a module root, or not tidy under check; 3 and 4 a registry
+// that cannot be reached or refuses; 5 a directory that does not exist.
 func RunTidy(ctx context.Context, cfg *config.GlobalConfig, kind publish.Kind, pathArgs []string, check bool) error {
 	dir := ResolveModulePath(pathArgs)
 
@@ -29,8 +30,15 @@ func RunTidy(ctx context.Context, cfg *config.GlobalConfig, kind publish.Kind, p
 	if cfg != nil {
 		registry = cfg.Registry
 	}
+	if err := RequirePath(string(kind)+" directory", dir); err != nil {
+		return err
+	}
 	res, err := cuemod.Tidy(ctx, dir, cuemod.TidyOptions{Registry: registry, Check: check})
 	if err != nil {
+		var exitErr *opmexit.ExitError
+		if errors.As(FetchFailure(ctx, cfg, err, Dependencies(dir)...), &exitErr) {
+			return &opmexit.ExitError{Code: exitErr.Code, Err: fmt.Errorf("tidying %s: %w", absOrSelf(dir), exitErr.Err)}
+		}
 		return tidyError(kind, dir, len(pathArgs) > 0, err)
 	}
 

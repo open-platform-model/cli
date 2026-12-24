@@ -698,7 +698,7 @@ func TestPlatformCheck_NotAPlatformModuleFailsBeforeAnyBuild(t *testing.T) {
 
 	var exitErr *opmexit.ExitError
 	require.ErrorAs(t, err, &exitErr)
-	assert.Equal(t, opmexit.ExitNotFound, exitErr.Code)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 	assert.Contains(t, err.Error(), dir)
 	assert.Contains(t, err.Error(), "is not a platform module")
 	assert.Contains(t, err.Error(), "cue.mod/module.cue not found")

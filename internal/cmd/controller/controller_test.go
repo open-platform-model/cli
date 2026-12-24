@@ -226,11 +226,13 @@ func installWithoutCluster(t *testing.T, registry string, flags installFlags) er
 // of its own.
 func TestRunControllerInstall_UnservedVersionIsRefusedBeforeTheCluster(t *testing.T) {
 	reg := mirrorRegistry(t)
-	for _, v := range []string{"v1.0.0-beta.5", "1.0.0-beta.5"} {
+	// A selector with a "v" is a wrong input (2); a version nothing
+	// publishes is not found (5).
+	for v, want := range map[string]int{"v1.0.0-beta.5": opmexit.ExitValidationError, "1.0.0-beta.5": opmexit.ExitNotFound} {
 		err := installWithoutCluster(t, reg, installFlags{version: v})
 		var exitErr *opmexit.ExitError
 		require.ErrorAs(t, err, &exitErr, v)
-		assert.Equal(t, opmexit.ExitValidationError, exitErr.Code, v)
+		assert.Equal(t, want, exitErr.Code, v)
 		assert.NotContains(t, err.Error(), "--version now takes", v)
 		assert.NotContains(t, err.Error(), "kubeconfig", v)
 	}
