@@ -42,6 +42,20 @@ const (
 	CleanupFinalizer = GroupOpmodel + "/cleanup"
 )
 
+// The TransformerRegistration CRD coordinates, hardcoded as the ones above. The
+// kind is a provider module's claim that its catalog implements platform
+// contracts; it is cluster-scoped.
+const (
+	// KindTransformerRegistration is the claim's kind.
+	KindTransformerRegistration = "TransformerRegistration"
+	// ResourceTransformerRegistrations is the claim's plural resource name.
+	ResourceTransformerRegistrations = "transformerregistrations"
+	// ClaimFinalizer is the controller's finalizer on an accepted claim. It
+	// holds a deleted claim while instances still require its contracts, and
+	// the claim keeps its place in the platform for as long.
+	ClaimFinalizer = GroupOpmodel + "/dependents"
+)
+
 // Ownership marker values (spec.owner), matching the CRD's enum.
 const (
 	// OwnerCLI marks an instance the CLI manages as the direct-resource executor.
@@ -76,6 +90,14 @@ var ModuleInstanceGVR = schema.GroupVersionResource{
 	Group:    GroupOpmodel,
 	Version:  VersionV1Alpha1,
 	Resource: ResourceModuleInstances,
+}
+
+// TransformerRegistrationGVR is the TransformerRegistration CRD's
+// GroupVersionResource.
+var TransformerRegistrationGVR = schema.GroupVersionResource{
+	Group:    GroupOpmodel,
+	Version:  VersionV1Alpha1,
+	Resource: ResourceTransformerRegistrations,
 }
 
 // PlatformGVR is the Platform CRD's GroupVersionResource.
