@@ -1,0 +1,378 @@
+package apply
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/charmbracelet/log"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	libplatform "github.com/open-platform-model/library/opm/platform"
+	"github.com/open-platform-model/library/opm/registration"
+
+	"github.com/open-platform-model/cli/internal/cmdutil"
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/output"
+	"github.com/open-platform-model/cli/internal/platform"
+)
+
+// errSkipProviderCheck ends the check without a verdict and without a
+// failure: no controller accepts claims in this cluster, or RBAC forbids a
+// read the check needs and the warning for it is already out.
+var errSkipProviderCheck = errors.New("provider check skipped")
+
+// checkProviders is the provider upgrade gate: it judges every rendered
+// TransformerRegistration before the apply writes anything, with the rules the
+// controller judges it with afterwards. It refuses the apply when instances
+// would lose a contract they require, and only warns when nobody would.
+//
+// It is a help and not a guard: the cluster can change before the write, and
+// the controller checks every claim again. So a read that RBAC forbids warns
+// and lets the apply go on, while any other failure to reach a verdict stops
+// it. A render without a claim reads nothing.
+func checkProviders(ctx context.Context, req Request, resources []*unstructured.Unstructured, instanceLog *log.Logger) error {
+	var claims []*unstructured.Unstructured
+	for _, r := range resources {
+		if gvk := r.GroupVersionKind(); gvk.Group == inventory.GroupOpmodel && gvk.Kind == inventory.KindTransformerRegistration {
+			claims = append(claims, r)
+		}
+	}
+	if len(claims) == 0 || req.Providers == nil {
+		return nil
+	}
+
+	check := &providerCheck{req: req, log: instanceLog}
+	err := check.load(ctx)
+	for i := 0; err == nil && i < len(claims); i++ {
+		err = check.judge(ctx, claims[i])
+	}
+	if errors.Is(err, errSkipProviderCheck) {
+		return nil
+	}
+	return err
+}
+
+// providerCheck holds what one apply reads for its claims.
+type providerCheck struct {
+	req Request
+	log *log.Logger
+
+	// spec is the platform the controller recorded, subscriptions its enabled
+	// subscriptions and held the catalogs it took from claims.
+	spec          platform.Spec
+	subscriptions []string
+	held          []string
+
+	stored []storedClaim
+
+	platform     *libplatform.Platform
+	requirements map[string]string
+
+	instances          []registration.Instance
+	instancesListed    bool
+	instancesForbidden bool
+}
+
+// storedClaim is a claim in the cluster, in the terms of the rules.
+type storedClaim struct {
+	registration.Claim
+	// serves reports that the platform takes the claim's catalog now.
+	serves bool
+}
+
+// load reads the recorded platform and the stored claims.
+func (c *providerCheck) load(ctx context.Context) error {
+	obj, err := c.req.K8sClient.ResourceClient(inventory.PlatformGVR, "").Get(ctx, inventory.PlatformSingletonName, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		output.Debug("no Platform; skipping the provider check")
+		return errSkipProviderCheck
+	case apierrors.IsForbidden(err):
+		c.skippedForbidden("reading the Platform", "get", inventory.ResourcePlatforms)
+		return errSkipProviderCheck
+	case err != nil:
+		return c.noVerdict(cmdutil.ExitCodeFromK8sError(err), "", fmt.Errorf("reading the Platform: %w", err))
+	}
+	if err := c.readPlatform(obj); err != nil {
+		return err
+	}
+
+	list, err := c.req.K8sClient.ResourceClient(inventory.TransformerRegistrationGVR, "").List(ctx, metav1.ListOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		output.Debug("no TransformerRegistration CRD; skipping the provider check")
+		return errSkipProviderCheck
+	case apierrors.IsForbidden(err):
+		c.skippedForbidden("listing TransformerRegistrations", "list", inventory.ResourceTransformerRegistrations)
+		return errSkipProviderCheck
+	case err != nil:
+		return c.noVerdict(cmdutil.ExitCodeFromK8sError(err), "", fmt.Errorf("listing TransformerRegistrations: %w", err))
+	}
+	for i := range list.Items {
+		c.stored = append(c.stored, readClaim(&list.Items[i]))
+	}
+	return nil
+}
+
+// readPlatform takes the recorded registry off the Platform. A status without
+// one means no controller generated a platform, so none accepts claims.
+func (c *providerCheck) readPlatform(obj *unstructured.Unstructured) error {
+	//nolint:errcheck // a wrong-typed spec or status reads as absent, and DecodeCR refuses a spec without a type
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	//nolint:errcheck // as above
+	status, _, _ := unstructured.NestedMap(obj.Object, "status")
+	if status == nil {
+		return errSkipProviderCheck
+	}
+	s, recorded, err := platform.DecodeCR(&platform.ClusterPlatform{
+		Name: obj.GetName(), Generation: obj.GetGeneration(), Spec: spec, Status: status,
+	})
+	if err != nil {
+		return c.noVerdict(opmexit.ExitGeneralError, "", err)
+	}
+	if recorded == nil || len(recorded.Entries) == 0 {
+		output.Debug("the Platform records no registry; skipping the provider check")
+		return errSkipProviderCheck
+	}
+	c.spec = platform.Spec{Name: s.Name, Type: s.Type, Entries: recorded.Entries}
+	for _, e := range s.Entries {
+		if e.Enable {
+			c.subscriptions = append(c.subscriptions, e.Path)
+		}
+	}
+	for path, source := range recorded.Sources {
+		if source == platform.EntrySourceRegistration {
+			c.held = append(c.held, path)
+		}
+	}
+	slices.Sort(c.held)
+	return nil
+}
+
+// judge decides one rendered claim: first whether it drops a contract that
+// instances require, which needs no registry, then what the controller's check
+// would say.
+func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstructured) error {
+	claim := readClaim(rendered).Claim
+	name := claim.Name
+
+	var stored storedClaim
+	found := false
+	for _, s := range c.stored {
+		if s.Name == name {
+			stored, found = s, true
+			break
+		}
+	}
+	if found {
+		claim.Created = stored.Created
+		if err := c.checkDropped(ctx, stored, claim); err != nil {
+			return err
+		}
+	}
+
+	verdict, err := c.verdict(ctx, claim)
+	if err != nil || verdict.Accepted {
+		return err
+	}
+	said := fmt.Sprintf("TransformerRegistration %q (%s): %s", name, verdict.Reason, verdict.Message)
+
+	// Only a claim the platform takes now has something to lose.
+	var lost []string
+	if stored.serves {
+		lost = stored.Provides
+	}
+	loss, known, err := c.stranded(ctx, name, lost)
+	switch {
+	case err != nil:
+		return err
+	case !known:
+		c.log.Warn(fmt.Sprintf("the controller would refuse %s. Could not check whether instances require what the platform would lose: %s; apply goes on",
+			said, forbiddenList(inventory.ResourceModuleInstances, "in all namespaces")))
+	case len(loss.Instances) > 0:
+		return c.refuse(fmt.Sprintf("the controller would refuse %s", said),
+			fmt.Sprintf("%d instance(s) would lose their provider of %s: %s",
+				len(loss.Instances), strings.Join(loss.Contracts, ", "), strings.Join(loss.Instances, ", ")),
+			"Use a provider version that passes the check, or remove those instances first")
+	default:
+		c.log.Warn(fmt.Sprintf("the controller will refuse %s. No instance loses a provider, so apply goes on", said))
+	}
+	return nil
+}
+
+// checkDropped refuses a claim that leaves out a contract of the stored one
+// that instances require, as the controller does.
+func (c *providerCheck) checkDropped(ctx context.Context, stored storedClaim, rendered registration.Claim) error {
+	dropped := registration.Dropped(stored.Provides, rendered.Provides)
+	loss, known, err := c.stranded(ctx, rendered.Name, dropped)
+	switch {
+	case err != nil:
+		return err
+	case !known:
+		c.log.Warn(fmt.Sprintf("TransformerRegistration %q would stop providing %s. Could not check whether instances require it: %s; apply goes on",
+			rendered.Name, strings.Join(dropped, ", "), forbiddenList(inventory.ResourceModuleInstances, "in all namespaces")))
+	case len(loss.Instances) > 0:
+		return c.refuse(
+			fmt.Sprintf("TransformerRegistration %q would stop providing %s", rendered.Name, strings.Join(loss.Contracts, ", ")),
+			fmt.Sprintf("%d instance(s) still require it: %s", len(loss.Instances), strings.Join(loss.Instances, ", ")),
+			"Keep the contract in the provider's catalog, or remove those instances first")
+	}
+	return nil
+}
+
+// verdict is the controller's judgement of the claim, asked before it is
+// stored. The claim's catalog and the platform are fetched here.
+func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (registration.Verdict, error) {
+	cat, err := c.req.Providers.Catalog(ctx, claim.Catalog, claim.Version)
+	if err != nil {
+		if registration.Transient(err) {
+			return registration.Verdict{}, c.noVerdict(opmexit.ExitConnectivityError, claim.Name,
+				fmt.Errorf("fetching catalog %s at %s: %w", claim.Catalog, claim.Version, err))
+		}
+		return registration.AcquisitionRefusal(claim, err), nil
+	}
+
+	if c.platform == nil {
+		c.platform, c.requirements, err = c.req.Providers.Platform(ctx, c.spec)
+		if err != nil {
+			code := opmexit.ExitGeneralError
+			if registration.Transient(err) {
+				code = opmexit.ExitConnectivityError
+			}
+			return registration.Verdict{}, c.noVerdict(code, claim.Name, fmt.Errorf("building the cluster's platform: %w", err))
+		}
+	}
+
+	others := make([]registration.Claim, 0, len(c.stored))
+	for _, s := range c.stored {
+		others = append(others, s.Claim)
+	}
+	verdict, err := registration.Judge(registration.Input{
+		Claim:         claim,
+		Catalog:       cat,
+		Platform:      c.platform,
+		Requirements:  c.requirements,
+		Subscriptions: c.subscriptions,
+		Others:        others,
+		HeldCatalogs:  c.held,
+	})
+	if err != nil {
+		return registration.Verdict{}, c.noVerdict(opmexit.ExitGeneralError, claim.Name, err)
+	}
+	return verdict, nil
+}
+
+// stranded says which instances require one of the lost contracts. The
+// instances are listed once, across namespaces, and only when something is
+// lost. known is false when RBAC forbids the list.
+func (c *providerCheck) stranded(ctx context.Context, claim string, lost []string) (loss registration.Loss, known bool, err error) {
+	if len(lost) == 0 {
+		return registration.Loss{}, true, nil
+	}
+	if !c.instancesListed {
+		list, err := c.req.K8sClient.ResourceClient(inventory.ModuleInstanceGVR, "").List(ctx, metav1.ListOptions{})
+		switch {
+		case apierrors.IsForbidden(err):
+			c.instancesForbidden = true
+		case err != nil:
+			return registration.Loss{}, false, c.noVerdict(cmdutil.ExitCodeFromK8sError(err), claim,
+				fmt.Errorf("listing ModuleInstances: %w", err))
+		default:
+			for i := range list.Items {
+				item := &list.Items[i]
+				//nolint:errcheck // a wrong-typed field reads as no demand, as an absent one does
+				requires, _, _ := unstructured.NestedStringSlice(item.Object, "status", "requiredContracts")
+				c.instances = append(c.instances, registration.Instance{
+					Name:     item.GetNamespace() + "/" + item.GetName(),
+					Requires: requires,
+				})
+			}
+		}
+		c.instancesListed = true
+	}
+	if c.instancesForbidden {
+		return registration.Loss{}, false, nil
+	}
+	return registration.Stranded(lost, c.instances), true, nil
+}
+
+// refuse is the error of a refused apply, a validation error like the other
+// refusals of a render. No flag lifts it.
+func (c *providerCheck) refuse(what, who, advice string) error {
+	var err error
+	if c.req.Options.DryRun {
+		err = fmt.Errorf("dry run: a real apply would be refused: %s\n%s\n%s\n%s", what, who, advice, dryRunChangedNothing)
+	} else {
+		err = fmt.Errorf("apply refused: %s\n%s\nnothing was applied. %s", what, who, advice)
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+}
+
+// noVerdict stops the apply when the check cannot be made now: a person runs
+// the command, so it fails instead of retrying.
+func (c *providerCheck) noVerdict(code int, claim string, cause error) error {
+	subject := "the TransformerRegistration"
+	if claim != "" {
+		subject = fmt.Sprintf("TransformerRegistration %q", claim)
+	}
+	ending := "nothing was applied"
+	if c.req.Options.DryRun {
+		ending = dryRunChangedNothing
+	}
+	return &opmexit.ExitError{Code: code, Err: fmt.Errorf(
+		"cannot check %s before the apply: %w\n%s. Run the command again when the cause is fixed", subject, cause, ending)}
+}
+
+func (c *providerCheck) skippedForbidden(what, verb, resource string) {
+	c.log.Warn(fmt.Sprintf("skipping the provider upgrade check: %s was denied by RBAC (it needs %q on %s.%s); the controller checks the registration after the apply",
+		what, verb, resource, inventory.GroupOpmodel))
+}
+
+// forbiddenList names the list right the check did not have.
+func forbiddenList(resource, scope string) string {
+	return fmt.Sprintf("listing them was denied by RBAC (it needs %q on %s.%s %s)", "list", resource, inventory.GroupOpmodel, scope)
+}
+
+// readClaim reads a claim, stored or rendered, as the controller reads it. A
+// wrong-typed or absent field reads as empty.
+func readClaim(obj *unstructured.Unstructured) storedClaim {
+	//nolint:errcheck // see above
+	catalogPath, _, _ := unstructured.NestedString(obj.Object, "spec", "catalog")
+	//nolint:errcheck // see above
+	version, _, _ := unstructured.NestedString(obj.Object, "spec", "version")
+	//nolint:errcheck // see above
+	provides, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "provides")
+	//nolint:errcheck // see above
+	accepted, _, _ := unstructured.NestedBool(obj.Object, "status", "accepted")
+	//nolint:errcheck // see above
+	active, _, _ := unstructured.NestedBool(obj.Object, "status", "active")
+
+	out := storedClaim{Claim: registration.Claim{
+		Name:     obj.GetName(),
+		Catalog:  catalogPath,
+		Version:  version,
+		Provides: provides,
+		Created:  obj.GetCreationTimestamp().Time,
+	}}
+	// A claim being deleted stays while the finalizer holds it.
+	out.Released = obj.GetDeletionTimestamp() != nil && !slices.Contains(obj.GetFinalizers(), inventory.ClaimFinalizer)
+	out.Active = active && !out.Released
+	out.serves = accepted && out.Active
+	if out.serves {
+		// The build of the last acceptance, or the spec's for a claim accepted
+		// before the controller recorded one.
+		build := registration.Build{Catalog: catalogPath, Version: version}
+		//nolint:errcheck // see above
+		if recorded, ok, _ := unstructured.NestedStringMap(obj.Object, "status", "acceptedCatalog"); ok {
+			build = registration.Build{Catalog: recorded["catalog"], Version: recorded["version"]}
+		}
+		out.Contributes = &build
+	}
+	return out
+}

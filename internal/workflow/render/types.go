@@ -60,6 +60,11 @@ type Result struct {
 	// module-instance.opmodel.dev/source: local on the CR accordingly.
 	SourceLocal bool
 
+	// RequiredContracts is the instance's contract demand as the kernel
+	// reports it, sorted and deduplicated. The apply workflow records it on
+	// the ModuleInstance, where the controller counts who needs a provider.
+	RequiredContracts []string
+
 	// Skipped is every demand the kernel skipped under --skip-unprovided,
 	// in build order (the kernel's rows, taken whole). Empty without the
 	// flag. The apply workflow records them on the ModuleInstance.

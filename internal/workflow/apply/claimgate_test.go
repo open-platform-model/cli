@@ -58,7 +58,7 @@ func (f *fakeProviderSources) Catalog(_ context.Context, path, version string) (
 	src := fmt.Sprintf("kind: \"Catalog\"\nmetadata: {modulePath: %q, version: %q, fqn: %q}\n", path, version, path)
 	src += "#transformers: \"example.com/transformers/schedule@1.0.0\": requiredTraits: {\n"
 	for _, c := range f.provides {
-		src += fmt.Sprintf("\t%q: fulfilment: \"provider\"\n", c)
+		src += fmt.Sprintf("\t%q: fulfilment: \"provider\"\n", c) //nolint:misspell // the field name core defines
 	}
 	src += "}\n"
 	v := cuecontext.New().CompileString(src)
@@ -425,16 +425,16 @@ func TestProviderGate_NoVerdictWritesNothing(t *testing.T) {
 		}
 	}
 	cases := map[string]struct {
-		sources fakeProviderSources
-		break_  func(*applyCluster)
-		code    int
+		sources  fakeProviderSources
+		sabotage func(*applyCluster)
+		code     int
 	}{
 		"registry does not answer": {sources: fakeProviderSources{catalogErr: transient}, code: opmexit.ExitConnectivityError},
 		"platform does not build":  {sources: fakeProviderSources{platformErr: errors.New("no such module")}, code: opmexit.ExitGeneralError},
-		"claims cannot be listed":  {break_: fail("list", "transformerregistrations"), code: opmexit.ExitGeneralError},
+		"claims cannot be listed":  {sabotage: fail("list", "transformerregistrations"), code: opmexit.ExitGeneralError},
 		"instances cannot be listed": {
-			sources: fakeProviderSources{provides: []string{restoreContract}},
-			break_:  fail("list", "moduleinstances"), code: opmexit.ExitGeneralError,
+			sources:  fakeProviderSources{provides: []string{restoreContract}},
+			sabotage: fail("list", "moduleinstances"), code: opmexit.ExitGeneralError,
 		},
 	}
 	for name, c := range cases {
@@ -442,8 +442,8 @@ func TestProviderGate_NoVerdictWritesNothing(t *testing.T) {
 			withReleasedCLIVersion(t)
 			captureLog(t)
 			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract))
-			if c.break_ != nil {
-				c.break_(cluster)
+			if c.sabotage != nil {
+				c.sabotage(cluster)
 			}
 			sources := c.sources
 			sources.t = t

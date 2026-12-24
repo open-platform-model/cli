@@ -46,11 +46,22 @@ func GateCRDPresent(ctx context.Context, client *kubernetes.Client) error {
 // an outdated CRD whose API server would silently prune the CLI's spec.owner
 // marker or reject its status.inventory write.
 func GateCRDFieldFloor(ctx context.Context, client *kubernetes.Client) error {
+	_, err := ReadCRDFieldFloor(ctx, client)
+	return err
+}
+
+// ReadCRDFieldFloor is GateCRDFieldFloor that also reports, from the same
+// read, whether the CRD has status.requiredContracts. That field is not part
+// of the floor: an apply to a CRD without it leaves it out.
+func ReadCRDFieldFloor(ctx context.Context, client *kubernetes.Client) (recordsContracts bool, err error) {
 	crd, err := client.Dynamic.Resource(crdGVR).Get(ctx, CRDNameModuleInstances, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("reading ModuleInstance CRD: %w", err)
+		return false, fmt.Errorf("reading ModuleInstance CRD: %w", err)
 	}
-	return CheckCRDFieldFloor(crd)
+	if err := CheckCRDFieldFloor(crd); err != nil {
+		return false, err
+	}
+	return ModuleInstanceCRDHasField(crd, "status", "requiredContracts")
 }
 
 // CRDFieldFloor names the fields the CLI requires of the ModuleInstance
