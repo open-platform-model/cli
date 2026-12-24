@@ -36,6 +36,10 @@ type DeleteOptions struct {
 	// is left behind. Empty disables the UUID label comparison.
 	InstanceUUID string
 
+	// PreviousInstanceUUID is the identity the instance had before, while
+	// objects may still carry it; an object of either is the instance's.
+	PreviousInstanceUUID string
+
 	// DryRun previews resources to delete without removing them. The
 	// protected-kind and ownership checks run in a dry run too, so the
 	// preview lists the same left-behind set a real run would.
@@ -203,6 +207,7 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 	run, err := RunDeletion(ctx, client, plan, DeletionOptions{
 		DryRun:     opts.DryRun,
 		Unreadable: unreadable,
+		AlsoOwner:  opts.PreviousInstanceUUID,
 		OnStep: func(step StepResult) {
 			if _, reported := unreadable[entryObject(step.Entry)]; reported {
 				return

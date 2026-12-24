@@ -310,8 +310,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 		switch {
 		case !dryRun && ctx.Err() != nil:
-			return partial.interrupted(ctx, len(applyResources))
+			return partial.interrupted(ctx, len(applyResources), err)
 		case err != nil:
+			if applyResult != nil {
+				logApplyErrors(applyResult, namespace, instanceLog)
+			}
 			instanceLog.Error("apply failed", "error", err)
 			if !dryRun && instanceID != "" {
 				partial.record(ctx)
@@ -319,7 +322,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 		}
 
-		logApplyErrors(applyResult, instanceLog)
+		logApplyErrors(applyResult, namespace, instanceLog)
 
 		if len(applyResult.Errors) > 0 && !dryRun {
 			return partial.refused(ctx, len(applyResources))
@@ -353,7 +356,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	var previewErr error
 	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
-		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, prunable, protected, recordedIdentity(prevRecord), instanceLog)
+		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
@@ -371,7 +374,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				// Judged with the identity the record holds, the one that
 				// applied the stale objects; the write below is what moves
 				// the record to the render's identity.
-				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, prunable, recordedIdentity(prevRecord), instanceLog)
+				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 				if err != nil {
 					partial := partialApply{
 						req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
@@ -390,9 +393,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				logKeptClaims(keptClaims, false, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
 			}
-		} else if skipped := inventory.ClaimsInCluster(ctx, req.K8sClient, staleSet); len(skipped) > 0 {
-			// What --no-prune skips stays in the record, so that a later
-			// apply prunes it and a delete removes it.
+		} else if skipped := inventory.OwnedStale(ctx, req.K8sClient, staleSet, recordedIdentity(prevRecord), previousIdentity(prevRecord)); len(skipped) > 0 {
+			// What --no-prune skips and is still the instance's stays in the
+			// record, so that a later apply prunes it and a delete removes it.
 			logSkippedByNoPrune(skipped, instanceLog)
 			recordEntries = append(append([]k8sinventory.Entry{}, recordedRender...), skipped...)
 		}
@@ -439,6 +442,27 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	return nil
 }
 
+// previousIdentity is the identity the instance had before the recorded one,
+// while objects may still carry it; empty otherwise.
+func previousIdentity(rec *inventory.Record) string {
+	if rec == nil {
+		return ""
+	}
+	return rec.PreviousInstanceUUID
+}
+
+// unsettledIdentity is the earlier identity that objects of the record may
+// still carry when it takes the identity current: the recorded one when it
+// differs, else the one the record already holds as previous.
+func unsettledIdentity(rec *inventory.Record, current string) string {
+	for _, id := range []string{recordedIdentity(rec), previousIdentity(rec)} {
+		if id != "" && id != current {
+			return id
+		}
+	}
+	return ""
+}
+
 // recordedIdentity is the instance identity the record holds; empty when
 // there is no record or it stores none, which disables the UUID comparison of
 // the delete verdict.
@@ -458,9 +482,9 @@ func recordedIdentity(rec *inventory.Record) string {
 // prune, the code of that failure (4 denied, 3 unavailable). The error result
 // is for a failure that names no entries, where the caller must stop before
 // the write so that no entry is dropped unseen.
-func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger) (notPruned []k8sinventory.Entry, pruned, exitCode int, err error) {
+func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (notPruned []k8sinventory.Entry, pruned, exitCode int, err error) {
 	exitCode = opmexit.ExitGeneralError
-	deleted, leftBehind, err := inventory.PruneStale(ctx, client, prunable, instanceUUID)
+	deleted, leftBehind, err := inventory.PruneStale(ctx, client, prunable, instanceUUID, also...)
 	for _, e := range deleted {
 		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusPruned))
 	}
@@ -503,8 +527,8 @@ const statusPruneFailed = "prune failed"
 // An entry the preview could not read is listed as "cannot check" with the
 // error. The real prune fails on it, so the returned error carries the code
 // the real apply would exit with (see pruneStale); it is already printed.
-func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger) (int, error) {
-	wouldPrune, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, prunable, instanceUUID)
+func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (int, error) {
+	wouldPrune, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, prunable, instanceUUID, also...)
 	if len(wouldPrune) > 0 {
 		instanceLog.Info(fmt.Sprintf("would prune %d stale resource(s)", len(wouldPrune)))
 		for _, e := range wouldPrune {
@@ -694,8 +718,10 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 
 // writeRecord is WriteInstanceRecord. partial marks the record of an apply
 // that did not finish: it claims no digest of a full apply, keeps the time of
-// the last one and the identity the record held, since nothing was pruned
-// under it, and keeps the contracts of both renders.
+// the last one and keeps the contracts of both renders. A record of an
+// unfinished apply, or one that lists objects beyond the render, also keeps
+// the earlier identity of the instance, so that prune and delete accept the
+// objects that still carry it.
 func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) error {
 	result := req.Result
 	name := result.Instance.Name
@@ -753,21 +779,35 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		statusInput.LastAppliedAt = ""
 		if prevRecord != nil {
 			statusInput.LastAppliedAt = prevRecord.LastAppliedAt
-			if prevRecord.InstanceUUID != "" {
-				statusInput.InstanceUUID = prevRecord.InstanceUUID
-			}
 			if statusInput.RequiredContracts != nil {
 				statusInput.RequiredContracts = unionStrings(prevRecord.RequiredContracts, statusInput.RequiredContracts)
 			}
 		}
 	}
 
-	if err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput); err != nil {
+	if partial || beyondRender(currentEntries, sent) {
+		statusInput.PreviousInstanceUUID = unsettledIdentity(prevRecord, statusInput.InstanceUUID)
+	}
+
+	err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput)
+	if err != nil && statusInput.PreviousInstanceUUID != "" {
+		// A ModuleInstance CRD without status.previousInstanceUUID refuses
+		// the field: the record then keeps the earlier identity alone.
+		instanceLog.Warn("could not record both identities of the instance; recording the earlier one", "error", err)
+		statusInput.InstanceUUID, statusInput.PreviousInstanceUUID = statusInput.PreviousInstanceUUID, ""
+		err = inventory.ApplyStatus(ctx, req.K8sClient, statusInput)
+	}
+	if err != nil {
 		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
 	output.Debug("inventory written to ModuleInstance CR", "revision", revision)
 	return nil
+}
+
+// beyondRender reports whether entries lists an object the render does not.
+func beyondRender(entries []k8sinventory.Entry, rendered []*unstructured.Unstructured) bool {
+	return len(k8sinventory.StaleSet(entries, CurrentInventoryEntries(rendered))) > 0
 }
 
 // SkippedContracts is the render's skipped demands as the

@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -15,14 +16,14 @@ import (
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
-// recordWriteTimeout bounds the write of the record, which goes on after the
-// apply was interrupted.
-const recordWriteTimeout = 30 * time.Second
+// recordGrace is how long the write of the record may still run after the
+// apply was canceled.
+const recordGrace = 30 * time.Second
 
-// recordContext is ctx without its cancellation, bounded, for the write of
-// the record.
+// recordContext is the context of the record write: it outlives the cancel of
+// ctx by recordGrace.
 func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+	return kubernetes.Detached(ctx, recordGrace)
 }
 
 // partialApply is an apply that did not finish. It prunes nothing and records
@@ -99,13 +100,24 @@ func (p partialApply) refused(ctx context.Context, total int) error {
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("%d resource(s) failed to apply", len(p.result.Errors)), Printed: true}
 }
 
-// interrupted ends an apply that a signal or a cancellation stopped.
-func (p partialApply) interrupted(ctx context.Context, total int) error {
+// interrupted ends an apply that a signal, a cancellation or a deadline
+// stopped; cause is the error it stopped with, if any.
+func (p partialApply) interrupted(ctx context.Context, total int, cause error) error {
 	if p.result != nil {
-		logApplyErrors(p.result, p.log)
+		logApplyErrors(p.result, p.req.Result.Instance.Namespace, p.log)
+	}
+	what := "interrupted"
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		what = "timed out"
+		if cause == nil {
+			cause = ctx.Err()
+		}
 	}
 	state := p.record(ctx)
-	err := fmt.Errorf("apply interrupted: of %d resource(s), %s; run apply again to finish", total, p.outcome(state))
+	err := fmt.Errorf("apply %s: of %d resource(s), %s; run apply again to finish", what, total, p.outcome(state))
+	if cause != nil && !errors.Is(cause, context.Canceled) {
+		err = fmt.Errorf("%w: %w", err, cause)
+	}
 	p.log.Error(err.Error())
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 }

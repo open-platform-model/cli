@@ -213,7 +213,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
-		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyRequestTimeout)
+		reqCtx, cancel := Detached(ctx, cancelGrace)
 		status, absentBefore, err := applyOne(reqCtx, client, res, opts)
 		cancel()
 		if IsDiscoveryFailure(err) {
@@ -248,9 +248,9 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 	return applied, nil
 }
 
-// applyRequestTimeout bounds the requests of one object once they are
-// detached from the caller's cancellation.
-const applyRequestTimeout = 30 * time.Second
+// cancelGrace is how long the requests of one object may still run after the
+// caller canceled.
+const cancelGrace = 30 * time.Second
 
 // dryRunStatus words the status of a dry run: nothing was created or changed.
 func dryRunStatus(status string) string {

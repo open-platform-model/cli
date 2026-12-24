@@ -216,6 +216,7 @@ type StatusInput struct {
 	Namespace               string
 	Inventory               Inventory
 	InstanceUUID            string
+	PreviousInstanceUUID    string
 	LastAppliedRenderDigest string
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
@@ -233,6 +234,7 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 		"inventory": inventoryToWire(in.Inventory),
 	}
 	setIfNotEmpty(status, "instanceUUID", in.InstanceUUID)
+	setIfNotEmpty(status, "previousInstanceUUID", in.PreviousInstanceUUID)
 	setIfNotEmpty(status, "lastAppliedRenderDigest", in.LastAppliedRenderDigest)
 	setIfNotEmpty(status, "lastAppliedSourceDigest", in.LastAppliedSourceDigest)
 	setIfNotEmpty(status, "lastAppliedConfigDigest", in.LastAppliedConfigDigest)
@@ -306,6 +308,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),
 		ModuleVersion:           nestedString(obj.Object, "spec", "module", "version"),
 		InstanceUUID:            nestedString(obj.Object, "status", "instanceUUID"),
+		PreviousInstanceUUID:    nestedString(obj.Object, "status", "previousInstanceUUID"),
 		LastAppliedRenderDigest: nestedString(obj.Object, "status", "lastAppliedRenderDigest"),
 		LastAppliedSourceDigest: nestedString(obj.Object, "status", "lastAppliedSourceDigest"),
 		LastAppliedConfigDigest: nestedString(obj.Object, "status", "lastAppliedConfigDigest"),

@@ -14,17 +14,22 @@ import (
 )
 
 // logApplyErrors reports each refused object once. A missing namespace is
-// one line for all of its objects, and a change Kubernetes forbids is one
+// one line for all of its objects, which names --create-namespace only for the
+// instance's own (instanceNamespace), the one that flag creates, and a change Kubernetes forbids is one
 // short line with the field and the command that solves it, without the dump
 // of values the API server sends.
-func logApplyErrors(result *kubernetes.ApplyResult, instanceLog *log.Logger) {
+func logApplyErrors(result *kubernetes.ApplyResult, instanceNamespace string, instanceLog *log.Logger) {
 	var missing []string
 	for i := range result.Errors {
 		e := &result.Errors[i]
 		if ns := missingNamespace(e.Err); ns != "" {
 			if !slices.Contains(missing, ns) {
 				missing = append(missing, ns)
-				instanceLog.Error(fmt.Sprintf("namespace %q does not exist: pass --create-namespace, or run 'kubectl create namespace %s'", ns, ns))
+				remedy := fmt.Sprintf("run 'kubectl create namespace %s'", ns)
+				if ns == instanceNamespace {
+					remedy = "pass --create-namespace, or " + remedy
+				}
+				instanceLog.Error(fmt.Sprintf("namespace %q does not exist: %s", ns, remedy))
 			}
 			continue
 		}
@@ -32,20 +37,33 @@ func logApplyErrors(result *kubernetes.ApplyResult, instanceLog *log.Logger) {
 			if resource == "" {
 				resource = strings.ToLower(e.Kind)
 			}
-			object, where := e.Kind+"/"+e.Name, ""
-			if e.Namespace != "" {
-				object, where = e.Kind+"/"+e.Namespace+"/"+e.Name, " -n "+e.Namespace
-			}
-			line := fmt.Sprintf("%s: %s cannot be changed on an existing object; delete it and apply again: kubectl delete %s %s%s",
-				object, field, resource, e.Name, where)
-			if e.Kind == "PersistentVolumeClaim" {
-				line += " (this deletes the data on the volume claim)"
-			}
-			instanceLog.Error(line)
+			instanceLog.Error(fixedFieldLine(e.Kind, e.Namespace, e.Name, field, resource))
 			continue
 		}
 		instanceLog.Error(e.Error())
 	}
+}
+
+// fixedFieldLine words a change to a field that is fixed once the object
+// exists. For a definition or a namespace it suggests no delete, which would
+// take everything of it along.
+func fixedFieldLine(kind, namespace, name, field, resource string) string {
+	object, where := kind+"/"+name, ""
+	if namespace != "" {
+		object, where = kind+"/"+namespace+"/"+name, " -n "+namespace
+	}
+	line := fmt.Sprintf("%s: %s cannot be changed on an existing object", object, field)
+	switch kind {
+	case "CustomResourceDefinition":
+		return line + "; deleting the CustomResourceDefinition would delete every object of that kind, so restore the field instead"
+	case "Namespace":
+		return line + "; deleting the Namespace would delete everything in it, so restore the field instead"
+	}
+	line += fmt.Sprintf("; delete it and apply again: kubectl delete %s %s%s", resource, name, where)
+	if kind == "PersistentVolumeClaim" || kind == "PersistentVolume" {
+		line += " (data can be lost)"
+	}
+	return line
 }
 
 // missingNamespace is the namespace err says does not exist; empty for any
