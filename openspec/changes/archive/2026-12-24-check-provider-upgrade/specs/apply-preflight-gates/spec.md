@@ -4,7 +4,7 @@
 
 ### Requirement: A provider upgrade that would strand instances is refused before the first write
 
-An apply in CLI-executor mode SHALL judge a rendered `TransformerRegistration` with `opm/registration` before the first write, against the platform recorded on `Platform.status.registry`. When the claim would be refused and instances require a contract of the accepted, active stored claim, apply SHALL exit 2, write nothing and name the instances. No flag lifts it.
+An apply in CLI-executor mode SHALL judge a rendered `TransformerRegistration` that changes the stored one with `opm/registration` before the first write, against the platform recorded on `Platform.status.registry`. When the claim would be refused and instances require a contract of the accepted, active stored claim, apply SHALL exit 2, write nothing and name the instances. No flag lifts it.
 
 #### Scenario: Refused upgrade with dependents
 
@@ -21,6 +21,15 @@ An apply in CLI-executor mode SHALL judge a rendered `TransformerRegistration` w
 
 - **WHEN** the check accepts the claim
 - **THEN** apply SHALL go on without a warning
+
+### Requirement: An unchanged claim is not judged
+
+When the `catalog`, `version`, `provides` and `providerRef` of the rendered claim equal those of the stored claim, with versions compared without a leading `v`, the CLI SHALL NOT judge it, and SHALL fetch no catalog and build no platform for it.
+
+#### Scenario: Unchanged provider is applied again
+
+- **WHEN** an apply renders the stored claim unchanged and the check would refuse it
+- **THEN** apply SHALL proceed without a refusal or a warning
 
 ### Requirement: A claim that drops a required contract is refused
 
@@ -47,12 +56,17 @@ The CLI SHALL skip the gate when the cluster has no `Platform`, its status recor
 
 ### Requirement: The provider upgrade gate fails or warns when it cannot judge
 
-When no verdict can be reached, because a cluster read fails, the registry does not answer or the platform cannot be generated or read, the CLI SHALL fail and write nothing. When RBAC forbids reading the `Platform`, listing claims, or listing `ModuleInstances` of all namespaces where the answer depends on it, the CLI SHALL warn, name the missing right and go on.
+When no verdict can be reached, because a cluster read fails, the registry does not answer or refuses the credentials, or the platform cannot be generated or read, the CLI SHALL fail and write nothing. When RBAC forbids reading the `Platform`, listing claims, or listing `ModuleInstances` of all namespaces where the answer depends on it, the CLI SHALL warn, name the missing right and go on.
 
 #### Scenario: Registry does not answer
 
 - **WHEN** the catalog cannot be fetched because of a transient registry failure
 - **THEN** apply SHALL exit 3 and write nothing
+
+#### Scenario: Registry refuses the credentials
+
+- **WHEN** the registry answers 401 or 403 for the catalog
+- **THEN** apply SHALL exit 4, name the registry and `opm registry login <host>`, and write nothing
 
 #### Scenario: Instances cannot be listed
 

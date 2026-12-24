@@ -10,6 +10,18 @@ The controller judges a claim after the CLI or the controller installed it. The 
 **Decision**: after the ownership guard, as the last gate. It judges the objects that the apply sends, on a real run and on a dry run. A controller-managed instance does not reach it: the controller renders and applies that instance.
 **Rationale**: the cheaper refusals come first. A render without a claim reads nothing.
 
+### An unchanged claim
+
+**Context**: a provider is applied again, for a values change, while its claim would now be refused.
+**Decision**: a claim whose `catalog`, `version`, `provides` and `providerRef` equal the stored ones is not judged.
+**Rationale**: the apply takes nothing away, and the controller keeps such a claim the same way.
+
+### Refused credentials
+
+**Context**: the registry answers 401 or 403 for the claimed catalog.
+**Decision**: no verdict, exit 4, naming `opm registry login`.
+**Rationale**: the login of the user says nothing about the login of the controller.
+
 ### Which platform judges
 
 **Context**: a render can use `--platform <dir>`.
@@ -43,8 +55,9 @@ Instances that need the provider must be removed or moved first, as for the remo
 | Refused and no instance loses a contract | warning, apply goes on |
 | A cluster read fails for another reason than not found or forbidden | by the API error |
 | The registry does not answer | 3, nothing written |
+| The registry refuses the credentials | 4, nothing written |
 | The platform cannot be generated or judged | 1, nothing written |
 
 ## Risks
 
-The CLI reads the registry with its own configuration. A catalog that it cannot read with those credentials counts as unresolved, although the controller might read it.
+The CLI reads the registry with its own configuration. CUE reports a 403 answer to a tag lookup as not found, so such a catalog counts as unresolved, although the controller might read it.

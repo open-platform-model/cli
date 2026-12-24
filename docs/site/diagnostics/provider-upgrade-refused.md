@@ -7,7 +7,7 @@ weight: 70
 
 A provider module installs software and a `TransformerRegistration`, which says which catalog writes the objects for that software. The controller checks the registration after it is installed. `opm instance apply` and `opm module apply` install by themselves, so they run the same check before their first write. A provider whose new registration would be refused stays as it is when instances depend on it.
 
-The check runs only when a controller has recorded a platform on the `Platform` resource. It judges against that platform, also when you render with `--platform`. It is a help and not a guard: the controller checks every registration again, and an apply by another tool is not checked. An instance that the controller manages is checked by the controller.
+The check runs only when a controller has recorded a platform on the `Platform` resource. It judges against that platform, also when you render with `--platform`. It runs only for a registration that the apply changes: one with the same `catalog`, `version`, `provides` and `providerRef` as the stored one takes nothing away and is not checked. It is a help and not a guard: the controller checks every registration again, and an apply by another tool is not checked. An instance that the controller manages is checked by the controller.
 
 ## The message
 
@@ -32,6 +32,7 @@ nothing was applied. Keep the contract in the provider's catalog, or remove thos
 | `apply refused:` | Instances would lose a contract that they require. Nothing was written. | 2 |
 | `the controller will refuse ... No instance loses a provider` | A warning. The apply goes on, and the registration shows the refusal. | 0 |
 | `cannot check TransformerRegistration ... before the apply` | No answer can be given now. Nothing was written. | 3 when the registry or the cluster did not answer, otherwise by the error |
+| `cannot check ... registry refused the credentials` | Your registry login cannot read the catalog, which says nothing about the login of the controller. Nothing was written. | 4 |
 | `skipping the provider upgrade check ... denied by RBAC` | A warning. You may not read what the check needs. The apply goes on. | 0 |
 | `Could not check whether instances require ...` | A warning. You may not list the instances of all namespaces. The apply goes on. | 0 |
 
@@ -41,7 +42,7 @@ nothing was applied. Keep the contract in the provider's catalog, or remove thos
 
 - Use a version of the provider that passes the check. The refusal says which rule failed and on which value.
 - Or remove the instances that the message names, then apply again. No flag lifts the refusal.
-- When the check cannot be made, fix the cause that the message gives and run the command again. The command reads the catalog with your registry settings, so log in to the registry if it refuses your credentials.
+- When the check cannot be made, fix the cause that the message gives and run the command again. The command reads the catalog with your registry settings. When the registry refuses your credentials, run `opm registry login <host>` with the host that the message names.
 
 ## Which instances count
 
