@@ -194,10 +194,12 @@ No command and no flag is removed. Check a script that reads the output of `appl
 - **Deleting a provider that other instances use is refused** with exit code 2, and the refusal names them, also when the instance is controller-managed without `spec.prune`. Delete those instances first, or pass `--force-provider`. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
 - **Every delete reads one `TransformerRegistration`, the one of the instance's name.** If you may not read it, the delete says that it could not check and goes on. Any other failed read stops the delete before anything is removed.
 - **Deleting a provider that the CLI applies removes its `TransformerRegistration` too,** if you may delete it. If you may not, the delete says what stays and how to remove it.
-
-### 1.1.1
-
-No command changes. To build the CLI from source, you need Go 1.27.5 or newer.
+- **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
+  - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
+  - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
+  - A field beside `values` in a JSON or YAML file is an error. In a CUE file it is a warning when nothing uses it.
+- **A registry that never answers is an error after one minute.** Older versions waited for ever. The error names the registry.
+- **To build the CLI from source, you need Go 1.27.5 or newer.**
 
 ### 1.1.0
 

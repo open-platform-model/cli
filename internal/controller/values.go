@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/cuecontext"
-
 	"github.com/open-platform-model/library/opm/kernel"
+
+	"github.com/open-platform-model/cli/internal/config"
+	workflowrender "github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 // ValuesInput is what the controller instance's values are made from.
@@ -23,6 +24,9 @@ type ValuesInput struct {
 	Files []string
 	// Reset is --reset-values: Recorded is dropped for this run.
 	Reset bool
+	// Registry is the resolved registry mapping, for a CUE values file that
+	// imports a module.
+	Registry string
 }
 
 // Values is the merged values of one install, ready for the render.
@@ -41,9 +45,10 @@ type Values struct {
 // MergeValues layers the -f files, in order, over the recorded values
 // (unless Reset): maps merge key by key, and a scalar or list in a later
 // source replaces the earlier one. The module's debugValues are never used.
-// Each file is a CUE file whose payload is either its top-level `values`
-// field or, without one, the whole file; it must be concrete.
+// Each file is CUE, JSON or YAML, and its payload is either its top-level
+// `values` field or, without one, the whole file; it must be concrete.
 func MergeValues(in ValuesInput) (*Values, error) {
+	k := config.NewKernel(in.Registry)
 	merged := map[string]any{}
 	var origins []string
 	fromRecord := false
@@ -53,7 +58,7 @@ func MergeValues(in ValuesInput) (*Values, error) {
 		origins = append(origins, fmt.Sprintf("values recorded on %s/%s", ControllerNamespace, ControllerInstanceName))
 	}
 	for _, f := range in.Files {
-		m, err := loadValuesFile(f)
+		m, err := loadValuesFile(k, f)
 		if err != nil {
 			return nil, err
 		}
@@ -76,32 +81,42 @@ func MergeValues(in ValuesInput) (*Values, error) {
 	}, nil
 }
 
-// loadValuesFile decodes one values file to a JSON-shaped map.
-func loadValuesFile(path string) (map[string]any, error) {
-	abs, err := filepath.Abs(path)
+// loadValuesFile decodes one values file to a JSON-shaped map, read the way
+// every other command reads it: through the kernel, by its extension.
+func loadValuesFile(k *kernel.Kernel, path string) (map[string]any, error) {
+	src, err := valuesFileSource(k, path)
 	if err != nil {
-		return nil, fmt.Errorf("values file %q: %w", path, err)
+		return nil, err
 	}
-	data, err := os.ReadFile(abs)
-	if err != nil {
-		return nil, fmt.Errorf("reading values file %q: %w", path, err)
-	}
-	v := cuecontext.New().CompileBytes(data, cue.Filename(abs))
-	if err := v.Err(); err != nil {
-		return nil, fmt.Errorf("values file %q: %w", path, err)
-	}
-	if inner := v.LookupPath(cue.ParsePath("values")); inner.Exists() {
-		v = inner
-	}
-	raw, err := v.MarshalJSON()
+	raw, err := k.SourceJSON(src)
 	if err != nil {
 		return nil, fmt.Errorf("values file %q is not concrete: %w", path, err)
+	}
+	if raw == nil {
+		return map[string]any{}, nil
 	}
 	m, err := decodeJSONMap(raw)
 	if err != nil {
 		return nil, fmt.Errorf("values file %q does not hold an object: %w", path, err)
 	}
+	workflowrender.WarnIgnoredFields(k, src)
 	return m, nil
+}
+
+// valuesFileSource loads one values file as a kernel source. A file whose
+// extension names no format the kernel reads, such as the pipe of a process
+// substitution, is CUE, as it always was for install.
+func valuesFileSource(k *kernel.Kernel, path string) (kernel.Source, error) {
+	ext := filepath.Ext(path)
+	if ext == ".cue" || slices.Contains([]string{".json", ".yaml", ".yml"}, strings.ToLower(ext)) {
+		return k.LoadSourceFromFile(path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return kernel.Source{}, fmt.Errorf("reading values file %q: %w", path, err)
+	}
+	// The origin must not name the file, or the kernel refuses its extension.
+	return k.LoadSourceFromBytes("values file "+path, data)
 }
 
 // normalize round-trips a map through JSON, so recorded values (decoded from
