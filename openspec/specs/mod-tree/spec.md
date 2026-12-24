@@ -22,10 +22,13 @@ The `opm instance tree` command SHALL discover deployed resources by looking up 
 
 #### Scenario: No resources found
 
-- **WHEN** no ModuleInstance record (or no tracked resources) is found for the given instance and namespace
-- **THEN** the command SHALL exit with code 5 and report `instance "<name>" not found in namespace "<namespace>"`, or `no resources found` when the record tracks no live resources
+- **WHEN** no ModuleInstance record is found for the given instance and namespace, or none of its tracked resources is live
+- **THEN** the command SHALL exit with code 5 and report `instance "<name>" not found in namespace "<namespace>"`, or `no resources found` when the record tracks resources and none is live
 
----
+#### Scenario: The record tracks nothing
+
+- **WHEN** the record tracks no resource
+- **THEN** the command SHALL print an empty tree and exit 0
 
 ### Requirement: Tree groups resources by component
 

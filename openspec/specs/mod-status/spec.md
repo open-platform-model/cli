@@ -307,3 +307,49 @@ An `Unknown` resource is not healthy: the instance's aggregate status SHALL be `
 - **WHEN** no tracked resource of an instance can be read
 - **THEN** the command SHALL list each with status `Unknown`
 - **AND** SHALL exit 2, not 5
+
+### Requirement: The controller's Ready condition decides the headline of a controller-managed instance
+
+For an instance whose `spec.owner` is not `cli`, `opm instance status` SHALL report `NotReady` unless the `Ready` condition describes the present spec and is `True`, whatever the health of the tracked resources. It SHALL print the reason and message and the conditions, and SHALL show the applied version beside the wanted one when they differ. Structured output SHALL add a `controller` object and SHALL keep every other field.
+
+#### Scenario: The controller reports a failure
+
+- **WHEN** the `Ready` condition is `False` with reason `RenderFailed` and every tracked resource is healthy
+- **THEN** the status SHALL be `NotReady` with that reason and message
+- **AND** `aggregateStatus` SHALL be `NotReady`
+
+### Requirement: A condition of an older spec is waited for
+
+When no `Ready` condition describes the present generation of the instance, `opm instance status` SHALL say that it is waiting for the controller and SHALL mark older conditions as about an earlier spec.
+
+#### Scenario: Spec changed and not yet reconciled
+
+- **WHEN** the `Ready` condition is `True` for an older generation
+- **THEN** the status SHALL be `NotReady` and SHALL say that it waits for the controller
+
+### Requirement: An instance that tracks no resource is shown
+
+`opm instance status` SHALL show an instance with a written, empty inventory, or a controller-managed one, with 0 resources, and SHALL NOT report it as not found. Such an instance of the CLI SHALL be `Ready`.
+
+#### Scenario: Empty instance of the CLI
+
+- **WHEN** a CLI-owned record holds a written, empty inventory
+- **THEN** the status SHALL be `Ready` with 0 resources
+
+### Requirement: An unfinished apply is not Ready
+
+A CLI-owned instance whose record holds an inventory and neither the render nor the configuration digest of an apply SHALL be `NotReady` with exit code 2, saying that the last apply did not finish.
+
+#### Scenario: After a refused object
+
+- **WHEN** the last apply wrote the record of what it applied and failed
+- **THEN** the status SHALL be `NotReady` and SHALL say that the last apply did not finish
+
+### Requirement: Versions are shown with a leading v
+
+The applied and the wanted version SHALL be compared without regard to a leading `v` and shown with it.
+
+#### Scenario: The controller records no v
+
+- **WHEN** the status holds `0.2.0` as applied and the spec asks for `v0.2.0`
+- **THEN** only one version SHALL be shown

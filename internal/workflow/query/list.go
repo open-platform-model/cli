@@ -31,6 +31,12 @@ type InstanceSummary struct {
 	LastApplied string `json:"lastApplied" yaml:"lastApplied"`
 	Age         string `json:"age" yaml:"age"`
 	Owner       string `json:"owner" yaml:"owner"`
+	// Reason says why an instance is not ready beyond its resources: what the
+	// controller reports, or an apply that did not finish.
+	Reason string `json:"reason,omitempty" yaml:"reason,omitempty"`
+	// AppliedVersion is the version the controller applied, when it is not
+	// Version.
+	AppliedVersion string `json:"appliedVersion,omitempty" yaml:"appliedVersion,omitempty"`
 }
 
 type instanceHealthResult struct {
@@ -74,6 +80,15 @@ func EvaluateInstanceHealth(ctx context.Context, client *kubernetes.Client, inve
 			}
 
 			status, ready, total := health.Aggregate(evaluateAll(live), len(missing)+len(unreadable))
+			if total == 0 && inv.InventoryKnown() {
+				status = health.Ready
+			}
+			if inv.ApplyUnfinished() {
+				status = health.NotReady
+			}
+			if c := controllerStatus(inv); c != nil && !c.OK() {
+				status = health.NotReady
+			}
 			results[idx] = instanceHealthResult{index: idx, status: status, ready: ready, total: total}
 		}(i, inv)
 	}
@@ -119,6 +134,19 @@ func BuildInstanceSummary(inv *inventory.Record) InstanceSummary {
 	}
 	if s.Module == "" {
 		s.Module = "-"
+	}
+	if inv.ApplyUnfinished() {
+		s.Reason = "the last apply did not finish"
+	}
+	if c := controllerStatus(inv); c != nil {
+		if c.Waiting && !c.OK() {
+			s.Reason = "waiting for the controller"
+		} else if !c.OK() {
+			s.Reason = c.Reason
+		}
+		if c.AppliedVersion != "" && c.AppliedVersion != c.WantedVersion {
+			s.AppliedVersion = c.AppliedVersion
+		}
 	}
 	if s.Age == "" {
 		s.Age = "<unknown>"
@@ -177,15 +205,22 @@ func renderInstanceListTable(summaries []InstanceSummary, allNamespaces, wide bo
 	for i := range summaries {
 		s := &summaries[i]
 		status := formatStatusColumn(s.Status, s.ReadyCount, s.TotalCount)
+		if s.Reason != "" {
+			status += " " + s.Reason
+		}
+		version := s.Version
+		if s.AppliedVersion != "" {
+			version += " (applied " + s.AppliedVersion + ")"
+		}
 		switch {
 		case allNamespaces && wide:
-			tbl.Row(s.Namespace, s.Name, s.Module, s.Owner, s.Version, status, s.Age, s.InstanceID, s.LastApplied)
+			tbl.Row(s.Namespace, s.Name, s.Module, s.Owner, version, status, s.Age, s.InstanceID, s.LastApplied)
 		case allNamespaces:
-			tbl.Row(s.Namespace, s.Name, s.Module, s.Owner, s.Version, status, s.Age)
+			tbl.Row(s.Namespace, s.Name, s.Module, s.Owner, version, status, s.Age)
 		case wide:
-			tbl.Row(s.Name, s.Module, s.Owner, s.Version, status, s.Age, s.InstanceID, s.LastApplied)
+			tbl.Row(s.Name, s.Module, s.Owner, version, status, s.Age, s.InstanceID, s.LastApplied)
 		default:
-			tbl.Row(s.Name, s.Module, s.Owner, s.Version, status, s.Age)
+			tbl.Row(s.Name, s.Module, s.Owner, version, status, s.Age)
 		}
 	}
 	output.Println(tbl.String())

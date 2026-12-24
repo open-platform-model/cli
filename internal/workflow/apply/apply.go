@@ -340,19 +340,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	// CRDs and Namespaces are never pruned (kubernetes.IsProtectedKind); they
-	// are listed as left behind instead, in the preview and the real run.
-	prunable, protected := inventory.SplitProtected(staleSet)
-
-	// A stale PersistentVolumeClaim is pruned only with --delete-data. Kept,
-	// it stays in the record, so a later apply with the flag finds it stale.
-	var keptClaims []k8sinventory.Entry
-	if !req.Options.DeleteData {
-		prunable, keptClaims = inventory.SplitDataClaims(prunable)
-		if !req.Options.NoPrune {
-			// A claim that is already gone is not kept and leaves the record.
-			keptClaims = inventory.ClaimsInCluster(ctx, req.K8sClient, keptClaims)
-		}
-	}
+	// are listed as left behind instead, in the preview and the real run. A
+	// stale PersistentVolumeClaim is pruned only with --delete-data: kept, it
+	// stays in the record, so a later apply with the flag finds it stale.
+	removal := inventory.PlanRemoval(ctx, req.K8sClient, staleSet, req.Options.NoPrune, req.Options.DeleteData)
+	prunable, protected, keptClaims := removal.Prunable, removal.Protected, removal.KeptClaims
 
 	// The preview asks the verdict of the real prune, with the identity the
 	// record holds. A stale object it cannot read fails the dry run after
