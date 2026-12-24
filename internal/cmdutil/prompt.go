@@ -49,11 +49,21 @@ func PromptLine(r io.Reader, prompt, what string) (string, error) {
 	}
 }
 
-// Refuse prints one refusal through the house funnel and exits 2.
+// RefusalCode is the exit code of a refusal: 5 when it says that what was
+// asked for is not published, else 2.
+func RefusalCode(r publish.Refusal) int {
+	if r.Missing {
+		return opmexit.ExitNotFound
+	}
+	return opmexit.ExitValidationError
+}
+
+// Refuse prints one refusal through the house funnel and exits with its
+// RefusalCode.
 func Refuse(r publish.Refusal) error {
 	PrintRefusals([]publish.Refusal{r})
 	return &opmexit.ExitError{
-		Code:    opmexit.ExitValidationError,
+		Code:    RefusalCode(r),
 		Err:     errors.New(r.Headline),
 		Printed: true,
 	}

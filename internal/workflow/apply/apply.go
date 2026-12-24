@@ -15,7 +15,6 @@ import (
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -141,10 +140,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if err != nil {
 			// Not Printed: the gates return bare errors without logging, so
 			// claiming otherwise makes a missing CRD exit silently.
-			code := opmexit.ExitValidationError
-			if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
-				code = opmexit.ExitPermissionDenied
-			}
+			code := clusterCode(err, opmexit.ExitValidationError)
 			return &opmexit.ExitError{Code: code, Err: err}
 		}
 		req.omitRequiredContracts = !fields.RequiredContracts
@@ -189,7 +185,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	if !dryRun && instanceID != "" {
 		if err := inventory.GateStatusRBAC(ctx, req.K8sClient, namespace); err != nil {
 			// Not Printed — see RunClusterGates above.
-			return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: err}
+			return &opmexit.ExitError{Code: clusterCode(err, opmexit.ExitPermissionDenied), Err: err}
 		}
 	}
 
@@ -1079,4 +1075,15 @@ func valuesDigest(values map[string]any) string {
 	}
 	sum := sha256.Sum256(b)
 	return fmt.Sprintf("sha256:%x", sum)
+}
+
+// clusterCode is the exit code of a check that asks the cluster: 3 when it
+// gave no answer, 4 when it refused the caller, else verdict, the code of the
+// check's own "no".
+func clusterCode(err error, verdict int) int {
+	switch code := cmdutil.ExitCodeFromK8sError(err); code {
+	case opmexit.ExitConnectivityError, opmexit.ExitPermissionDenied:
+		return code
+	}
+	return verdict
 }

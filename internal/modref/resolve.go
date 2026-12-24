@@ -62,14 +62,12 @@ type Request struct {
 func Resolve(ctx context.Context, src Source, req Request) (*Resolution, error) {
 	versions, err := src.ModuleVersions(ctx, req.Path)
 	if err != nil {
-		return nil, &publish.ConnectivityError{
-			Op:  fmt.Sprintf("listing published versions of %s (registry %s)", req.Path, req.Registry),
-			Err: err,
-		}
+		return nil, publish.RegistryFailure(fmt.Sprintf("listing published versions of %s (registry %s)", req.Path, req.Registry), loginHost(req.Registry), err)
 	}
 	if len(versions) == 0 {
 		return nil, refuse(publish.Refusal{
 			Headline: fmt.Sprintf("%s has no published versions", req.Path),
+			Missing:  true,
 			Evidence: [][]string{{"registry", req.Registry}},
 			Action:   "Check the module path, or the registry configuration that routes it.",
 			Unserved: req.Path,
@@ -91,6 +89,7 @@ func resolveExact(req Request, versions []string) (*Resolution, error) {
 	if !slices.Contains(versions, want) {
 		return nil, refuse(publish.Refusal{
 			Headline: fmt.Sprintf("%s has no published version %s", req.Path, req.Selector.Exact),
+			Missing:  true,
 			Evidence: [][]string{{"registry", req.Registry}, {"published", displayVersions(versions)}},
 			Action:   "Pin a published version, or float within a major with --version vN.",
 		})
@@ -110,6 +109,7 @@ func resolveFloat(req Request, byMajor map[string][]string) (*Resolution, error)
 	if len(inMajor) == 0 {
 		return nil, refuse(publish.Refusal{
 			Headline: fmt.Sprintf("%s has no published version in major %s", req.Path, major),
+			Missing:  true,
 			Evidence: [][]string{{"registry", req.Registry}, {"majors", strings.Join(majorsDescending(byMajor), ", ")}},
 			Action:   "Float within a published major with --version vN.",
 		})
@@ -180,10 +180,7 @@ func coreMajorsOf(ctx context.Context, src Source, req Request, major, version s
 	}
 	mf, err := src.ModFile(ctx, mv)
 	if err != nil {
-		return nil, &publish.ConnectivityError{
-			Op:  fmt.Sprintf("reading the module file of %s (registry %s)", mv, req.Registry),
-			Err: err,
-		}
+		return nil, publish.RegistryFailure(fmt.Sprintf("reading the module file of %s (registry %s)", mv, req.Registry), loginHost(req.Registry), err)
 	}
 	return CoreMajors(maps.Keys(mf.Deps)), nil
 }
@@ -235,4 +232,14 @@ func displayVersions(versions []string) string {
 		out[i] = strings.TrimPrefix(v, "v")
 	}
 	return strings.Join(out, ", ")
+}
+
+// loginHost is the host of a route ("host/repository"), in the form
+// `opm registry login` takes, or "" for a route that names no single host.
+func loginHost(route string) string {
+	host, _, _ := strings.Cut(route, "/")
+	if strings.ContainsAny(host, "=,") {
+		return ""
+	}
+	return host
 }

@@ -75,6 +75,11 @@ type removalFlags struct {
 func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil.InstanceFileFlags, kf *cmdutil.K8sFlags, namespaceFlag string, flags removalFlags) error {
 	ctx := context.Background()
 
+	// The input is checked before the cluster is asked for anything.
+	if err := cmdutil.RequirePath("instance path", instanceFile); err != nil {
+		return err
+	}
+
 	k8sConfig, err := config.ResolveKubernetes(config.ResolveKubernetesOptions{
 		Config:         cfg,
 		KubeconfigFlag: kf.Kubeconfig,
@@ -123,6 +128,9 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 func diffRuntimeName(k8sClient *kubernetes.Client) func(ctx context.Context, name, namespace string) (string, error) {
 	return func(ctx context.Context, name, namespace string) (string, error) {
 		rec, err := inventory.GetRecord(ctx, k8sClient, name, namespace)
+		if err != nil && cmdutil.ExitCodeFromK8sError(err) == opmexit.ExitConnectivityError {
+			return "", &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("reading the instance from the cluster: %w", err)}
+		}
 		if err != nil {
 			output.Warn("could not read the owner of the instance; the managed-by label in the diff may be wrong (to fix it, allow get on moduleinstances in the namespace)",
 				"moduleInstance", "ModuleInstance/"+name, "namespace", namespace, "error", err)
@@ -170,7 +178,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	diffResult, err := kubernetes.Diff(ctx, k8sClient, resources, name, kubernetes.NewComparer(), diffOpts)
 	if err != nil {
 		instanceLog.Error("diff failed", "error", err)
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
 
 	var fates map[string]string

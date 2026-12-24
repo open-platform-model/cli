@@ -12,7 +12,7 @@ import (
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/cueedit"
-	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/cuemod"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/publish"
 	"github.com/open-platform-model/cli/internal/scaffold"
@@ -271,6 +271,15 @@ func runScaffold(c *cobra.Command, cfg *config.GlobalConfig, newPath, templateRe
 	if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
 		return noReg
 	}
+	var refusal interface{ Unserved() string }
+	if errors.As(err, &refusal) && refusal.Unserved() != "" {
+		if denied := cmdutil.DeniedError(c.Context(), cfg, refusal.Unserved()); denied != nil {
+			return denied
+		}
+	}
+	if cuemod.IsCorruptDownload(err) {
+		return cmdutil.FetchFailure(c.Context(), cfg, err, ref.LookupPath())
+	}
 	if err != nil {
 		return initError(err)
 	}
@@ -369,9 +378,8 @@ func initError(err error) error {
 	if errors.As(err, &refusalErr) {
 		return cmdutil.Refuse(refusalErr.Refusal)
 	}
-	var connErr *publish.ConnectivityError
-	if errors.As(err, &connErr) {
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
+	if failed := cmdutil.PublishError(err); failed != nil {
+		return failed
 	}
 	return err
 }

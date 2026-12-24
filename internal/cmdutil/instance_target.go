@@ -2,7 +2,10 @@ package cmdutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -23,7 +26,10 @@ type ResolvedInstanceTarget struct {
 func ResolveInstanceTarget(ctx context.Context, identifier string, cfg *config.GlobalConfig, kf *K8sFlags, namespaceFlag string) (*ResolvedInstanceTarget, error) {
 	ra, err := ResolveInstanceArg(ctx, identifier, cfg)
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		if failed := FetchFailure(ctx, cfg, err, Dependencies(filepath.Dir(identifier))...); failed != nil {
+			return nil, failed
+		}
+		return nil, &opmexit.ExitError{Code: instanceArgCode(err), Err: err}
 	}
 	rsf := ra.ToSelectorFlags(namespaceFlag)
 	if err := rsf.Validate(); err != nil {
@@ -49,4 +55,13 @@ func ResolveInstanceTarget(ctx context.Context, identifier string, cfg *config.G
 		Namespace: k8sConfig.Namespace.Value,
 		LogName:   rsf.LogName(),
 	}, nil
+}
+
+// instanceArgCode is the exit code of an instance argument that does not
+// resolve: 5 for a path that does not exist, else 2 (the package is broken).
+func instanceArgCode(err error) int {
+	if errors.Is(err, os.ErrNotExist) {
+		return opmexit.ExitNotFound
+	}
+	return opmexit.ExitValidationError
 }

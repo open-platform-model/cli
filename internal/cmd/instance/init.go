@@ -19,7 +19,6 @@ import (
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
-	"github.com/open-platform-model/cli/internal/cuemod"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/instinit"
 	"github.com/open-platform-model/cli/internal/modref"
@@ -272,6 +271,12 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 		return noReg
 	}
 	if err != nil {
+		var refusal interface{ Unserved() string }
+		if errors.As(err, &refusal) && refusal.Unserved() != "" {
+			if denied := cmdutil.DeniedError(ctx, cfg, refusal.Unserved()); denied != nil {
+				return denied
+			}
+		}
 		return initError(err)
 	}
 	for _, line := range modref.Report(res) {
@@ -289,7 +294,7 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 
 	mod, err := acquireModule(ctx, config.NewKernel(cfg.Registry), modVersion, route)
 	if err != nil {
-		return initError(err)
+		return fetchError(ctx, cfg, err, in.path)
 	}
 
 	values, source, err := instinit.PickValues(mod)
@@ -309,7 +314,7 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 		return initError(err)
 	}
 	if err := instinit.Write(ctx, in.dir, files, cfg.Registry); err != nil {
-		return initError(err)
+		return fetchError(ctx, cfg, err, in.path, modVersion.BasePath(), core.BasePath())
 	}
 
 	report(in.dir, source, instinit.IsEmpty(values))
@@ -317,15 +322,11 @@ func initPackage(ctx context.Context, cfg *config.GlobalConfig, in *initInputs) 
 }
 
 // acquireModule acquires the resolved module through the kernel. A registry
-// that gave no response is a *publish.ConnectivityError (exit 3); any other
-// failure, a registry answer among them, is "loading <module>" (exit 1).
+// failure is named by the caller (cmdutil.FetchFailure).
 func acquireModule(ctx context.Context, k *kernel.Kernel, mv module.Version, route string) (*libmodule.Module, error) {
 	mod, err := k.AcquireModuleFromRegistry(ctx, mv.Path(), mv.Version())
 	if err != nil {
-		if cuemod.IsConnectivityError(err) {
-			return nil, &publish.ConnectivityError{Op: fmt.Sprintf("fetching %s (registry %s)", mv, route), Err: err}
-		}
-		return nil, fmt.Errorf("loading %s: %w", mv, err)
+		return nil, fmt.Errorf("loading %s (registry %s): %w", mv, route, err)
 	}
 	return mod, nil
 }
@@ -335,10 +336,7 @@ func acquireModule(ctx context.Context, k *kernel.Kernel, mv module.Version, rou
 func corePin(ctx context.Context, src modref.Source, mv module.Version, route string) (module.Version, error) {
 	mf, err := src.ModFile(ctx, mv)
 	if err != nil {
-		return module.Version{}, &publish.ConnectivityError{
-			Op:  fmt.Sprintf("reading the module file of %s (registry %s)", mv, route),
-			Err: err,
-		}
+		return module.Version{}, publish.RegistryFailure(fmt.Sprintf("reading the module file of %s (registry %s)", mv, route), "", err)
 	}
 	return corePinOf(mf, mv, cmdutil.CoreMajor())
 }
@@ -384,6 +382,15 @@ func report(dir string, source instinit.ValuesSource, empty bool) {
 	output.Println(fmt.Sprintf("\nValidate it:  opm instance vet %s", vetPath))
 }
 
+// fetchError is initError for a step that fetches modules: a registry failure
+// reads and exits as it does in every command.
+func fetchError(ctx context.Context, cfg *config.GlobalConfig, err error, modules ...string) error {
+	if failed := cmdutil.FetchFailure(ctx, cfg, err, modules...); failed != nil {
+		return failed
+	}
+	return initError(err)
+}
+
 // initError maps errors onto the house funnels: refusals print and exit 2,
 // connectivity failures exit 3, anything else exits 1.
 func initError(err error) error {
@@ -395,9 +402,8 @@ func initError(err error) error {
 	if errors.As(err, &refusalErr) {
 		return cmdutil.Refuse(refusalErr.Refusal)
 	}
-	var connErr *publish.ConnectivityError
-	if errors.As(err, &connErr) {
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
+	if failed := cmdutil.PublishError(err); failed != nil {
+		return failed
 	}
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 }

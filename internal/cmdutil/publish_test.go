@@ -207,10 +207,9 @@ func TestRunPublish_SchemaFetchFailureIsNamed(t *testing.T) {
 		{"401", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusUnauthorized) }, "registry refused the credentials (authentication or permission): loading core schema: ", opmexit.ExitPermissionDenied, true},
 		{"503", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusServiceUnavailable) }, "registry operation failed: loading core schema: ", opmexit.ExitConnectivityError, false},
 		{"token endpoint answers 401", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusUnauthorized) }, "registry refused the credentials (authentication or permission): loading core schema: ", opmexit.ExitPermissionDenied, true},
-		// Not the wanted answer: the registry client reports a 403 from the
-		// token endpoint of a fetch as "not found", as it does a 403 answer
-		// to the tag lookup, so no refusal reaches the classification.
-		{"token endpoint answers 403", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusForbidden) }, "registry operation failed: loading core schema: ", opmexit.ExitConnectivityError, false},
+		// The registry client reports a 403 from the token endpoint of a fetch
+		// as "not found"; a listing tells the refusal apart.
+		{"token endpoint answers 403", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusForbidden) }, "the registry refused access to opmodel.dev/core", opmexit.ExitPermissionDenied, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DOCKER_CONFIG", t.TempDir())

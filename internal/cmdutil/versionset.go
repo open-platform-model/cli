@@ -25,6 +25,9 @@ import (
 // — type-level defects are that next command's to catch.
 func RunVersionSet(kind publish.Kind, version string, pathArgs []string) error {
 	dir := ResolveModulePath(pathArgs)
+	if err := RequirePath(string(kind)+" directory", dir); err != nil {
+		return err
+	}
 
 	if err := cueedit.CheckVersion(version); err != nil {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}

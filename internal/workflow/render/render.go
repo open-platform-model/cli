@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 	// filled from Go, and a conflict names the file it came from.
 	instanceDir, moduleRoot, err := instanceContext(opts.InstanceFilePath)
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		return nil, instanceContextFailure(err)
 	}
 	// A package under no module root cannot import its module: refuse it
 	// here, naming the directory, before the acquire reports it as an
@@ -65,19 +66,12 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 	}
 	sources, err := loadValuesSources(k, opts.ValuesFiles)
 	if err != nil {
-		printValidationError(err)
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		return nil, inputFailure(err)
 	}
 	WarnIgnoredFields(k, sources...)
 	inst, err := k.AcquireInstanceFromDir(ctx, instanceDir, sources...)
 	if err != nil {
-		// What the package is decides, not its file names: a module package
-		// is pointed at the module command that builds it.
-		if modErr := cmdutil.ModulePackageError(ctx, k, instanceDir, opts.ModuleCommand, err); modErr != nil {
-			return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: modErr}
-		}
-		printAcquireError(err, instanceDir, sources)
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		return nil, acquireFailure(ctx, k, opts, instanceDir, sources, err)
 	}
 
 	// The instance file owns its namespace: a --namespace or OPM_NAMESPACE
@@ -146,6 +140,10 @@ func chooseRuntimeName(ctx context.Context, choose func(ctx context.Context, nam
 	}
 	chosen, err := choose(ctx, name, namespace)
 	if err != nil {
+		var exitErr *opmexit.ExitError
+		if errors.As(err, &exitErr) {
+			return "", exitErr
+		}
 		return "", &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("choosing runtime name: %w", err)}
 	}
 	if chosen == "" {
@@ -185,11 +183,38 @@ func refuseNamespaceOverride(instancePath, declared string, ns config.ResolvedFi
 // context is computed from the package directory, never from the argument's
 // parent, so a directory argument with its own cue.mod is its own context.
 func instanceContext(arg string) (dir, moduleRoot string, err error) {
+	if err := cmdutil.RequirePath("instance path", arg); err != nil {
+		return "", "", err
+	}
 	dir, err = cmdutil.InstanceDir(arg)
 	if err != nil {
 		return "", "", err
 	}
 	return dir, moduleContextRoot(dir), nil
+}
+
+// acquireFailure words a failed instance acquire. What the package is decides,
+// not its file names: a module package is pointed at the module command that
+// builds it.
+func acquireFailure(ctx context.Context, k *kernel.Kernel, opts InstanceFileOpts, instanceDir string, sources []kernel.Source, err error) error {
+	if modErr := cmdutil.ModulePackageError(ctx, k, instanceDir, opts.ModuleCommand, err); modErr != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: modErr}
+	}
+	if failed := cmdutil.FetchFailure(ctx, opts.Config, err, cmdutil.Dependencies(instanceDir)...); failed != nil {
+		return failed
+	}
+	printAcquireError(err, instanceDir, sources)
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+}
+
+// instanceContextFailure keeps the exit code of a path that does not exist and
+// codes every other failure as a general one.
+func instanceContextFailure(err error) error {
+	var exitErr *opmexit.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 }
 
 // errNoModuleRoot is the validation error for an instance package under no
@@ -447,4 +472,15 @@ func decodeUnifiedValues(v cue.Value) map[string]any {
 
 func ShowOutput(result *Result, opts ShowOutputOpts) {
 	showOutput(result, opts)
+}
+
+// inputFailure keeps an error that already carries its exit code, and prints
+// every other one as a verdict on the input (exit 2).
+func inputFailure(err error) error {
+	var exitErr *opmexit.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr
+	}
+	printValidationError(err)
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 }

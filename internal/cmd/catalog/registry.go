@@ -3,12 +3,14 @@ package catalogcmd
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"cuelang.org/go/cue/cuecontext"
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/publish"
 )
@@ -71,11 +73,23 @@ Examples:
 				Registry:   cfg.Registry,
 			})
 			if errors.Is(err, publish.ErrNotPublished) {
+				repo, _, _ := strings.Cut(args[0], "@")
+				if denied := cmdutil.DeniedError(c.Context(), cfg, repo); denied != nil {
+					return denied
+				}
 				if noReg := cmdutil.NotServedError(cfg, args[0]); noReg != nil {
 					return noReg
 				}
 			}
 			if err != nil {
+				repo, _, _ := strings.Cut(args[0], "@")
+				if cuemod.IsCorruptDownload(err) {
+					return cmdutil.FetchFailure(c.Context(), cfg, err, repo)
+				}
+				var regErr *publish.RegistryError
+				if errors.As(err, &regErr) && regErr.Unauthorized {
+					return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: fmt.Errorf("%w\n  %s", err, config.RegistryLoginHint(regErr.Host))}
+				}
 				return checkError(err)
 			}
 
@@ -111,6 +125,8 @@ func checkError(err error) error {
 	var connErr *publish.ConnectivityError
 	switch {
 	case errors.As(err, &connErr):
+		code = opmexit.ExitConnectivityError
+	case errors.As(err, new(*publish.RegistryError)):
 		code = opmexit.ExitConnectivityError
 	case errors.Is(err, publish.ErrNotPublished):
 		code = opmexit.ExitNotFound

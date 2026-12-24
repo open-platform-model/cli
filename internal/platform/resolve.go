@@ -169,6 +169,10 @@ var ErrClusterRead = errors.New("reading cluster Platform")
 // resolve.
 var ErrNoClusterPlatform = errors.New("no readable cluster Platform")
 
+// ErrClusterDenied marks, beside ErrNoClusterPlatform, a Platform that was
+// not read because the caller may not read it.
+var ErrClusterDenied = errors.New("the cluster denied the read")
+
 // ErrNoPlatformSource is returned when no step of the precedence yields a
 // platform: no argument, no --platform, no cluster Platform and no deps.
 var ErrNoPlatformSource = errors.New("no platform source available")
@@ -288,6 +292,9 @@ func resolveCluster(ctx context.Context, opts ResolveOptions) (dir string, res R
 		return dir, res, "", err
 	default:
 		unavailable = why
+	}
+	if opts.NoFallback && unavailable == deniedReason {
+		return "", Resolution{}, "", &deniedPlatformError{}
 	}
 	if opts.NoFallback {
 		return "", Resolution{}, "", fmt.Errorf("%w (%s)", ErrNoClusterPlatform, unavailable)
@@ -416,4 +423,16 @@ func checkPlatformModuleDir(dir, what string) error {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
+}
+
+// deniedPlatformError is ErrNoClusterPlatform for a refused read, in the same
+// words, matching ErrClusterDenied too.
+type deniedPlatformError struct{}
+
+func (*deniedPlatformError) Error() string {
+	return ErrNoClusterPlatform.Error() + " (" + deniedReason + ")"
+}
+
+func (*deniedPlatformError) Unwrap() []error {
+	return []error{ErrNoClusterPlatform, ErrClusterDenied}
 }

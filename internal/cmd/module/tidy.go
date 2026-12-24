@@ -30,9 +30,10 @@ command reads (--registry, then OPM_REGISTRY, then the config file).
 With --check nothing is written: the command fails when tidying would
 change a file, for use as a CI gate.
 
-Exit codes: 0 tidied (or already tidy, or check passed), 1 dependency
-resolution or registry failure, 2 not tidy under --check or not a module
-root.
+Exit codes: 0 tidied (or already tidy, or check passed), 1 a dependency
+that does not resolve, 2 not tidy under --check or not a module root, 3 the
+registry cannot be reached or fails, 4 the registry refused access, 5 a
+directory or a dependency version that does not exist.
 
 Arguments:
   path    Path to the module directory (default: current directory)
