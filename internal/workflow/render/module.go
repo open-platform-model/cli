@@ -119,6 +119,9 @@ func moduleValues(k *kernel.Kernel, src *acquiredModule, opts ModuleOpts) ([]ker
 		if err != nil {
 			return nil, err
 		}
+		if len(opts.ValuesFiles) > 0 {
+			WarnIgnoredFields(k, values...)
+		}
 	}
 	if len(opts.ValuesFiles) > 0 || len(opts.Values) > 0 {
 		if err := validateValuesFiles(k, src.module.ConfigSchema(), values); err != nil {
