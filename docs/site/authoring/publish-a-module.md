@@ -51,7 +51,7 @@ Check against: opm/docs/site/authoring/your-first-module.md, core/docs/site/auth
 6. Publish.
 
    <!-- `opm module publish`. The same plan prints, then `Published <registryRepo>:<tag>`.
-   What gets pushed is the module directory as it is on disk, zipped by CUE's module machinery; the plan lists every file with the total size, and a publish refuses symbolic links and files that look like secrets. Verify: the command help says "the committed tree", but cli/internal/publish has no git check, so uncommitted edits would be published; say which is true.
+   What gets pushed is the module directory as it is on disk, zipped by CUE's module machinery; the plan lists every file with the total size, and a publish leaves symbolic links out and lists them, refuses one that the module loads through (an embedded file, or CUE in a package that it loads), and refuses files that look like secrets. Verify: the command help says "the committed tree", but cli/internal/publish has no git check, so uncommitted edits would be published; say which is true.
    Check against: cli/internal/publish/registry.go (Push), cli/internal/cmdutil/publish.go -->
 
 ## Check that it worked

@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
+	"cuelang.org/go/cue/build"
 	"cuelang.org/go/cue/inject/embed"
+	"cuelang.org/go/cue/load"
 	"cuelang.org/go/cue/parser"
 )
 
@@ -32,7 +35,7 @@ type tree struct {
 }
 
 // scanTree walks the part of absDir that CUE's module zip looks at.
-func scanTree(absDir string) (*tree, error) {
+func scanTree(opts Options, absDir string) (*tree, error) {
 	root, err := filepath.EvalSymlinks(absDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolving artifact directory: %w", err)
@@ -54,8 +57,12 @@ func scanTree(absDir string) (*tree, error) {
 			t.embedded[name] = true
 		}
 	}
+	var loaded []string
+	if len(links) > 0 && opts.Kind == KindModule {
+		loaded = loadedDirs(opts, root)
+	}
 	for _, l := range links {
-		if t.needs(root, l.Path, embeds) {
+		if t.needs(root, l.Path, embeds, loaded) {
 			t.needed = append(t.needed, l)
 		} else {
 			t.harmless = append(t.harmless, l)
@@ -66,25 +73,25 @@ func scanTree(absDir string) (*tree, error) {
 
 // walkTree collects the links and the embed attributes under root.
 func walkTree(root string, fsys fs.FS) (links []SymLink, embeds []*embed.Embed, err error) {
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, path)
+		rel, err := filepath.Rel(root, file)
 		if err != nil {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
 		case entry.IsDir():
-			if path != root && leftOutDir(path) {
+			if file != root && leftOutDir(file) {
 				return filepath.SkipDir
 			}
 		case entry.Type()&fs.ModeSymlink != 0:
 			if rel == "cue.mod/local-module.cue" {
 				return nil // never uploaded, link or not
 			}
-			target, err := os.Readlink(path)
+			target, err := os.Readlink(file)
 			if err != nil {
 				return err
 			}
@@ -122,12 +129,10 @@ func embedsOf(fsys fs.FS, rel string) ([]*embed.Embed, error) {
 }
 
 // needs reports whether the artifact loads something through the link at rel:
-// the link is a CUE file, a directory that holds one, or it is or leads to a
-// file that an embed names.
-func (t *tree) needs(root, rel string, embeds []*embed.Embed) bool {
-	if strings.HasSuffix(rel, ".cue") || holdsCue(filepath.Join(root, filepath.FromSlash(rel))) {
-		return true
-	}
+// the link is, or leads to, a file that an embed names, or it holds CUE that
+// is loaded. loaded lists the package directories of a module; nil means every
+// package counts, as in a catalog, whose consumers may import any of them.
+func (t *tree) needs(root, rel string, embeds []*embed.Embed, loaded []string) bool {
 	for _, e := range embeds {
 		if e.Matches(rel) {
 			return true
@@ -138,13 +143,58 @@ func (t *tree) needs(root, rel string, embeds []*embed.Embed) bool {
 			return true
 		}
 	}
+	switch {
+	case strings.HasSuffix(rel, ".cue"):
+		// A package also takes the files of the directories above it.
+		return loaded == nil || anyAtOrBelow(loaded, path.Dir(rel))
+	case holdsCue(filepath.Join(root, filepath.FromSlash(rel))):
+		return loaded == nil || anyAtOrBelow(loaded, rel)
+	default:
+		return false
+	}
+}
+
+// anyAtOrBelow reports whether one of dirs is dir or lies below it.
+func anyAtOrBelow(dirs []string, dir string) bool {
+	for _, d := range dirs {
+		if dir == "." || d == dir || strings.HasPrefix(d, dir+"/") {
+			return true
+		}
+	}
 	return false
 }
 
-// holdsCue reports whether path leads to a directory with a CUE file in it,
+// loadedDirs lists, relative to root, the directories of the packages that a
+// load of the module reads: the root package, identity, everything they import
+// from the module itself, and cue.mod. A load that fails is reported by the
+// gate that loads the tree.
+func loadedDirs(opts Options, root string) []string {
+	cfg := &load.Config{Dir: root, Env: registryEnv(opts.Registry)}
+	dirs := []string{"cue.mod"}
+	seen := map[*build.Instance]bool{}
+	var walk func(inst *build.Instance)
+	walk = func(inst *build.Instance) {
+		if seen[inst] {
+			return
+		}
+		seen[inst] = true
+		if rel, err := filepath.Rel(root, inst.Dir); err == nil && filepath.IsLocal(rel) {
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+		for _, imported := range inst.Imports {
+			walk(imported)
+		}
+	}
+	for _, inst := range load.Instances([]string{".", "./identity"}, cfg) {
+		walk(inst)
+	}
+	return dirs
+}
+
+// holdsCue reports whether dir leads to a directory with a CUE file in it,
 // at any depth. Links below it are not followed.
-func holdsCue(path string) bool {
-	target, err := filepath.EvalSymlinks(path)
+func holdsCue(dir string) bool {
+	target, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return false // a dangling link leads nowhere
 	}

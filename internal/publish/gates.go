@@ -147,7 +147,7 @@ func loadGated(opts Options, p *Plan) (*artifact, error) {
 	// Gate: the artifact loads through no symbolic link. Loads follow one and
 	// the zip drops it, so nothing judged from such a tree would hold for the
 	// upload.
-	scanned, err := scanTree(p.Dir)
+	scanned, err := scanTree(opts, p.Dir)
 	if err != nil {
 		return nil, err
 	}

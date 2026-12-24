@@ -66,7 +66,7 @@ refused: <headline>
 
 ### The artifact loads through a symbolic link
 
-<!-- Headline: "the artifact loads through a symbolic link, which a publish leaves out", one evidence row per link with its target. Both kinds; stops the run. Only links the tree loads through: a .cue file, a directory with CUE files, a file an embed names. Other links are listed in the plan as "left out" and do not refuse. Fix: replace each link with a copy of what it points to. Check against: cli/internal/publish/links.go -->
+<!-- Headline: "the artifact loads through a symbolic link, which a publish leaves out", one evidence row per link with its target. Both kinds; stops the run. Only links the tree loads through: a file an embed names, or CUE in a package that is loaded (a module loads its root package, identity and what they import; in a catalog every package counts). Other links are listed in the plan as "left out" and do not refuse. Fix: replace each link with a copy of what it points to. Check against: cli/internal/publish/links.go -->
 
 ### A file looks like a secret
 

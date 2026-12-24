@@ -77,6 +77,7 @@ package demo
 #nginx: _ @embed(file="files/nginx.conf", type=text)
 #all:   _ @embed(glob="conf/*.conf", type=text)
 `)
+	files = edit(files, "uses.cue", "package demo\n\nimport \"example.com/modules/demo/lib/deep@v1\"\n\n#deep: deep\n")
 	dir := writeTree(t, files)
 	link(t, dir, filepath.Join(outside, "shared.cue"), "components.cue")
 	link(t, dir, filepath.Join(outside, "lib"), "lib")
@@ -146,6 +147,47 @@ func TestUpload_FilledModuleAndCatalogAreJudgedFromTheUploadedFiles(t *testing.T
 			assert.Contains(t, p.Refusals[0].Headline, "do not load on their own")
 		})
 	}
+}
+
+// CUE behind a link matters only where the module loads it.
+func TestUpload_LinkedCueThatNothingLoadsPublishes(t *testing.T) {
+	outside := writeTree(t, map[string]string{"x.cue": "package x\n\nA: 1\n"})
+	dir := writeTree(t, edit(moduleFiles(), "docs/README.md", "docs\n"))
+	link(t, dir, filepath.Join(outside, "x.cue"), "docs/example.cue")
+	link(t, dir, outside, "examples")
+	link(t, dir, "..", "repo")
+
+	p := runDir(t, KindModule, dir)
+	require.Empty(t, p.Refusals, refusalHeadlines(p))
+	assert.Equal(t, []string{"docs/example.cue", "examples", "repo"}, p.LeftOutPaths())
+}
+
+func TestUpload_LinkIntoAnImportedPackageIsRefused(t *testing.T) {
+	outside := writeTree(t, map[string]string{"x.cue": "package extra\n\nName: \"demo\"\n"})
+	files := edit(moduleFiles(), "uses.cue", "package demo\n\nimport \"example.com/modules/demo/extra@v1\"\n\n#extra: extra.Name\n")
+	for name, make := range map[string]func(dir string){
+		"the package directory": func(dir string) { link(t, dir, outside, "extra") },
+		"a file of the package": func(dir string) { link(t, dir, filepath.Join(outside, "x.cue"), "extra/x.cue") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, files)
+			make(dir)
+			p := runDir(t, KindModule, dir)
+			require.Len(t, p.Refusals, 1, refusalHeadlines(p))
+			assert.Contains(t, p.Refusals[0].Headline, "symbolic link")
+		})
+	}
+}
+
+// A consumer may import any package of a catalog.
+func TestUpload_LinkedCueInACatalogIsRefused(t *testing.T) {
+	outside := writeTree(t, map[string]string{"x.cue": "package schemas\n"})
+	dir := writeTree(t, catalogFiles())
+	link(t, dir, outside, "schemas")
+
+	p := runDir(t, KindCatalog, dir)
+	require.Len(t, p.Refusals, 1, refusalHeadlines(p))
+	assert.Contains(t, p.Refusals[0].Headline, "symbolic link")
 }
 
 func TestUpload_EmbeddedEnvFileIsAllowed(t *testing.T) {

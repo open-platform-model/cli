@@ -28,7 +28,7 @@ Every file of the directory is uploaded, except version control
 directories, nested modules (a directory with its own cue.mod) and
 cue.mod/local-module.cue. The plan lists each file and the total size. A
 symbolic link is never uploaded: a publish refuses one that the tree loads
-through (a CUE file, a directory with CUE files, an embedded file) and lists
+through (an embedded file, or CUE in a package that is loaded) and lists
 the others as left out. It also refuses a file that looks like a secret
 (.env, .env.*, .envrc, an SSH private key; .env.example and the like and an
 embedded environment file pass), and a tree whose kind is not the one the

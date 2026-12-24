@@ -431,22 +431,31 @@ A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env
 
 ### Requirement: A publish refuses the symbolic links it loads through and judges the uploaded files
 
-A publish SHALL refuse a symbolic link, naming it, when the artifact loads something through it: the link is a `.cue` file, leads to a directory that holds one, or is or leads to a file that an embed attribute names. Every other link SHALL be left out of the upload, listed in the plan and warned about. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+A publish SHALL refuse a symbolic link, naming it, when the artifact loads something through it: the link is or leads to a file that an embed attribute names, or it is a `.cue` file or a directory with CUE files in a package that is loaded. Every other link SHALL be left out of the upload, listed in the plan and warned about. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
 
 #### Scenario: A link the module loads through is refused
 
-- **WHEN** a `.cue` file, a directory with CUE files or an embedded file is a symbolic link
+- **WHEN** an embedded file, or CUE in a package that is loaded, is a symbolic link
 - **THEN** publish and the dry run refuse and name it
 
 #### Scenario: A link nothing loads through is left out
 
-- **WHEN** `CLAUDE.md` is a symbolic link to `README.md`
+- **WHEN** `CLAUDE.md` is a symbolic link to `README.md`, or `examples` links to CUE files that the module never imports
 - **THEN** publish proceeds, and the plan lists the link as not uploaded
 
 #### Scenario: An import of a file that stays behind is refused
 
 - **WHEN** the module imports a package from a nested module, which the upload leaves out
 - **THEN** publish refuses before any push
+
+### Requirement: The packages that count as loaded
+
+For a module, the loaded packages SHALL be its root package, its identity package and what they import from the module. For a catalog every package SHALL count as loaded, because a consumer may import any of them.
+
+#### Scenario: Linked CUE that a module never imports
+
+- **WHEN** a module holds a link with CUE behind it in no package that is loaded
+- **THEN** publish does not refuse it
 
 ### Requirement: A publish checks the artifact kind
 
