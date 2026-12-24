@@ -238,7 +238,7 @@ func TestEvaluateInstanceHealth_Aggregate(t *testing.T) {
 				forbidConfigMapGets(t, client)
 			}
 			captureLog(t)
-			inv := &inventory.Record{Name: "demo", Namespace: "apps", Inventory: inventory.Inventory{Entries: tc.entries}}
+			inv := &inventory.Record{Name: "demo", Namespace: "apps", Owner: inventory.OwnerCLI, Inventory: inventory.Inventory{Entries: tc.entries}}
 
 			summaries := EvaluateInstanceHealth(context.Background(), client, []*inventory.Record{inv}, 1, false)
 			require.Len(t, summaries, 1)

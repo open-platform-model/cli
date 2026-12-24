@@ -121,9 +121,10 @@ func TestDeleteDataFlagOnDeleteAndBothApplies(t *testing.T) {
 	}
 }
 
-// No other command offers --delete-data, so the flag keeps one meaning.
+// No other command offers --delete-data, so the flag keeps one meaning. diff
+// takes it to preview what an apply with it removes, and deletes nothing.
 func TestDeleteDataFlagIsOnNoOtherCommand(t *testing.T) {
-	allowed := map[string]bool{"opm instance delete": true, "opm instance apply": true, "opm module apply": true}
+	allowed := map[string]bool{"opm instance delete": true, "opm instance apply": true, "opm module apply": true, "opm instance diff": true}
 	walkCommands(NewRootCmd(), func(c *cobra.Command) {
 		if c.Flags().Lookup("delete-data") != nil {
 			assert.True(t, allowed[c.CommandPath()], "%s offers --delete-data", c.CommandPath())

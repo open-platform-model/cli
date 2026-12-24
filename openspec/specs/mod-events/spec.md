@@ -218,3 +218,12 @@ The command SHALL use `K8sFlags` for `--kubeconfig`/`--context` with the same re
 
 - **WHEN** the cluster specified by kubeconfig/context is not reachable
 - **THEN** the command SHALL exit with a connectivity error code and a clear error message
+
+### Requirement: Events include the instance's own events
+
+`opm instance events` SHALL also list the events of the `ModuleInstance` itself. An instance with a record and no tracked resource SHALL NOT be reported as not found.
+
+#### Scenario: Instance that never applied
+
+- **WHEN** an instance tracks no resource and its `ModuleInstance` has a `Warning` event
+- **THEN** the event SHALL be listed and the command SHALL exit 0

@@ -169,6 +169,10 @@ type TreeOptions struct {
 	// InventoryLive is the list of live resources the record's inventory names.
 	InventoryLive []*unstructured.Unstructured
 
+	// Empty says that the record tracks no resource, so the tree is empty and
+	// the instance is not "not found".
+	Empty bool
+
 	// ComponentMap maps "Kind/Namespace/Name" to component name.
 	// Built from inventory entries by the command layer (same key format as status.go).
 	ComponentMap map[string]string
@@ -190,7 +194,7 @@ type TreeOptions struct {
 // GetModuleTree is the main entry point for the tree command.
 // It returns noResourcesFoundError when InventoryLive is empty (mirrors GetInstanceStatus).
 func GetModuleTree(ctx context.Context, client *Client, opts TreeOptions) (*TreeResult, error) {
-	if len(opts.InventoryLive) == 0 {
+	if len(opts.InventoryLive) == 0 && !opts.Empty {
 		return nil, &noResourcesFoundError{
 			InstanceName: opts.InstanceInfo.Name,
 			Namespace:    opts.InstanceInfo.Namespace,

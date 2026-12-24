@@ -55,7 +55,7 @@ func TestRBACOptions_Objects_RoleShape(t *testing.T) {
 	rules, found, err := unstructured.NestedSlice(role.Object, "rules")
 	require.NoError(t, err)
 	require.True(t, found)
-	require.Len(t, rules, 3)
+	require.Len(t, rules, 5)
 
 	rule := rules[0].(map[string]any)
 	assert.Equal(t, []any{"opmodel.dev"}, rule["apiGroups"])
@@ -69,6 +69,16 @@ func TestRBACOptions_Objects_RoleShape(t *testing.T) {
 	platformsRule := rules[2].(map[string]any)
 	assert.Equal(t, []any{"platforms"}, platformsRule["resources"])
 	assert.Equal(t, []any{"get", "list"}, platformsRule["verbs"])
+
+	registrationsRule := rules[3].(map[string]any)
+	assert.Equal(t, []any{"transformerregistrations"}, registrationsRule["resources"])
+	assert.Equal(t, []any{"get"}, registrationsRule["verbs"])
+
+	// Apply reads the ModuleInstance CRD, a cluster-scoped object.
+	crdRule := rules[4].(map[string]any)
+	assert.Equal(t, []any{"customresourcedefinitions"}, crdRule["resources"])
+	assert.Equal(t, []any{"moduleinstances.opmodel.dev"}, crdRule["resourceNames"])
+	assert.Equal(t, []any{"get"}, crdRule["verbs"])
 }
 
 func TestRBACOptions_Objects_UserSubjectAddsBinding(t *testing.T) {

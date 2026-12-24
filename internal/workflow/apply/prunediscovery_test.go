@@ -56,7 +56,7 @@ func TestPruneStale_ExitCode(t *testing.T) {
 			}
 			client := &kubernetes.Client{Dynamic: dyn, Resources: resources}
 
-			notPruned, code, err := pruneStale(context.Background(), client, stale, "", output.InstanceLogger("demo"))
+			notPruned, _, code, err := pruneStale(context.Background(), client, stale, "", output.InstanceLogger("demo"))
 
 			require.NoError(t, err)
 			assert.Equal(t, stale, notPruned, "the entry stays in the record")
@@ -91,7 +91,7 @@ func TestPreviewPrune_ExitCode(t *testing.T) {
 			resources.Set(cmGVK, kubetest.Outcome{Err: tt.resolve})
 			client := &kubernetes.Client{Dynamic: dyn, Resources: resources}
 
-			err := previewPrune(context.Background(), client, stale, nil, "", output.InstanceLogger("demo"))
+			_, err := previewPrune(context.Background(), client, stale, nil, "", output.InstanceLogger("demo"))
 
 			requireExitCode(t, err, tt.want)
 			assert.NotEmpty(t, logLine(logBuf.String(), "ConfigMap/default/stale", "cannot check"), logBuf.String())
