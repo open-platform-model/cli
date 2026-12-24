@@ -14,6 +14,7 @@ import (
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/module"
 
+	"github.com/open-platform-model/library/opm/helper/registryhttp"
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/cueedit"
@@ -225,7 +226,7 @@ func Reidentify(dir, oldPath, newPath string) error {
 // resolves from the same CUE module cache the acquire just warmed, so no
 // second network round-trip happens. Returns the dir-relative files written.
 func copyFetched(ctx context.Context, registry, modulePath, version, dest string) ([]string, error) {
-	reg, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry})
+	reg, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry, Transport: registryhttp.Transport()})
 	if err != nil {
 		return nil, fmt.Errorf("building registry resolver: %w", err)
 	}

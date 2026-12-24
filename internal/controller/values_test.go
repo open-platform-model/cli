@@ -12,7 +12,12 @@ import (
 
 func writeValues(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "values.cue")
+	return writeValuesFile(t, "values.cue", content)
+}
+
+func writeValuesFile(t *testing.T, name, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	return path
 }
@@ -83,5 +88,36 @@ func TestMergeValues(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), file)
 		assert.Contains(t, err.Error(), "not concrete")
+	})
+
+	t.Run("JSON and YAML files layer with CUE files, in order", func(t *testing.T) {
+		v, err := MergeValues(ValuesInput{Recorded: recorded, Files: []string{
+			writeValuesFile(t, "a.yaml", "# from a chart\nvalues:\n  replicas: 3\n  image: {tag: \"1.10\"}\n"),
+			writeValuesFile(t, "b.json", `{"replicas": 4}`),
+			writeValuesFile(t, "c.cue", "values: image: pull: \"Always\"\n"),
+		}})
+		require.NoError(t, err)
+		got := decoded(t, v)
+		assert.Equal(t, float64(4), got["replicas"])
+		assert.Equal(t, map[string]any{"tag": "1.10", "pull": "Always"}, got["image"])
+	})
+
+	t.Run("a field beside values in a YAML file is refused naming it", func(t *testing.T) {
+		file := writeValuesFile(t, "a.yaml", "values: {replicas: 3}\nreplica: 4\n")
+		_, err := MergeValues(ValuesInput{Files: []string{file}})
+		require.ErrorContains(t, err, file)
+		assert.ErrorContains(t, err, `"replica"`)
+	})
+
+	t.Run("a file with no known extension is CUE", func(t *testing.T) {
+		v, err := MergeValues(ValuesInput{Files: []string{writeValuesFile(t, "63", "values: replicas: 5\n")}})
+		require.NoError(t, err)
+		assert.Equal(t, float64(5), decoded(t, v)["replicas"])
+	})
+
+	t.Run("an empty file changes nothing", func(t *testing.T) {
+		v, err := MergeValues(ValuesInput{Files: []string{writeValuesFile(t, "a.yaml", "")}})
+		require.NoError(t, err)
+		assert.Empty(t, decoded(t, v))
 	})
 }
