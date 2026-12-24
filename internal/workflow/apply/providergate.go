@@ -216,7 +216,7 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 		return c.withoutVerdict(name, unreached, loss, known)
 	}
 
-	said := fmt.Sprintf("TransformerRegistration %q (%s): %s", name, verdict.Reason, verdict.Message)
+	said := fmt.Sprintf("TransformerRegistration %q (%s): %s", name, verdict.Reason, strings.TrimSuffix(verdict.Message, "."))
 	switch {
 	case !known:
 		c.log.Warn(fmt.Sprintf("the controller would refuse %s. Could not check whether instances require what the platform would lose: %s; apply goes on",

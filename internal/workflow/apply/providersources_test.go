@@ -132,6 +132,17 @@ func TestProviderSources_JudgeAgainstAPublishedCatalog(t *testing.T) {
 		assert.Contains(t, err.Error(), "team-a/db")
 		assert.Empty(t, cluster.writes())
 	})
+
+	t.Run("build incompatible with no dependent", func(t *testing.T) {
+		withReleasedCLIVersion(t)
+		logBuf := captureLog(t)
+		cluster := providerCluster(platformCR())
+
+		err := Execute(context.Background(), cluster.claimRequest(sourcesFor(t, registry), Options{}, srcClaim("0.2.0")))
+
+		require.NoError(t, err)
+		assert.Contains(t, logBuf.String(), "fix. No instance loses a provider")
+	})
 }
 
 // A registry that refuses the login gives no verdict, and the message names
