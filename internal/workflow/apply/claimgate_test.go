@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cuelang.org/go/cue/cuecontext"
@@ -451,7 +452,8 @@ func TestProviderGate_NoVerdictWritesNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			withReleasedCLIVersion(t)
 			captureLog(t)
-			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract))
+			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract),
+				demandingInstance("team-a", "db", backupContract))
 			if c.sabotage != nil {
 				c.sabotage(cluster)
 			}
@@ -542,7 +544,8 @@ func TestProviderGate_RefusedCredentialsAreNoVerdict(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			withReleasedCLIVersion(t)
 			captureLog(t)
-			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract))
+			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract),
+				demandingInstance("team-a", "db", backupContract))
 			sources := &fakeProviderSources{t: t, catalogErr: fmt.Errorf("acquiring: %w",
 				&oerrors.FetchError{Kind: oerrors.FetchUnauthorized, Status: status, Err: errors.New("denied")})}
 
@@ -623,4 +626,139 @@ func TestExecute_CRDWithoutRequiredContractsIsNotWritten(t *testing.T) {
 
 	assert.NotContains(t, cluster.statusWritten(t), "requiredContracts")
 	assert.Contains(t, logBuf.String(), "status.requiredContracts")
+}
+
+// When nothing can be lost the verdict cannot stop the apply, so a verdict
+// that cannot be reached does not stop it either.
+func TestProviderGate_NoVerdictGoesOnWhenNothingCanBeLost(t *testing.T) {
+	failures := map[string]fakeProviderSources{
+		"registry does not answer": {catalogErr: &oerrors.FetchError{Kind: oerrors.FetchUnreachable, Err: errors.New("dial refused")}},
+		"refused login":            {catalogErr: &oerrors.FetchError{Kind: oerrors.FetchUnauthorized, Status: 401, Err: errors.New("denied")}},
+		"platform does not build":  {platformErr: errors.New("no such module")},
+	}
+	objects := map[string][]*unstructured.Unstructured{
+		"first install":             {demandingInstance("team-a", "db", backupContract)},
+		"stored claim not serving":  {olderClaim(claimName, providerPath, backupContract), demandingInstance("team-a", "db", backupContract)},
+		"no instance requires them": {activeClaim(claimName, providerPath, backupContract)},
+	}
+	for failure, sources := range failures {
+		for state, objs := range objects {
+			t.Run(failure+", "+state, func(t *testing.T) {
+				withReleasedCLIVersion(t)
+				logBuf := captureLog(t)
+				all := []*unstructured.Unstructured{defaultPlatform()}
+				for _, o := range objs {
+					all = append(all, o.DeepCopy())
+				}
+				cluster := providerCluster(all...)
+				fake := sources
+				fake.t = t
+
+				err := Execute(context.Background(), cluster.claimRequest(&fake, Options{}, claimObject(claimName, providerPath, backupContract)))
+
+				require.NoError(t, err)
+				assert.Equal(t, 1, strings.Count(logBuf.String(), "could not check TransformerRegistration"))
+				assert.Contains(t, logBuf.String(), "the controller checks the registration after the apply")
+				assert.Contains(t, cluster.writes(), "patch transformerregistrations "+claimName)
+			})
+		}
+	}
+}
+
+// recordedProvider is the record of "demo" whose inventory holds a ConfigMap
+// and the claim.
+func recordedProvider(t *testing.T, required ...string) *unstructured.Unstructured {
+	t.Helper()
+	rec := recordWithIdentity(renderIdentity, "app")
+	entries, _, err := unstructured.NestedSlice(rec.Object, "status", "inventory", "entries")
+	require.NoError(t, err)
+	entries = append(entries, map[string]any{"group": "opmodel.dev", "kind": "TransformerRegistration", "name": claimName, "v": "v1alpha1"})
+	require.NoError(t, unstructured.SetNestedSlice(rec.Object, entries, "status", "inventory", "entries"))
+	require.NoError(t, unstructured.SetNestedSlice(rec.Object, strs(required), "status", "requiredContracts"))
+	return rec
+}
+
+// withoutClaim is a later apply of the provider whose render has no claim.
+func (c *applyCluster) withoutClaim(sources ProviderSources, opts Options, required ...string) Request {
+	req := c.request(opts, "app")
+	req.Providers = sources
+	req.Result.RequiredContracts = required
+	return req
+}
+
+func appConfigMap() *unstructured.Unstructured {
+	return liveConfigMap("app", opmlabels.ManagedByCLI, renderIdentity, "")
+}
+
+func TestProviderGate_RefusesARenderThatDropsTheClaim(t *testing.T) {
+	for name, opts := range map[string]Options{"prune": {}, "no prune": {NoPrune: true}, "dry run": {DryRun: true}} {
+		t.Run(name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			cluster := providerCluster(defaultPlatform(), recordedProvider(t), appConfigMap(),
+				activeClaim(claimName, providerPath, backupContract), demandingInstance("team-a", "db", backupContract))
+			sources := refusingSources(t)
+
+			err := Execute(context.Background(), cluster.withoutClaim(sources, opts))
+
+			requireExitCode(t, err, opmexit.ExitValidationError)
+			assert.Contains(t, err.Error(), `no longer holds TransformerRegistration "default.demo"`)
+			assert.Contains(t, err.Error(), backupContract)
+			assert.Contains(t, err.Error(), "team-a/db")
+			assert.Zero(t, sources.catalogCalls)
+			assert.Empty(t, sources.specs)
+			assert.Empty(t, cluster.writes())
+		})
+	}
+}
+
+func TestProviderGate_DroppedClaimThatStrandsNobodyIsApplied(t *testing.T) {
+	cases := map[string][]*unstructured.Unstructured{
+		"no instance requires it": {activeClaim(claimName, providerPath, backupContract)},
+		"claim does not serve":    {olderClaim(claimName, providerPath, backupContract), demandingInstance("team-a", "db", backupContract)},
+		"claim is gone":           {demandingInstance("team-a", "db", backupContract)},
+	}
+	for name, objs := range cases {
+		t.Run(name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			all := append([]*unstructured.Unstructured{defaultPlatform(), recordedProvider(t), appConfigMap()}, objs...)
+			cluster := providerCluster(all...)
+
+			require.NoError(t, Execute(context.Background(), cluster.withoutClaim(refusingSources(t), Options{NoPrune: true})))
+
+			assert.Contains(t, cluster.writes(), "patch configmaps app")
+		})
+	}
+}
+
+// The provider's own instance loses a contract only when it required it
+// before and still does.
+func TestProviderGate_OwnInstanceCountsForWhatItStillRequires(t *testing.T) {
+	cases := []struct {
+		name             string
+		recorded, render []string
+		refused          bool
+	}{
+		{name: "before and after", recorded: []string{backupContract}, render: []string{backupContract}, refused: true},
+		{name: "no longer required", recorded: []string{backupContract}},
+		{name: "newly required", render: []string{backupContract}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			cluster := providerCluster(defaultPlatform(), recordedProvider(t, c.recorded...), appConfigMap(),
+				activeClaim(claimName, providerPath, backupContract))
+
+			err := Execute(context.Background(), cluster.withoutClaim(refusingSources(t), Options{NoPrune: true}, c.render...))
+
+			if !c.refused {
+				require.NoError(t, err)
+				return
+			}
+			requireExitCode(t, err, opmexit.ExitValidationError)
+			assert.Contains(t, err.Error(), "default/demo")
+		})
+	}
 }

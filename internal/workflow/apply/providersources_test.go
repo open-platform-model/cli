@@ -146,7 +146,8 @@ func TestProviderSources_RefusedLogin(t *testing.T) {
 	host := reg.Host() + "+insecure"
 	withReleasedCLIVersion(t)
 	captureLog(t)
-	cluster := providerCluster(defaultPlatform())
+	cluster := providerCluster(defaultPlatform(), activeClaim(claimName, srcProviderCatalog, srcTrait),
+		demandingInstance("team-a", "db", srcTrait))
 
 	err = Execute(context.Background(), cluster.claimRequest(sourcesFor(t, "testing.opmodel.dev="+host), Options{}, srcClaim("0.1.0")))
 
