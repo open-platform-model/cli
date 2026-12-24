@@ -102,6 +102,8 @@ metadata: name: "cluster"
 	return p, map[string]string{"opmodel.dev/core@v1": "v1.0.0"}, nil
 }
 
+func (f *fakeProviderSources) RegistryHost(string) string { return "registry.example" }
+
 func strs(values []string) []any {
 	out := make([]any, 0, len(values))
 	for _, v := range values {
@@ -123,16 +125,24 @@ func claimObject(name, path string, provides ...string) *unstructured.Unstructur
 			},
 		},
 		"spec": map[string]any{
-			"catalog":  path,
-			"version":  "1.1.0",
-			"provides": strs(provides),
+			"catalog":     path,
+			"version":     "1.1.0",
+			"provides":    strs(provides),
+			"providerRef": map[string]any{"namespace": "default", "name": "demo"},
 		},
 	}}
 }
 
-// activeClaim is a stored claim the controller accepted and activated.
-func activeClaim(name, path string, provides ...string) *unstructured.Unstructured {
+// olderClaim is a stored claim of the version before the rendered one.
+func olderClaim(name, path string, provides ...string) *unstructured.Unstructured {
 	obj := claimObject(name, path, provides...)
+	obj.Object["spec"].(map[string]any)["version"] = "1.0.0"
+	return obj
+}
+
+// activeClaim is an older claim the controller accepted and activated.
+func activeClaim(name, path string, provides ...string) *unstructured.Unstructured {
+	obj := olderClaim(name, path, provides...)
 	obj.Object["status"] = map[string]any{
 		"accepted":        true,
 		"active":          true,
@@ -257,7 +267,7 @@ func sortedEntries(entries []platform.Entry) []platform.Entry {
 }
 
 func TestProviderGate_WarnsAndGoesOnWhenNobodyLoses(t *testing.T) {
-	notAccepted := claimObject(claimName, providerPath, backupContract)
+	notAccepted := olderClaim(claimName, providerPath, backupContract)
 	cases := map[string][]*unstructured.Unstructured{
 		"first install":                {defaultPlatform(), demandingInstance("team-a", "db", backupContract)},
 		"no instance requires it":      {defaultPlatform(), activeClaim(claimName, providerPath, backupContract)},
@@ -480,6 +490,70 @@ func TestProviderGate_ForbiddenReadsWarnAndGoOn(t *testing.T) {
 				assert.Contains(t, logBuf.String(), want)
 			}
 			assert.Contains(t, cluster.writes(), "patch transformerregistrations "+claimName)
+		})
+	}
+}
+
+// A claim the apply does not change takes nothing away, whatever the check
+// would say: nothing is fetched or built for it.
+func TestProviderGate_UnchangedClaimIsNotJudged(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	stored := activeClaim(claimName, providerPath, backupContract, restoreContract)
+	stored.Object["spec"].(map[string]any)["version"] = "v1.1.0"
+	cluster := providerCluster(defaultPlatform(), stored, demandingInstance("team-a", "db", backupContract))
+	sources := refusingSources(t)
+
+	err := Execute(context.Background(), cluster.claimRequest(sources, Options{}, claimObject(claimName, providerPath, restoreContract, backupContract)))
+
+	require.NoError(t, err)
+	assert.Zero(t, sources.catalogCalls)
+	assert.Empty(t, sources.specs)
+	assert.False(t, cluster.listed("moduleinstances"))
+	assert.NotContains(t, logBuf.String(), "the controller")
+}
+
+func TestProviderGate_AnyChangeOfTheClaimIsJudged(t *testing.T) {
+	changes := map[string]func(spec map[string]any){
+		"catalog":     func(s map[string]any) { s["catalog"] = otherPath },
+		"version":     func(s map[string]any) { s["version"] = "1.0.0" },
+		"providerRef": func(s map[string]any) { s["providerRef"] = map[string]any{"namespace": "other", "name": "demo"} },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			stored := claimObject(claimName, providerPath, backupContract)
+			change(stored.Object["spec"].(map[string]any))
+			cluster := providerCluster(defaultPlatform(), stored)
+			sources := refusingSources(t)
+
+			require.NoError(t, Execute(context.Background(), cluster.claimRequest(sources, Options{}, claimObject(claimName, providerPath, backupContract))))
+
+			assert.Equal(t, 1, sources.catalogCalls)
+		})
+	}
+}
+
+// Refused credentials say nothing about the controller's, so they give no
+// verdict.
+func TestProviderGate_RefusedCredentialsAreNoVerdict(t *testing.T) {
+	for _, status := range []int{401, 403} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			cluster := providerCluster(defaultPlatform(), activeClaim(claimName, providerPath, backupContract))
+			sources := &fakeProviderSources{t: t, catalogErr: fmt.Errorf("acquiring: %w",
+				&oerrors.FetchError{Kind: oerrors.FetchUnauthorized, Status: status, Err: errors.New("denied")})}
+
+			err := Execute(context.Background(), cluster.claimRequest(sources, Options{}, claimObject(claimName, providerPath, backupContract)))
+
+			requireExitCode(t, err, opmexit.ExitPermissionDenied)
+			assert.Contains(t, err.Error(), "registry refused the credentials")
+			assert.Contains(t, err.Error(), "registry.example")
+			assert.Contains(t, err.Error(), "opm registry login registry.example")
+			assert.Contains(t, err.Error(), "nothing was applied")
+			assert.Empty(t, cluster.writes())
 		})
 	}
 }
