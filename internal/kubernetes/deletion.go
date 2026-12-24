@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -12,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/lifecycle"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
 )
@@ -31,6 +33,10 @@ type DeletionOptions struct {
 	// to read. The plan's read of such an object is answered with that
 	// error and no second request is sent.
 	Unreadable map[ownership.Object]error
+
+	// AlsoOwner is a second identity of the plan's instance: an object that
+	// carries it is judged as carrying the plan's own.
+	AlsoOwner string
 
 	// OnStep, when set, is called for each step as it finishes, in plan
 	// order, so a caller prints its lines while the run goes on.
@@ -86,7 +92,7 @@ type DeletionRun struct {
 // with it.
 func RunDeletion(ctx context.Context, client *Client, plan lifecycle.DeletionPlan, opts DeletionOptions) (DeletionRun, error) {
 	run := DeletionRun{Plan: plan}
-	p := performer{client: client, opts: opts}
+	p := performer{client: client, opts: opts, owner: plan.OwnerUUID()}
 	steps := plan.Steps()
 
 	var (
@@ -168,6 +174,8 @@ func preconditionUID(act lifecycle.Action) types.UID {
 type performer struct {
 	client *Client
 	opts   DeletionOptions
+	// owner is the identity the plan judges with.
+	owner string
 	// discoveryErr is the first failed discovery request, kept when
 	// opts.StopOnDiscoveryFailure is set.
 	discoveryErr error
@@ -188,7 +196,29 @@ func (p *performer) read(ctx context.Context, entry k8sinventory.Entry) (*unstru
 		}
 		return nil, err
 	}
-	return resource.Get(ctx, entry.Name, metav1.GetOptions{})
+	live, err := resource.Get(ctx, entry.Name, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	AsOwnedBy(live, p.opts.AlsoOwner, p.owner)
+	return live, nil
+}
+
+// AsOwnedBy rewrites, on a live object read for judgement only, the identity
+// also to owner, in its identity label and its adopt annotation, so that the
+// delete verdict accepts both identities of one instance.
+func AsOwnedBy(live *unstructured.Unstructured, also, owner string) {
+	if also == "" || owner == "" {
+		return
+	}
+	if l := live.GetLabels(); l[opmlabels.ModuleInstanceUUID] == also {
+		l[opmlabels.ModuleInstanceUUID] = owner
+		live.SetLabels(l)
+	}
+	if a := live.GetAnnotations(); strings.TrimSpace(a[opmlabels.AnnotationAdopt]) == also {
+		a[opmlabels.AnnotationAdopt] = owner
+		live.SetAnnotations(a)
+	}
 }
 
 // sendDelete sends the DELETE the plan named, exactly as it named it.
