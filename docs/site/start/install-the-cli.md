@@ -184,7 +184,7 @@ No command and no flag is removed. Check these if a script of yours reads the ou
 
 - **A publish dry run says `GO (dry run)`** and that nothing was pushed. It no longer says that it is pushing.
 - **`opm instance delete` without `--wait`** says that the cluster accepted the delete, not that all resources have been deleted.
-- **`opm platform check` prints the verdict first** and lists the defined contracts only with `--verbose`.
+- **`opm platform check` prints the verdict first** and lists the defined contracts only with `--verbose`. Contracts that nothing implements are counted in one line; those that need a provider are still listed.
 - **The header of `opm instance tree`** reads `name (module path, version v1.2.3)`.
 - **Warnings are new** for `--out-dir` without `--split`, and for older files in the folder of a split.
 - **`opm module init` repairs more:** when it creates `cue.mod/module.cue`, it writes the dependencies too.

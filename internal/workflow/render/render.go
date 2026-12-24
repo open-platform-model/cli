@@ -59,9 +59,9 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 	// here, naming the directory, before the acquire reports it as an
 	// unresolved import.
 	if moduleRoot == "" {
-		err := errNoModuleRoot(instanceDir)
-		printValidationError(err)
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		// Returned unprinted: its second line is a command, which a log
+		// field would set in a block of its own.
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: errNoModuleRoot(instanceDir)}
 	}
 	sources, err := loadValuesSources(k, opts.ValuesFiles)
 	if err != nil {

@@ -2,8 +2,12 @@ package cmdutil_test
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/spf13/cobra"
 
@@ -49,4 +53,22 @@ func TestWarnOutDirIgnored(t *testing.T) {
 			assert.Equal(t, tc.warns, strings.Contains(logs.String(), "--out-dir has no effect without --split"), logs.String())
 		})
 	}
+}
+
+// A split names the older files of the folder, and a render of nothing says so.
+func TestWriteManifestOutput_Warnings(t *testing.T) {
+	var logs bytes.Buffer
+	output.SetupLogging(output.LogConfig{})
+	output.SetLogWriter(&logs)
+	t.Cleanup(func() { output.SetupLogging(output.LogConfig{}) })
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "service-old.yaml"), []byte("x"), 0o600))
+	web := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "web"}}}
+
+	require.NoError(t, cmdutil.WriteManifestOutput([]*unstructured.Unstructured{web}, output.FormatYAML, true, dir, "web"))
+	assert.Contains(t, logs.String(), "did not write")
+	assert.Contains(t, logs.String(), "service-old.yaml")
+
+	require.NoError(t, cmdutil.WriteManifestOutput(nil, output.FormatYAML, false, dir, "web"))
+	assert.Contains(t, logs.String(), "renders no resources")
 }

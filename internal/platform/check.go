@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -204,12 +205,23 @@ func (r Report) verdicts() string {
 		verdictLine("discriminated", r.discriminated, len(r.Comparable), "pair", "comparable")
 }
 
-// listNote says how to see the contracts the report does not list.
+// listNote counts the defined contracts that nothing implements and that no
+// other section names, and says how to see the contracts the report does not
+// list.
 func (r Report) listNote() string {
 	if len(r.Defined) == 0 || r.Detailed {
 		return ""
 	}
-	return "  (list them all with --verbose)\n"
+	unimplemented := 0
+	for fqn := range r.Defined {
+		if len(r.RequiredBy[fqn]) == 0 && !slices.Contains(r.Unfulfilled, fqn) {
+			unimplemented++
+		}
+	}
+	if unimplemented == 0 {
+		return "  (list them all with --verbose)\n"
+	}
+	return fmt.Sprintf("  implemented by nothing on this platform: %d (see them with --verbose)\n", unimplemented)
 }
 
 // listed is the defined contracts the report lists one by one.

@@ -548,8 +548,8 @@ func TestDiscriminatedIsTheOtherGate(t *testing.T) {
 	assert.True(t, clean.Discriminated())
 }
 
-// The verdict comes first, and a contract with nothing wrong is counted and
-// not listed.
+// The verdict comes first. A contract that nothing implements is counted in
+// one line, and one that is demanded from a provider is listed.
 func TestReportRender_VerdictFirstWithoutTheFineContracts(t *testing.T) {
 	got := NewReport(flagRes(), &libplatform.ContractInventory{
 		DefinedBy:     map[string]string{"a/fine@v1": "a@v1", "a/backup@v1": "a@v1"},
@@ -561,7 +561,8 @@ func TestReportRender_VerdictFirstWithoutTheFineContracts(t *testing.T) {
 
 	assert.Less(t, strings.Index(got, "fulfilled: no"), strings.Index(got, "defined contracts: 2"))
 	assert.Less(t, strings.Index(got, "discriminated: yes"), strings.Index(got, "unfulfilled contracts: 1"))
-	assert.Contains(t, got, "list them all with --verbose")
+	assert.Contains(t, got, "implemented by nothing on this platform: 1 (see them with --verbose)")
+	assert.Contains(t, got, "a/backup@v1")
 	assert.NotContains(t, got, "a/fine@v1")
 	assert.NotContains(t, got, "implemented by  nothing")
 }
