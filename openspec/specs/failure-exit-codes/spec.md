@@ -30,15 +30,6 @@ Every command SHALL give the same failure the same exit code: 2 broken input (do
 - **WHEN** the cluster answers 401 or 403 to a read the command needs
 - **THEN** the command exits 4
 
-### Requirement: A refused registry is not reported as an empty one
-
-A registry that answers 401 or 403 SHALL give exit 4 with the `opm registry login` command. Because the registry client reads a 403 on a listing as an empty list, a command SHALL list once more before it says that nothing is published, and SHALL report a refusal as a refusal. The message SHALL also say that the path may hold nothing, because some registries refuse a path that does not exist.
-
-#### Scenario: Listing refused
-
-- **WHEN** the registry answers 403 and a command looks a module up
-- **THEN** it exits 4, names the path and `opm registry login <host>`, and does not say that nothing is published
-
 ### Requirement: A corrupt download is named
 
 A download whose content does not match its digest SHALL exit 3 and SHALL say that the download is corrupt.
@@ -62,16 +53,40 @@ Output and refusals SHALL name an instance by its namespace and name, also when 
 - **WHEN** an apply is refused because another instance owns an object
 - **THEN** the refusal says `instance <namespace>/<name>`
 
-### Requirement: A controller-managed instance with no controller is said so
+### Requirement: A refused registry is said to have refused
 
-When the controller's Deployment does not exist or is scaled to none, `opm instance apply` of a controller-managed instance SHALL write the spec and then exit 2 at once, saying that no controller is running, without waiting for a reconcile. `opm instance status` SHALL say the same, and its structured output SHALL carry `notRunning`. When that cannot be told, the commands SHALL behave as before.
+A registry that answers 401 or 403 SHALL give exit 4 with the `opm registry login` command and the registry's answer. A 403 that is a rate limit SHALL exit 3 and say to try again later. Before it says that nothing is published, a command SHALL list once more; after a failed load it SHALL ask only about modules that the error names, and keep that error in the message.
+
+#### Scenario: Listing refused
+
+- **WHEN** the registry answers 403 and a command looks a module up
+- **THEN** it exits 4, names the path and `opm registry login <host>`, and does not say that nothing is published
+
+#### Scenario: Another module is refused
+
+- **WHEN** a load fails on a broken import while an unrelated dependency is refused
+- **THEN** the command reports the broken import with its file and line, exit 2
+
+#### Scenario: Rate limit
+
+- **WHEN** the registry answers 403 with a rate limit
+- **THEN** the command exits 3, shows the answer and says to try again later
+
+### Requirement: A controller-managed instance with certainly no controller is said so
+
+No controller is certain only when neither the controller's Deployment nor the earlier install's exists, and no controller has stamped the Platform, where that can be read. Then `apply` SHALL write the spec and exit 2 at once, and `status` SHALL say so (`notRunning`). Otherwise both SHALL behave as without this check.
 
 #### Scenario: Apply without a controller
 
-- **WHEN** a controller-managed instance is applied and no controller is installed
+- **WHEN** a controller-managed instance is applied and no controller was ever installed
 - **THEN** the spec is written, the command exits 2 at once and names `opm controller install`
 
 #### Scenario: Status without a controller
 
 - **WHEN** `opm instance status` runs on such an instance
 - **THEN** it says that no controller is running
+
+#### Scenario: The earlier controller runs
+
+- **WHEN** only the Deployment of the earlier install exists
+- **THEN** neither command says that no controller is running
