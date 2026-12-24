@@ -31,6 +31,14 @@ var logger = newLogger(os.Stderr, log.Options{
 // unprobed hides from charmbracelet/log that its writer is a terminal.
 type unprobed struct{ io.Writer }
 
+// Write writes one record, in the plain words of Plain.
+func (u unprobed) Write(record []byte) (int, error) {
+	if _, err := io.WriteString(u.Writer, Plain(string(record))); err != nil {
+		return 0, err
+	}
+	return len(record), nil
+}
+
 // newLogger builds a logger on w that asks the terminal nothing. Given a
 // terminal, charmbracelet/log queries its foreground and background colors
 // and waits up to ten seconds for a terminal that does not answer, although

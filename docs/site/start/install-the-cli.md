@@ -209,6 +209,8 @@ Also new:
 - `module vet`, `module eval` and `publish` name the file and line of a syntax error.
 - Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
 - `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
+- `apply` and `status` of a controller-managed instance warn at once when the controller Deployment is scaled to zero, and name the `kubectl scale` command. `apply` then waits as before.
+- An unreachable cluster reads `cannot reach the cluster at <server>: <cause>` without the request that failed, and one hint line follows the failure.
 
 Error texts changed. Check any script that reads the text of an error.
 
