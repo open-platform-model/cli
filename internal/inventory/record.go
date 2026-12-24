@@ -61,6 +61,10 @@ type Record struct {
 	// InstanceUUID is the CR's status.instanceUUID.
 	InstanceUUID string
 
+	// PreviousInstanceUUID is the CR's status.previousInstanceUUID: the
+	// identity before InstanceUUID, while objects may still carry it.
+	PreviousInstanceUUID string
+
 	// Inventory is the CR's status.inventory block.
 	Inventory Inventory
 
@@ -69,6 +73,9 @@ type Record struct {
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
+
+	// RequiredContracts is the CR's status.requiredContracts.
+	RequiredContracts []string
 
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.

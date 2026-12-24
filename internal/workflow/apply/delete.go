@@ -107,15 +107,16 @@ func DeleteRecorded(ctx context.Context, req DeleteRequest) (*kubernetes.DeleteR
 	instanceLog := req.Log
 	instanceLog.Info(fmt.Sprintf("deleting resources in namespace %q", req.Namespace))
 
-	uuid := ""
+	uuid, previous := "", ""
 	if req.Record != nil {
-		uuid = req.Record.InstanceUUID
+		uuid, previous = req.Record.InstanceUUID, req.Record.PreviousInstanceUUID
 	}
 	deleteResult, err := kubernetes.Delete(ctx, req.Client, kubernetes.DeleteOptions{
 		InstanceName:          req.InstanceName,
 		Namespace:             req.Namespace,
 		InstanceID:            req.InstanceID,
 		InstanceUUID:          uuid,
+		PreviousInstanceUUID:  previous,
 		DryRun:                req.DryRun,
 		DeleteData:            req.DeleteData,
 		InventoryLive:         req.Live,

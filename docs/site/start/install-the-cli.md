@@ -180,6 +180,13 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.2.0
 
+No command and no flag is removed. Check a script that reads the text of an apply.
+
+- **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
+- **Ctrl-C and SIGTERM during an apply now end with exit code 1,** after the record is written, not with 130 or 143. That is so during `--wait` too. A second Ctrl-C ends the process at once.
+- **`--no-prune` keeps the skipped resources on record,** those that are still the instance's. A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
+- **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
+- **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
 - **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
   - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
   - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.

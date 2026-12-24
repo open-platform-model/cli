@@ -62,7 +62,8 @@ func (o RBACOptions) Objects() []*unstructured.Unstructured {
 
 // clusterRole builds the opm-cli-user ClusterRole: full verbs on
 // moduleinstances, get/patch/update on moduleinstances/status, get/list on
-// platforms.
+// platforms, and get on transformerregistrations and on the ModuleInstance
+// CRD, which apply reads for its checks.
 func clusterRole() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": rbacAPIVersion,
@@ -85,6 +86,17 @@ func clusterRole() *unstructured.Unstructured {
 				"apiGroups": []any{opmodelAPIGroup},
 				"resources": []any{"platforms"},
 				"verbs":     []any{"get", "list"},
+			},
+			map[string]any{
+				"apiGroups": []any{opmodelAPIGroup},
+				"resources": []any{"transformerregistrations"},
+				"verbs":     []any{"get"},
+			},
+			map[string]any{
+				"apiGroups":     []any{"apiextensions.k8s.io"},
+				"resources":     []any{"customresourcedefinitions"},
+				"resourceNames": []any{"moduleinstances." + opmodelAPIGroup},
+				"verbs":         []any{"get"},
 			},
 		},
 	}}

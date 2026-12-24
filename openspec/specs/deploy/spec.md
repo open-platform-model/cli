@@ -362,12 +362,12 @@ Before deleting each tracked resource, `opm instance delete` SHALL read the live
 
 ### Requirement: A tracked resource is deleted only when its live labels and annotation show the instance owns it
 
-`opm instance delete` SHALL delete each tracked resource only when the live `app.kubernetes.io/managed-by` label carries an OPM value, its `module-instance.opmodel.dev/uuid` label matches the instance's recorded UUID, and its `opmodel.dev/adopt` annotation does not name another instance. Source: enhancement 0012 ("The apply guard runs on every apply, refusing foreign objects outside the inventory and any object adopted by another instance; a per-object adopt annotation is its only override").
+`opm instance delete` SHALL delete each tracked resource only when its live `app.kubernetes.io/managed-by` label carries an OPM value, its `module-instance.opmodel.dev/uuid` label matches one of the instance's recorded UUIDs, and its `opmodel.dev/adopt` annotation does not name another instance. Source: enhancement 0012 ("The apply guard runs on every apply, refusing foreign objects outside the inventory and any object adopted by another instance").
 
 #### Scenario: Ownership conditions for the delete
 
 - **WHEN** `opm instance delete` re-reads a tracked resource
-- **THEN** it SHALL delete the resource only when the live `app.kubernetes.io/managed-by` label carries an OPM value, its `module-instance.opmodel.dev/uuid` label matches the instance's recorded UUID, and its `opmodel.dev/adopt` annotation does not name another instance
+- **THEN** it SHALL delete the resource only when the live `app.kubernetes.io/managed-by` label carries an OPM value, its `module-instance.opmodel.dev/uuid` label matches one of the instance's recorded UUIDs, and its `opmodel.dev/adopt` annotation does not name another instance
 
 ### Requirement: An object with no UUID label is judged without the UUID comparison
 
@@ -443,12 +443,12 @@ Outside a dry run, after the first stage the command (`opm instance apply` and `
 
 ### Requirement: A wait that does not complete fails the apply
 
-Outside a dry run, after the first stage the command (`opm instance apply` and `opm module apply`) SHALL wait until every CustomResourceDefinition the first stage applied without error reports the condition `Established=True`. When the wait does not complete, the command SHALL fail naming the CustomResourceDefinitions still pending, SHALL NOT apply the second stage, and SHALL NOT prune or write the inventory.
+Outside a dry run, after the first stage the command (`opm instance apply` and `opm module apply`) SHALL wait until every CustomResourceDefinition the first stage applied without error reports the condition `Established=True`. When the wait does not complete, the command SHALL fail naming the CustomResourceDefinitions still pending, SHALL NOT apply the second stage, SHALL NOT prune, and SHALL record what it applied (capability `apply-pruning`).
 
 #### Scenario: A CRD that never becomes established fails the apply
 
 - **WHEN** a CustomResourceDefinition of the first stage does not report `Established=True` within `--timeout`
-- **THEN** the command exits non-zero naming that CustomResourceDefinition, applies nothing of the second stage, and neither prunes nor writes the inventory
+- **THEN** the command exits non-zero naming that CustomResourceDefinition, applies nothing of the second stage, prunes nothing, and records what it applied
 
 ### Requirement: A resource that fails to apply does not stop the rest
 
