@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.5](https://github.com/open-platform-model/cli/compare/v1.0.4...v1.0.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** bump library to v1.0.2 and opm-controller to v1.0.5 ([#487](https://github.com/open-platform-model/cli/issues/487)) ([2b39632](https://github.com/open-platform-model/cli/commit/2b39632ab70da6d4cc45a13c6a5c3f0ad9751a2d))
+* **errors:** print the cause of a wrapped CUE error ([#482](https://github.com/open-platform-model/cli/issues/482)) ([9006d5e](https://github.com/open-platform-model/cli/commit/9006d5e437d923f813fee562acb0ba90bc384487))
+
 ## [1.0.4](https://github.com/open-platform-model/cli/compare/v1.0.3...v1.0.4) (2026-12-23)
 
 
