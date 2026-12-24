@@ -10,7 +10,7 @@
 
 ### Bug Fixes
 
-* **apply:** check a provider upgrade before the first write ([#492](https://github.com/open-platform-model/cli/issues/492)) ([88b0a30](https://github.com/open-platform-model/cli/commit/88b0a30f0709f6134fa5d31552c0c86cb8d7c6b6))
+* **apply:** record the contracts that an instance requires ([#492](https://github.com/open-platform-model/cli/issues/492)) ([88b0a30](https://github.com/open-platform-model/cli/commit/88b0a30f0709f6134fa5d31552c0c86cb8d7c6b6))
 * **deps:** bump library to v1.1.0 ([#490](https://github.com/open-platform-model/cli/issues/490)) ([de6d90c](https://github.com/open-platform-model/cli/commit/de6d90caa5300e401cbd6bb6e2a6ce78e1f44a44))
 * **deps:** bump opm-controller to v1.0.6 and opm-controller module to v1.0.6 ([#496](https://github.com/open-platform-model/cli/issues/496)) ([4229c7f](https://github.com/open-platform-model/cli/commit/4229c7f1f908742104bbceaf1778956cdb5e0837))
 
