@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/open-platform-model/library/opm/registration"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
+	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/output"
@@ -28,14 +31,16 @@ import (
 var errSkipProviderCheck = errors.New("provider check skipped")
 
 // checkProviders is the provider upgrade gate: it judges every rendered
-// TransformerRegistration before the apply writes anything, with the rules the
-// controller judges it with afterwards. It refuses the apply when instances
+// TransformerRegistration that differs from the stored one before the apply
+// writes anything, with the rules the controller judges it with afterwards. A
+// claim the apply does not change takes nothing away. It refuses the apply when instances
 // would lose a contract they require, and only warns when nobody would.
 //
 // It is a help and not a guard: the cluster can change before the write, and
 // the controller checks every claim again. So a read that RBAC forbids warns
 // and lets the apply go on, while any other failure to reach a verdict stops
-// it. A render without a claim reads nothing.
+// it. Refused registry credentials are no verdict either: the user's login says
+// nothing about the controller's. A render without a claim reads nothing.
 func checkProviders(ctx context.Context, req Request, resources []*unstructured.Unstructured, instanceLog *log.Logger) error {
 	var claims []*unstructured.Unstructured
 	for _, r := range resources {
@@ -84,6 +89,8 @@ type storedClaim struct {
 	registration.Claim
 	// serves reports that the platform takes the claim's catalog now.
 	serves bool
+	// providerRef names the instance that rendered the claim.
+	providerRef map[string]string
 }
 
 // load reads the recorded platform and the stored claims.
@@ -164,11 +171,14 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 
 	var stored storedClaim
 	found := false
-	for _, s := range c.stored {
-		if s.Name == name {
-			stored, found = s, true
+	for i := range c.stored {
+		if c.stored[i].Name == name {
+			stored, found = c.stored[i], true
 			break
 		}
+	}
+	if found && unchanged(stored, readClaim(rendered)) {
+		return nil
 	}
 	if found {
 		claim.Created = stored.Created
@@ -206,6 +216,15 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 	return nil
 }
 
+// unchanged reports that the rendered claim names what the stored one names, so
+// that applying it takes nothing away, whatever the check says of it.
+func unchanged(stored, rendered storedClaim) bool {
+	return stored.Catalog == rendered.Catalog &&
+		strings.TrimPrefix(stored.Version, "v") == strings.TrimPrefix(rendered.Version, "v") &&
+		slices.Equal(slices.Sorted(slices.Values(stored.Provides)), slices.Sorted(slices.Values(rendered.Provides))) &&
+		maps.Equal(stored.providerRef, rendered.providerRef)
+}
+
 // checkDropped refuses a claim that leaves out a contract of the stored one
 // that instances require, as the controller does.
 func (c *providerCheck) checkDropped(ctx context.Context, stored storedClaim, rendered registration.Claim) error {
@@ -231,6 +250,10 @@ func (c *providerCheck) checkDropped(ctx context.Context, stored storedClaim, re
 func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (registration.Verdict, error) {
 	cat, err := c.req.Providers.Catalog(ctx, claim.Catalog, claim.Version)
 	if err != nil {
+		if cuemod.IsUnauthorized(err) {
+			return registration.Verdict{}, c.refusedLogin(claim.Name, c.req.Providers.RegistryHost(claim.Catalog),
+				fmt.Errorf("fetching catalog %s at %s", claim.Catalog, claim.Version), err)
+		}
 		if registration.Transient(err) {
 			return registration.Verdict{}, c.noVerdict(opmexit.ExitConnectivityError, claim.Name,
 				fmt.Errorf("fetching catalog %s at %s: %w", claim.Catalog, claim.Version, err))
@@ -241,6 +264,11 @@ func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (
 	if c.platform == nil {
 		c.platform, c.requirements, err = c.req.Providers.Platform(ctx, c.spec)
 		if err != nil {
+			// The refusal is met somewhere in the dependencies, so no host
+			// is named.
+			if cuemod.IsUnauthorized(err) {
+				return registration.Verdict{}, c.refusedLogin(claim.Name, "", errors.New("building the cluster's platform"), err)
+			}
 			code := opmexit.ExitGeneralError
 			if registration.Transient(err) {
 				code = opmexit.ExitConnectivityError
@@ -250,8 +278,8 @@ func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (
 	}
 
 	others := make([]registration.Claim, 0, len(c.stored))
-	for _, s := range c.stored {
-		others = append(others, s.Claim)
+	for i := range c.stored {
+		others = append(others, c.stored[i].Claim)
 	}
 	verdict, err := registration.Judge(registration.Input{
 		Claim:         claim,
@@ -329,6 +357,19 @@ func (c *providerCheck) noVerdict(code int, claim string, cause error) error {
 		"cannot check %s before the apply: %w\n%s. Run the command again when the cause is fixed", subject, cause, ending)}
 }
 
+// refusedLogin is no verdict because the registry refused the user's
+// credentials: it names the login command and exits as every refused login
+// does.
+func (c *providerCheck) refusedLogin(claim, host string, op, cause error) error {
+	at := ""
+	if host != "" {
+		at = " from " + host
+	}
+	return c.noVerdict(opmexit.ExitPermissionDenied, claim, fmt.Errorf(
+		"registry refused the credentials (authentication or permission): %w%s: %w\n%s",
+		op, at, cause, config.RegistryLoginHint(host)))
+}
+
 func (c *providerCheck) skippedForbidden(what, verb, resource string) {
 	c.log.Warn(fmt.Sprintf("skipping the provider upgrade check: %s was denied by RBAC (it needs %q on %s.%s); the controller checks the registration after the apply",
 		what, verb, resource, inventory.GroupOpmodel))
@@ -349,11 +390,13 @@ func readClaim(obj *unstructured.Unstructured) storedClaim {
 	//nolint:errcheck // see above
 	provides, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "provides")
 	//nolint:errcheck // see above
+	providerRef, _, _ := unstructured.NestedStringMap(obj.Object, "spec", "providerRef")
+	//nolint:errcheck // see above
 	accepted, _, _ := unstructured.NestedBool(obj.Object, "status", "accepted")
 	//nolint:errcheck // see above
 	active, _, _ := unstructured.NestedBool(obj.Object, "status", "active")
 
-	out := storedClaim{Claim: registration.Claim{
+	out := storedClaim{providerRef: providerRef, Claim: registration.Claim{
 		Name:     obj.GetName(),
 		Catalog:  catalogPath,
 		Version:  version,

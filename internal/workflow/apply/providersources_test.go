@@ -48,6 +48,7 @@ func addCatalogModule(files fstest.MapFS, path, version, deps, body string) {
 // provider-fulfilled trait.
 func providerBody(version string) string {
 	transformer := "testing.opmodel.dev/cli-gate/provider/transformers/schedule@" + version
+	//nolint:misspell // fulfilment is the field name core defines
 	return fmt.Sprintf(`#transformers: %q: {
 	kind: "ComponentTransformer"
 	metadata: {name: "schedule", description: "schedule", fqn: %q}

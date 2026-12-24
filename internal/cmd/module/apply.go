@@ -70,7 +70,9 @@ When the render holds a TransformerRegistration of a provider and a controller
 has recorded a platform, apply asks before its first write what the controller
 will answer. It refuses the whole apply with exit code 2, and writes nothing,
 when instances would lose a contract that they require, and it only warns when
-nobody would. No flag lifts the refusal.
+nobody would. No flag lifts the refusal. A registration that the apply does not
+change is not checked. A registry that refuses your credentials stops the apply
+with exit code 4.
 
 Pruning keeps PersistentVolumeClaims: a claim the module no longer renders
 stays in the cluster and in the inventory, is listed with the status "kept",

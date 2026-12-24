@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/platform"
+	"github.com/open-platform-model/cli/internal/publish"
 )
 
 // ProviderSources acquires what the provider upgrade check judges a claim
@@ -21,6 +22,9 @@ type ProviderSources interface {
 	// Platform builds the platform of the given registry and returns it with
 	// the versions its module resolved to.
 	Platform(ctx context.Context, spec platform.Spec) (*libplatform.Platform, map[string]string, error)
+	// RegistryHost names the host that serves the module path, in the form
+	// `opm registry login` takes, or "" when it is not known.
+	RegistryHost(modulePath string) string
 }
 
 // NewProviderSources is the ProviderSources of a command: the configured
@@ -40,6 +44,10 @@ func (s *registrySources) k() *kernel.Kernel {
 		s.kernel = config.NewKernel(s.cfg.Registry)
 	}
 	return s.kernel
+}
+
+func (s *registrySources) RegistryHost(modulePath string) string {
+	return publish.RegistryHost(s.cfg.Registry, modulePath)
 }
 
 func (s *registrySources) Catalog(ctx context.Context, path, version string) (*catalog.Catalog, error) {
