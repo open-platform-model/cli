@@ -71,6 +71,7 @@ Examples:
   opm module build opmodel.dev/modules/web_app --version 1.1.0 -f values.cue`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
+			cmdutil.WarnOutDirIgnored(c, splitFlag)
 			return runModuleBuild(args, cfg, &rf, versionFlag, outputFlag, splitFlag, outDirFlag)
 		},
 	}

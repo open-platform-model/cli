@@ -9,6 +9,9 @@ import (
 
 	liberrors "github.com/open-platform-model/library/opm/errors"
 	"github.com/open-platform-model/library/opm/kernel"
+
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/pkg/loader"
 )
 
 func ValidateModuleInputPath(path string) error {
@@ -87,4 +90,15 @@ func InstanceDir(path string) (string, error) {
 		return path, nil
 	}
 	return filepath.Dir(path), nil
+}
+
+// RequireModuleRoot refuses a directory that is in no CUE module, before a
+// load that would answer in the words of the CUE loader.
+func RequireModuleRoot(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil || loader.ModuleRootFrom(abs) != "" {
+		return nil //nolint:nilerr // the load that follows reports a path that does not resolve
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+		"%s is not a module: no cue.mod/module.cue\n  Pass the module directory, or create a module:  opm module init <module-path>", abs)}
 }

@@ -94,7 +94,6 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 	// precedence so the diff reflects what apply would do (enhancement 0006).
 	k8sClient, err := cmdutil.NewK8sClient(k8sConfig, cfg.Log.Kubernetes.APIWarnings)
 	if err != nil {
-		output.Error("connecting to cluster", "error", err)
 		return err
 	}
 

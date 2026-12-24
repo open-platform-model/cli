@@ -203,7 +203,6 @@ func runInstanceDelete(ctx context.Context, identifier string, cfg *config.Globa
 
 	k8sClient, err := cmdutil.NewK8sClient(target.K8sConfig, cfg.Log.Kubernetes.APIWarnings)
 	if err != nil {
-		instanceLog.Error("connecting to cluster", "error", err)
 		return err
 	}
 
@@ -493,14 +492,15 @@ func executeInstanceDelete(ctx context.Context, k8sClient *kubernetes.Client, rs
 		}
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
-	return reportInstanceDelete(deleteResult, flags.DryRun, instanceLog)
+	return reportInstanceDelete(deleteResult, flags, instanceLog)
 }
 
 // reportInstanceDelete prints the closing summary of a CLI-owned delete and
 // turns per-resource errors into the command's exit error. Errors claim no
 // completion: a real run kept the ModuleInstance for a re-run, and says so,
 // and a dry run, which attempts no delete, could not check every resource.
-func reportInstanceDelete(deleteResult *kubernetes.DeleteResult, dryRun bool, instanceLog *log.Logger) error {
+func reportInstanceDelete(deleteResult *kubernetes.DeleteResult, flags deleteFlags, instanceLog *log.Logger) error {
+	dryRun := flags.DryRun
 	if n := len(deleteResult.Errors); n > 0 {
 		format := "%d resource(s) failed to delete"
 		if dryRun {
@@ -527,14 +527,22 @@ func reportInstanceDelete(deleteResult *kubernetes.DeleteResult, dryRun bool, in
 		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted — %d resource(s) left behind", leftBehind)))
 		output.Details("Remove them with 'kubectl delete' once nothing else needs them.")
 	default:
-		if len(deleteResult.Kept) == 0 {
+		switch {
+		case len(deleteResult.Kept) > 0:
+		case flags.Wait:
 			instanceLog.Info("all resources have been deleted")
+		default:
+			instanceLog.Info(deleteRequested)
 		}
 		output.Println(output.FormatCheckmark("Instance deleted"))
 	}
 	reportKeptClaims(deleteResult.Kept, dryRun, instanceLog)
 	return nil
 }
+
+// deleteRequested closes a delete that did not wait: the cluster accepted
+// every delete, and an object with a finalizer can still be there.
+const deleteRequested = "the cluster accepted the delete of every resource; one with a finalizer stays until that finalizer is removed"
 
 // reportTerminating closes a delete whose --wait ran out of time: one line
 // per deleted resource that still exists, with the finalizers that hold it or
@@ -618,7 +626,7 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 // prints the commands that show and delete them.
 func reportControllerPrune(inv *inventory.Record, claims controllerClaims, instanceLog *log.Logger) {
 	if fate := claims.fate(); fate == claimsNone || fate == claimsDeleted {
-		instanceLog.Info("all resources have been deleted")
+		instanceLog.Info(deleteRequested)
 		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted — controller pruned %d resources", len(inv.Inventory.Entries))))
 		return
 	}
