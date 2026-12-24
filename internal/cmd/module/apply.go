@@ -66,6 +66,12 @@ orphan inventory:
 
   opm instance delete <module>-debug
 
+Apply does not register providers. A TransformerRegistration in the render is
+left out, with a warning: the software is installed, but instances cannot use
+it as a provider until the controller installs the instance. When a
+registration of the instance serves the platform already, apply refuses with
+exit code 2 and writes nothing. No flag lifts the refusal.
+
 Pruning keeps PersistentVolumeClaims: a claim the module no longer renders
 stays in the cluster and in the inventory, is listed with the status "kept",
 and does not fail the apply. Pass --delete-data to prune such claims and the

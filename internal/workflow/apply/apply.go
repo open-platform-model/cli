@@ -181,8 +181,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 	}
 
+	// The CLI does not register providers, so from here on the apply is of the
+	// render without its registrations: what is sent, recorded, guarded and
+	// waited for is one set, and a recorded registration is stale.
+	resources, leftOut := withoutRegistrations(result.Resources)
+
 	prevEntries := previousEntries(prevRecord)
-	currentEntries := CurrentInventoryEntries(result.Resources)
+	currentEntries := CurrentInventoryEntries(resources)
 	staleSet := ComputeStaleInventorySet(prevEntries, currentEntries)
 
 	if err := GuardEmptyRender(len(result.Resources), prevEntries, req.Options.Force, instanceLog); err != nil {
@@ -226,7 +231,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// is not applied and not recorded, and nothing deletes it (enhancement 0012).
 	// The stale set above is computed from the full render, so the prune
 	// never sees it either.
-	applyResources := result.Resources
+	applyResources := resources
 	recordedRender := currentEntries
 	if len(guard.LetGo) > 0 {
 		for _, lg := range guard.LetGo {
@@ -236,11 +241,21 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			}
 			instanceLog.Warn(lg.Message)
 		}
-		applyResources, recordedRender = withoutLetGo(result.Resources, guard.LetGo)
+		applyResources, recordedRender = withoutLetGo(resources, guard.LetGo)
 	}
 	// Nothing is left to apply: a closing line says so, since no summary
 	// and no success line follows an apply of nothing.
 	allLetGo := len(guard.LetGo) > 0 && len(applyResources) == 0
+
+	// Gate 7: a registration of this instance that serves the platform. The
+	// notice follows it, so that a refused apply never says that software is
+	// installed.
+	if err := checkServingRegistration(ctx, req, leftOut, prevEntries, instanceLog); err != nil {
+		return err
+	}
+	if leftOut {
+		instanceLog.Warn(providerNotRegisteredNotice)
+	}
 
 	// The first write of the apply: every check that can refuse has passed.
 	if err := ensureNamespace(ctx, req.K8sClient, namespace, createNamespace && !dryRun, instanceLog); err != nil {
@@ -640,6 +655,7 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 	instanceID := result.Instance.UUID
 
 	modulePath, moduleVersion := workflowrender.CanonicalModuleRef(result.Module)
+	sent, _ := withoutRegistrations(result.Resources)
 
 	if _, err := inventory.ApplySpec(ctx, req.K8sClient, inventory.SpecInput{
 		Name:             name,
@@ -665,7 +681,7 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 			Count:    len(currentEntries),
 			Entries:  currentEntries,
 		},
-		InstanceUUID:            inventory.ExtractInstanceUUID(result.Resources),
+		InstanceUUID:            inventory.ExtractInstanceUUID(sent),
 		LastAppliedRenderDigest: manifestDigest,
 		LastAppliedSourceDigest: sourceDigest(modulePath, moduleVersion),
 		LastAppliedConfigDigest: valuesDigest(result.Values),

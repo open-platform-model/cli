@@ -3,6 +3,7 @@ package instance
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -132,6 +133,9 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	if instanceID != "" {
 		diffOpts.InventoryLive = discoverOrphanCandidates(ctx, k8sClient, name, namespace, instanceLog)
 	}
+	if !controllerOwned(ctx, k8sClient, name, namespace) {
+		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
+	}
 
 	diffResult, err := kubernetes.Diff(ctx, k8sClient, resources, name, kubernetes.NewComparer(), diffOpts)
 	if err != nil {
@@ -158,6 +162,30 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	instanceLog.Error(incomplete.Error())
 	output.Details("Fix the cause (for example missing RBAC) and run the diff again.")
 	return &opmexit.ExitError{Code: failureExitCode(failures), Err: incomplete, Printed: true}
+}
+
+// controllerOwned reports whether the controller applies the instance. No
+// record and an unreadable one read as the CLI's, as they do for the runtime
+// name of the render (diffRuntimeName, which warns about the failed read).
+func controllerOwned(ctx context.Context, k8sClient *kubernetes.Client, name, namespace string) bool {
+	rec, err := inventory.GetRecord(ctx, k8sClient, name, namespace)
+	return err == nil && inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned
+}
+
+// withoutRegistrations leaves out of the diff of a CLI-owned instance what its
+// apply leaves out: every rendered TransformerRegistration, and a recorded one
+// that serves, which the next apply refuses to touch. A recorded one that does
+// not serve stays, because that apply prunes it.
+func withoutRegistrations(rendered, live []*unstructured.Unstructured) (keptRendered, keptLive []*unstructured.Unstructured) {
+	isRegistration := func(obj *unstructured.Unstructured) bool {
+		gvk := obj.GroupVersionKind()
+		return inventory.IsRegistration(gvk.Group, gvk.Kind)
+	}
+	keptRendered = slices.DeleteFunc(slices.Clone(rendered), isRegistration)
+	keptLive = slices.DeleteFunc(slices.Clone(live), func(obj *unstructured.Unstructured) bool {
+		return isRegistration(obj) && inventory.RegistrationServes(obj)
+	})
+	return keptRendered, keptLive
 }
 
 // failureExitCode is the exit code of an incomplete diff: the code the

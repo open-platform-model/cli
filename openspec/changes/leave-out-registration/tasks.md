@@ -9,8 +9,8 @@
 Seam: `apply.Execute` and the diff against the fake cluster.
 Evidence: none.
 
-- [ ] 2.1 Add tests for the scenarios of the `provider-registration` delta
-- [ ] 2.2 Leave the registration out of the apply, warn, and refuse for a serving one
-- [ ] 2.3 Leave it out of `opm instance diff` for a CLI-owned instance
-- [ ] 2.4 Update the help, the upgrade note and the diagnostics page
-- [ ] 2.5 Run `task check:commit`, `task test:unit`, `task docs:bundle:check` and `task cite-lint`
+- [x] 2.1 Add tests for the scenarios of the `provider-registration` delta
+- [x] 2.2 Leave the registration out of the apply, warn, and refuse for a serving one
+- [x] 2.3 Leave it out of `opm instance diff` for a CLI-owned instance
+- [x] 2.4 Update the help, the upgrade note and the diagnostics page
+- [x] 2.5 Run `task check:commit`, `task test:unit`, `task docs:bundle:check` and `task cite-lint`

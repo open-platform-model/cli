@@ -178,6 +178,10 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.1.0
 
+Nothing changes for you if no module in your cluster registers its own catalog as a provider. `kubectl get transformerregistrations` lists the ones that do.
+
+- **A provider module is installed without its registration.** `opm instance apply` and `opm module apply` install the software, leave the `TransformerRegistration` out and warn. Only the controller can register a provider. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
+- **A provider that serves apps must be upgraded through the controller.** The CLI refuses the apply with exit code 2 and writes nothing. Check a script that upgrades a provider.
 - **Apply an instance that uses a provider once more.** The CLI now records which contracts an instance needs, so that the instance is counted when somebody upgrades or removes the provider. An instance from an older CLI has no such record until you apply it again.
 
 ### 1.0.5
