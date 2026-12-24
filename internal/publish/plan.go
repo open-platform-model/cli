@@ -70,6 +70,8 @@ func (p *Plan) Render() string {
 		p.renderCatalogGates(row)
 	}
 
+	p.renderFiles(&b, row)
+
 	// A catalog's registry work is done only when the compatibility walk
 	// finished too — a walk aborted mid-flight must not render the GO the
 	// gates never finished earning.
@@ -111,4 +113,28 @@ func (p *Plan) renderCatalogGates(row func(label, value string)) {
 		compat = compatDevExemptRow
 	}
 	row("compat gate", compat)
+}
+
+// renderFiles lists every file the publish uploads, then their number and
+// total size.
+func (p *Plan) renderFiles(b *strings.Builder, row func(label, value string)) {
+	if len(p.Files) == 0 {
+		return
+	}
+	row("files", fmt.Sprintf("%d to upload, %s in all", len(p.Files), byteSize(p.TotalSize)))
+	for _, f := range p.Files {
+		fmt.Fprintf(b, "    %s  (%s)\n", f.Path, byteSize(f.Size))
+	}
+}
+
+// byteSize prints a size in the largest binary unit that keeps it above one.
+func byteSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }

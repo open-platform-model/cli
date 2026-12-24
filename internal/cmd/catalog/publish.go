@@ -29,6 +29,14 @@ published is the catalog directory as it is on disk, zipped by CUE's module
 machinery: no copied build directory, no generated version override, and no
 git state is checked, so commit first.
 
+Every file of the directory is uploaded, except version control
+directories, nested modules (a directory with its own cue.mod) and
+cue.mod/local-module.cue. The plan lists each file and the total size. A
+publish refuses a symbolic link, a file that looks like a secret (.env,
+.env.*, .envrc, an SSH private key; .env.example and the like pass), and a
+tree whose kind is not the one the command publishes. To keep a file out,
+move it out of the directory.
+
 Exit codes: 0 published (or dry-run GO), 2 refused or no registry
 configured, 3 a registry operation failed (unreachable, or another
 registry error), 4 the registry refused the credentials.

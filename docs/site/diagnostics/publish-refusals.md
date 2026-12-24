@@ -64,6 +64,26 @@ refused: <headline>
 
 <!-- Headline: "cue.mod/module.cue declares no `source: {kind: \"self\"}`". Both kinds. CUE's module machinery reads `source` to decide which bytes form the artifact. Fix: `cue mod edit --source self`. Check against: cli/internal/publish/gates.go -->
 
+### The directory holds a symbolic link
+
+<!-- Headline: "the directory holds a symbolic link, which a publish leaves out", one evidence row per link with its target. Both kinds; stops the run. Fix: replace each link with a copy of the file it points to, or remove it. Check against: cli/internal/publish/upload.go -->
+
+### A file looks like a secret
+
+<!-- Headline: "the upload would carry files that look like secrets", one evidence row per file. Both kinds. The names: .env, .env.*, .envrc and the SSH private key names id_rsa, id_dsa, id_ecdsa, id_ed25519; .env.example, .env.sample, .env.template and .env.dist are accepted. Fix: move the file out of the artifact directory; there is no flag and no ignore file. Check against: cli/internal/publish/upload.go -->
+
+### The files cannot be uploaded or do not load
+
+<!-- Headlines: "the directory cannot be zipped as a CUE module" (file names CUE's module zip refuses, or too large) and "the files that would be uploaded do not load on their own" (the tree imports from something a publish leaves out, such as a nested module). Check against: cli/internal/publish/upload.go -->
+
+### The artifact is of the other kind
+
+<!-- Headline: "expected kind \"Module\", got \"Catalog\"" or the reverse. Fix: publish it with its own command. Check against: cli/internal/publish/gates.go -->
+
+### The version cannot be published
+
+<!-- Headline: "version \"<version>\" cannot be published": build metadata or leading zeros. The same rule as `version set`. Check against: cli/internal/cueedit/cueedit.go, cli/internal/publish/identity.go -->
+
 ### The declared path disagrees with cue.mod
 
 <!-- Headline: "<declared-path> disagrees with itself about where it lives", evidence rows "declared" and "cue.mod" with file positions. Both kinds. Publish will not choose between the two. Fix: correct whichever is wrong, `ModulePath` in `identity/identity.cue` or the `module:` line in `cue.mod/module.cue`. Check against: cli/internal/publish/gates.go -->

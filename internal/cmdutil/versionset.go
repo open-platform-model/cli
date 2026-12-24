@@ -3,6 +3,9 @@ package cmdutil
 import (
 	"errors"
 	"fmt"
+	"strings"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/open-platform-model/cli/internal/cueedit"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -27,6 +30,10 @@ func RunVersionSet(kind publish.Kind, version string, pathArgs []string) error {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}
 
+	if err := checkVersionMajor(dir, version); err != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+	}
+
 	// The pre-read only supplies the message's old value; whether anything
 	// was written is the writer's own verdict, so the no-op decision has one
 	// home (cueedit's byte comparison) instead of a second copy here.
@@ -48,6 +55,22 @@ func RunVersionSet(kind publish.Kind, version string, pathArgs []string) error {
 		output.Info(output.FormatCheckmark(fmt.Sprintf("Set %s version %s -> %s (identity/identity.cue)", kind, current, version)))
 	}
 	return nil
+}
+
+// checkVersionMajor refuses a version outside the major that the declared
+// module path names, which vet and publish would refuse. An identity that
+// states no readable ModulePath is left to the writer and to those commands.
+func checkVersionMajor(dir, version string) error {
+	modulePath, err := cueedit.ReadIdentityModulePath(dir)
+	if err != nil {
+		return nil //nolint:nilerr // the writer reports a shape mismatch
+	}
+	_, major, ok := strings.Cut(modulePath, "@")
+	if !ok || semver.Major("v"+version) == major {
+		return nil
+	}
+	return fmt.Errorf("version %s is not within the major of %s: set a %s.x.y version, or move the path to its next major first",
+		version, modulePath, strings.TrimPrefix(major, "v"))
 }
 
 // versionSetError maps writer failures to exit codes: an identity shape

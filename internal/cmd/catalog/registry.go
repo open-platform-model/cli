@@ -42,8 +42,8 @@ func NewCatalogRegistryCheckCmd(cfg *config.GlobalConfig) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "check <path@version>",
 		Short: "Verify a published catalog out of band",
-		Long: `Pull a published catalog by path@version and check its declared identity: it
-is concrete, and its modulePath and version agree with the coordinate the
+		Long: `Pull a published catalog by path@version and check its declared kind and
+identity: the kind is Catalog, and the identity is concrete, and its modulePath and version agree with the coordinate the
 build was fetched by.
 The report lists the catalog's members per kind and apiVersion.
 

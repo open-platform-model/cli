@@ -49,27 +49,10 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 
 	p := &Plan{Kind: opts.Kind, Dir: absDir}
 
-	// Gate: a tree without cue.mod is not a CUE module (enhancement 0011). Publish
-	// reads the module path from cue.mod and refuses to invent one, so
-	// nothing downstream is evaluable — short-circuit.
-	if !hasCueMod(absDir) {
-		p.refuse(noCueModRefusal(opts, absDir))
-		return p, nil
+	a, err := loadGated(opts, p)
+	if err != nil || a == nil {
+		return p, err
 	}
-
-	// Gate: the tree and its identity package must load. The load error is
-	// surfaced verbatim — reporting a failed load as "identity absent" would
-	// blame the wrong thing.
-	a, refusal := loadArtifact(opts)
-	if refusal != nil {
-		p.refuse(*refusal)
-		return p, nil
-	}
-	if err := a.readCueMod(opts.Context); err != nil {
-		p.refuse(Refusal{Headline: "cue.mod/module.cue cannot be read", Err: err})
-		return p, nil //nolint:nilerr // the read failure IS the refusal; the plan carries it
-	}
-	p.CueModPath, p.CueModPos = a.cueModPath, a.cueModPos
 
 	// Identity states (enhancement 0011 tristate, defaults are concrete). They
 	// do not depend on conformance, and they decide the --version fill the
@@ -91,10 +74,18 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	}
 	resolveVersion(p, opts)
 
-	// Gate: the kernel's module loader accepts the tree (msg 12). Runs
-	// before the derivation gates so the plan reads top-down from "does it
-	// load" to "does it agree with itself"; accumulates like the rest.
-	gateKernelLoad(ctx, p, opts)
+	// The upload, staged once: what the kernel loads and what Push sends.
+	up, err := stageGated(p, absDir)
+	if err != nil {
+		return nil, err
+	}
+	defer up.remove()
+
+	// Gate: the kernel's module loader accepts the uploaded files (msg 12).
+	// Runs before the derivation gates so the plan reads top-down from "does
+	// it load" to "does it agree with itself"; accumulates like the rest.
+	gateKernelLoad(ctx, p, opts, up)
+	gateKind(p, a)
 
 	// The remaining gates, in dependency order; all evaluable ones run.
 	gateSourceSelf(p, a)
@@ -122,6 +113,8 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 		gateTraitOptional(p, opts, p.members)
 	}
 
+	gateUploadLoads(p, opts, up)
+
 	// Gate: the tag must not already be published (enhancement 0011) — the first registry
 	// round-trip, and the enumeration the predecessor scan reuses. The dry
 	// run runs it too: a dry run surfaces rejections, never defers them.
@@ -136,6 +129,43 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	}
 
 	return p, nil
+}
+
+// loadGated runs the gates that stop a run, then loads the tree. It returns
+// a nil artifact when it refused: nothing downstream is evaluable.
+func loadGated(opts Options, p *Plan) (*artifact, error) {
+	// Gate: a tree without cue.mod is not a CUE module (enhancement 0011). Publish
+	// reads the module path from cue.mod and refuses to invent one.
+	if !hasCueMod(p.Dir) {
+		p.refuse(noCueModRefusal(opts, p.Dir))
+		return nil, nil
+	}
+
+	// Gate: no symbolic link. Loads follow one and the zip drops it, so
+	// nothing judged from such a tree would hold for the upload.
+	linked, err := symlinkRefusal(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if linked != nil {
+		p.refuse(*linked)
+		return nil, nil
+	}
+
+	// Gate: the tree and its identity package must load. The load error is
+	// surfaced verbatim — reporting a failed load as "identity absent" would
+	// blame the wrong thing.
+	a, refusal := loadArtifact(opts)
+	if refusal != nil {
+		p.refuse(*refusal)
+		return nil, nil
+	}
+	if err := a.readCueMod(opts.Context); err != nil {
+		p.refuse(Refusal{Headline: "cue.mod/module.cue cannot be read", Err: err})
+		return nil, nil //nolint:nilerr // the read failure IS the refusal; the plan carries it
+	}
+	p.CueModPath, p.CueModPos = a.cueModPath, a.cueModPos
+	return a, nil
 }
 
 // versionFill is the --version value that fills an open Version, or "" when
@@ -244,6 +274,34 @@ func gateDerivation(p *Plan, a *artifact) {
 			Action: fmt.Sprintf("Derive it:  %s", pr.derivation),
 		})
 	}
+}
+
+// gateKind requires the artifact's own `kind` to be the one this command
+// publishes. A tree that states none is left to the other gates. Silent when
+// the kernel loader already refused: one cause, one refusal.
+func gateKind(p *Plan, a *artifact) {
+	if p.KernelChecked && !p.KernelAccepted {
+		return
+	}
+	v := a.root.LookupPath(cue.ParsePath("kind"))
+	got, err := v.String()
+	if err != nil || got == p.Kind.kindName() {
+		return
+	}
+	other := KindCatalog
+	if p.Kind == KindCatalog {
+		other = KindModule
+	}
+	action := "Declare the kind this command publishes."
+	if got == other.kindName() {
+		action = fmt.Sprintf("Publish it with its own command:  opm %s publish", other)
+	}
+	p.refuse(Refusal{
+		Headline:    fmt.Sprintf("expected kind %q, got %q", p.Kind.kindName(), got),
+		Evidence:    [][]string{{"kind", got, fieldPos(a.dir, v)}},
+		Consequence: "A published version is permanent: under the wrong command this artifact\nwould keep its tag and never work as what it was published as.",
+		Action:      action,
+	})
 }
 
 // gateTagMajor is msg 6's evaluable half plus #TagRef's binding: the tag is

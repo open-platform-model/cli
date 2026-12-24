@@ -15,10 +15,13 @@ import (
 // a consumer). Modules only: a catalog is acquired by a platform's import,
 // not loaded as a module.
 //
+// up is the staged upload, or nil to load the tree where it is (vet).
+//
 // Skipped when an identity field is open or absent: those trees are already
 // refused (or filled by --version) by the identity gates, and the loader
 // would name the same missing value a second time. One cause, one refusal.
-func gateKernelLoad(ctx context.Context, p *Plan, opts Options) {
+// gateUploadLoads covers the upload of a filled one.
+func gateKernelLoad(ctx context.Context, p *Plan, opts Options, up *upload) {
 	if p.Kind != KindModule {
 		return
 	}
@@ -28,7 +31,14 @@ func gateKernelLoad(ctx context.Context, p *Plan, opts Options) {
 		}
 	}
 	p.KernelChecked = true
-	_, err := opts.Kernel.AcquireModuleFromDir(ctx, p.Dir)
+	dir := p.Dir
+	if up != nil {
+		dir = up.dir
+	}
+	_, err := opts.Kernel.AcquireModuleFromDir(ctx, dir)
+	if up != nil && err != nil {
+		err = up.relative(err)
+	}
 	if err == nil {
 		p.KernelAccepted = true
 		return

@@ -22,12 +22,13 @@ Publish SHALL always resolve dependencies as published — `cue.mod/local-module
 
 ### Requirement: `--version` fills or asserts, never overwrites
 
-`--version` on either command SHALL fill an open identity `Version` (writing the working tree through the schema-fixed-path rewrite) or assert an already-concrete one; a disagreement with a concrete value SHALL refuse, naming both values and offering `version set`. An absent identity field or file SHALL NOT be fillable by the flag.
+`--version` on either command SHALL fill an open identity `Version` or assert an already-concrete one; a disagreement with a concrete value SHALL refuse, naming both values and offering `version set`. An absent identity field or file SHALL NOT be fillable by the flag. A filled `Version` SHALL be in the uploaded identity file, and SHALL be written into the working tree, through the schema-fixed-path rewrite, only after the push has succeeded.
 
 #### Scenario: Fill then publish
 
 - **WHEN** the identity `Version` is open and `--version 1.3.0` is supplied
 - **THEN** the working tree's identity file is updated to `1.3.0` and the publish proceeds at `v1.3.0`
+- **AND** when the push fails, the identity file is unchanged
 
 #### Scenario: Assertion failure
 
@@ -398,3 +399,64 @@ A leaf with a default, an error, a struct or a list in its kind SHALL keep the v
 - **WHEN** a published beta member holds a field with a default whose type is the name type of a schema module (`label: *"a" | c.#NameType`), and the next build types that field by the same name type of a schema module at another import path, with no other change
 - **THEN** publish still refuses with `domain narrowed` at the path of that field, as it did before this rule
 - **AND** the refusal names no path of a leaf with no default that is typed by the same name type
+
+### Requirement: A publish lists what it uploads
+
+`opm module publish` and `opm catalog publish`, also with `--dry-run`, SHALL print in the plan every file of the upload with its size, the number of files and the total size.
+
+#### Scenario: The plan lists the files
+
+- **WHEN** a publish or a dry run prints its plan
+- **THEN** every file that the upload carries is listed, with the total size
+- **AND** a file that stays behind is not listed
+
+### Requirement: A publish refuses files that look like secrets
+
+A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env.<anything>` or `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, at any depth, naming each file and saying to move it out of the directory. The names `.env.example`, `.env.sample`, `.env.template` and `.env.dist` SHALL pass.
+
+#### Scenario: An environment file is refused
+
+- **WHEN** the directory holds `.env`
+- **THEN** publish refuses and names the file
+
+#### Scenario: An example file passes
+
+- **WHEN** the directory holds `.env.example`
+- **THEN** publish does not refuse it
+
+### Requirement: A publish refuses symbolic links and judges the uploaded files
+
+A publish SHALL refuse a directory that holds a symbolic link where the upload would be read from, naming each link. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+
+#### Scenario: A symbolic link is refused
+
+- **WHEN** the directory holds a symbolic link
+- **THEN** publish and the dry run refuse and name it
+
+#### Scenario: An import of a file that stays behind is refused
+
+- **WHEN** the module imports a package from a nested module, which the upload leaves out
+- **THEN** publish refuses before any push
+
+### Requirement: A publish checks the artifact kind
+
+`opm module publish` SHALL refuse a tree whose `kind` is not `Module`, and `opm catalog publish` SHALL refuse a tree whose `kind` is not `Catalog`. A tree that states no `kind` is left to the other gates.
+
+#### Scenario: A module published as a catalog is refused
+
+- **WHEN** `opm catalog publish` runs on a module
+- **THEN** publish refuses, naming both kinds, and nothing is pushed
+
+### Requirement: One version rule for set, vet and publish
+
+A version SHALL be `MAJOR.MINOR.PATCH` with an optional pre-release, with no build metadata and no leading zeros, and within the major of the declared module path. `version set`, `opm module vet`, the dry run and the publish SHALL apply this one rule.
+
+#### Scenario: Build metadata is refused everywhere
+
+- **WHEN** a version such as `0.2.0+b1` is set, declared or given to `--version`
+- **THEN** the command refuses it and writes nothing
+
+#### Scenario: A version outside the path major is not set
+
+- **WHEN** `version set 1.0.0` runs on a module path ending `@v0`
+- **THEN** the command refuses and writes nothing

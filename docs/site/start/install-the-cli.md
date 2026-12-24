@@ -178,6 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+Check these if you publish modules or catalogs.
+
+- **A publish refuses more.** It refuses a symbolic link in the directory, a file that looks like a secret (`.env`, `.env.*`, `.envrc`, an SSH private key; `.env.example` and the like pass) and a module published as a catalog. Move such a file out of the directory, or replace the link with a copy. Look at a version you published before: everyone who can read it can read its files.
+- **The publish plan lists the files.** Every publish and dry run prints each file it uploads and the total size.
+- **One version rule.** `opm module version set` and `opm catalog version set` refuse a version with build metadata or leading zeros, and a version outside the major of the module path. To move to the next major, change the module path first.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

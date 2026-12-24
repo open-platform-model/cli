@@ -113,6 +113,7 @@ func RegistryCheck(ctx context.Context, opts CheckOptions) (*CheckReport, error)
 	if refusal != nil {
 		return nil, fmt.Errorf("the published build's root package does not load: %w", refusal.Err)
 	}
+	checkDeclaredKind(report, root)
 	checkDeclaredIdentity(report, root)
 
 	// The member inventory, by the same walk publish runs over a working
@@ -158,6 +159,19 @@ func checkCompat(ctx context.Context, opts CheckOptions, lopts Options, repo, ve
 	}
 	report.CompatRan = true
 	return nil
+}
+
+// checkDeclaredKind reports a published build that states another kind than
+// Catalog: a module has no members, so it would otherwise read as clean.
+func checkDeclaredKind(report *CheckReport, root cue.Value) {
+	got, err := root.LookupPath(cue.ParsePath("kind")).String()
+	if err != nil || got == KindCatalog.kindName() {
+		return
+	}
+	report.finding(Refusal{
+		Headline:    fmt.Sprintf("expected kind %q, got %q", KindCatalog.kindName(), got),
+		Consequence: "This command checks catalogs. A platform cannot use this build as one.",
+	})
 }
 
 // checkDeclaredIdentity is the consumer twin's assertion: the pulled
