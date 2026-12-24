@@ -41,6 +41,9 @@ type NoRegistryError struct {
 	// then refuses without --force.
 	ConfigExists bool
 	Err          error
+	// ConfigFlag is the --config the user gave, "" for none; the hints
+	// repeat it.
+	ConfigFlag string
 }
 
 // NewNoRegistryError builds the error for a failed op, reading whether the
@@ -59,9 +62,9 @@ func (e *NoRegistryError) Error() string {
 	if e.ConfigPath != "" {
 		file = e.ConfigPath
 	}
-	next := "To write a config file with the default registry, run:  opm config init"
+	next := "To write a config file with the default registry, run:  " + HintCommand("opm config init", e.ConfigFlag)
 	if e.ConfigExists {
-		next = "The config file exists and sets none. Add a registry field to it, or replace the whole file\n  with the default one (this drops its other settings):  opm config init --force"
+		next = "The config file exists and sets none. Add a registry field to it, or replace the whole file\n  with the default one (this drops its other settings):  " + HintCommand("opm config init", e.ConfigFlag) + " --force"
 	}
 	return fmt.Sprintf("no registry is configured: %s: %v\n  Set one with --registry, OPM_REGISTRY or the registry field of %s.\n  %s",
 		e.Op, e.Err, file, next)

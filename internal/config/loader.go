@@ -2,8 +2,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -53,7 +55,7 @@ func Load(cfg *GlobalConfig, opts LoaderOptions) error {
 	// Step 2: Parse and validate the config file (single pass).
 	configRegistry, err := loadConfigFile(cfg, configPathResult.ConfigPath)
 	if err != nil {
-		return err
+		return hintsFor(err, opts.ConfigFlag)
 	}
 
 	// Step 3: Resolve registry using precedence flag > env > config.
@@ -71,6 +73,19 @@ func Load(cfg *GlobalConfig, opts LoaderOptions) error {
 	)
 
 	return nil
+}
+
+// hintsFor repeats the --config the user gave in the commands of a load
+// error's hint.
+func hintsFor(err error, configFlag string) error {
+	var detail *oerrors.DetailError
+	if configFlag != "" && errors.As(err, &detail) {
+		detail.Hint = strings.NewReplacer(
+			"opm config init", HintCommand("opm config init", configFlag),
+			"opm config vet", HintCommand("opm config vet", configFlag),
+		).Replace(detail.Hint)
+	}
+	return err
 }
 
 // loadConfigFile parses configPath, validates it against the embedded schema,
@@ -113,7 +128,7 @@ func loadConfigFile(cfg *GlobalConfig, configPath string) (string, error) {
 			Type:     configErrType,
 			Message:  "the config file must be data-only — CUE imports are not allowed",
 			Location: configPath,
-			Hint:     "Remove the import declarations (config.cue is scalar data); re-run 'opm config init' for a fresh template",
+			Hint:     "Remove the import declarations (config.cue is scalar data); re-run 'opm config init --force' for a fresh template",
 			Cause:    oerrors.ErrValidation,
 		}
 	}
@@ -257,9 +272,9 @@ func removedFieldHint(err error) string {
 	at := func(field string) bool { return cueErrorUnder(err, "#CLIConfig", "config", field) }
 	switch {
 	case at("providers"):
-		return "The 'providers' field was removed; catalog selection lives in the platform a render resolves (--platform, the cluster Platform, or the render's own deps). Re-run 'opm config init' (or delete the providers block and any ~/.opm/cue.mod/)"
+		return "The 'providers' field was removed; catalog selection lives in the platform a render resolves (--platform, the cluster Platform, or the render's own deps). Re-run 'opm config init --force' (or delete the providers block and any ~/.opm/cue.mod/)"
 	case at("cacheDir"):
-		return "The 'cacheDir' field was removed. Re-run 'opm config init' (or delete the field)"
+		return "The 'cacheDir' field was removed. Re-run 'opm config init --force' (or delete the field)"
 	case at("skewPolicy"):
 		return fmt.Sprintf("skewPolicy must be %q or %q (default %q when omitted)", SkewPolicyWarn, SkewPolicyRefuse, SkewPolicyWarn)
 	default:

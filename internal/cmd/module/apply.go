@@ -57,7 +57,13 @@ contacted.
 The synthetic instance defaults to "<module>-debug". --name and --namespace
 participate in instance identity (different values produce different instances,
 each with its own ModuleInstance CR). The ModuleInstance CRD must be installed
-first (run 'opm controller install --crds-only'). For persistent deploys, author
+first (run 'opm controller install --crds-only').
+
+The namespace is that of --namespace, else OPM_NAMESPACE, else
+kubernetes.namespace of the config file, else "default". When it comes from
+the config file, the instance is not there and one of the same name is in
+"default", apply refuses with exit code 2 and writes nothing: -n default
+updates the one that runs, -n <namespace> installs a new one. For persistent deploys, author
 an instance.cue file and use 'opm instance apply' instead.
 
 When switching from 'opm module apply' to 'opm instance apply' (or vice versa)
@@ -146,6 +152,10 @@ type applyOpts struct {
 // debugValues, from a local directory and a published module alike.
 const debugValuesWarning = "applying the module's debugValues, the author's test values; review them before a real deployment, or write an editable instance package with 'opm instance init'"
 
+// renderModule renders a module; a test stands in for it, since the real one
+// needs a registry.
+var renderModule = render.FromModule
+
 // runModuleApply executes the module apply command.
 func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderFlags, kf *cmdutil.K8sFlags, opts applyOpts) error {
 	ctx := context.Background()
@@ -178,11 +188,12 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		return err
 	}
 
-	result, err := render.FromModule(ctx, render.ModuleOpts{
+	result, err := renderModule(ctx, render.ModuleOpts{
 		ModulePath:      moduleArg.Dir,
 		Published:       moduleArg.Published,
 		ValuesFiles:     rf.Values,
 		Name:            rf.InstanceName,
+		Namespace:       configNamespace(k8sConfig),
 		PlatformFlag:    rf.Platform,
 		ClusterPlatform: platform.ClusterPlatformGetterFor(k8sClient.Dynamic),
 		SkipUnprovided:  rf.SkipUnprovided,
@@ -190,6 +201,10 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Config:          cfg,
 	})
 	if err != nil {
+		return err
+	}
+
+	if err := refuseSecondCopy(ctx, k8sClient, k8sConfig, result.Instance.Name); err != nil {
 		return err
 	}
 
