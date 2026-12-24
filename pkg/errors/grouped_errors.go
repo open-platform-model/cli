@@ -44,12 +44,7 @@ func groupCUEErrors(err error) []GroupedError {
 		path := normalizeCUEPath(ce.Path())
 
 		format, args := ce.Msg()
-		var msg string
-		if len(args) == 0 {
-			msg = format
-		} else {
-			msg = fmt.Sprintf(format, args...)
-		}
+		msg := formatMessage(format, args)
 
 		// Skip disjunction summary lines — they add noise without actionable info.
 		// CUE gives the summary line no type of its own, so its text is the
@@ -59,6 +54,10 @@ func groupCUEErrors(err error) []GroupedError {
 		if strings.Contains(msg, "errors in empty disjunction") {
 			continue
 		}
+
+		// The filter above reads only the outermost message, so a cause
+		// never drops the error that wraps it.
+		msg = withCause(ce, msg)
 
 		key := groupKey{msg: msg, path: path}
 		ge, exists := groupMap[key]
@@ -105,6 +104,51 @@ func groupCUEErrors(err error) []GroupedError {
 		out = append(out, *groupMap[key])
 	}
 	return out
+}
+
+// formatMessage formats what Msg of a CUE error returns. It is the message of
+// that error alone, without the errors it wraps.
+func formatMessage(format string, args []any) string {
+	if len(args) == 0 {
+		return format
+	}
+	return fmt.Sprintf(format, args...)
+}
+
+// withCause appends to msg, the own message of ce, the messages of the errors
+// ce wraps: Msg holds only the outermost one. The path is left out, because
+// it is shown with each location. A CUE error that formats its cause into its
+// own message (some embed failures do) holds that error as an argument, and
+// does not get it a second time.
+func withCause(ce cueerrors.Error, msg string) string {
+	cause := cueerrors.Unwrap(ce)
+	if cause == nil {
+		return msg
+	}
+	_, args := ce.Msg()
+	for _, arg := range args {
+		if argErr, ok := arg.(error); ok && cueerrors.Is(argErr, cause) {
+			return msg
+		}
+	}
+
+	var rest string
+	// A direct assertion, not As: a plain error that wraps a CUE error
+	// prints its own text.
+	if inner, ok := cause.(cueerrors.Error); ok { //nolint:errorlint // As would drop the text of a plain wrapper
+		rest = withCause(inner, formatMessage(inner.Msg()))
+	} else {
+		rest = cause.Error()
+	}
+
+	switch {
+	case msg == "":
+		return rest
+	case rest == "":
+		return msg
+	default:
+		return msg + ": " + rest
+	}
 }
 
 func normalizeCUEPath(parts []string) string {
