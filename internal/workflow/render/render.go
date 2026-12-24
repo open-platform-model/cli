@@ -75,7 +75,7 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 		if modErr := cmdutil.ModulePackageError(ctx, k, instanceDir, opts.ModuleCommand, err); modErr != nil {
 			return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: modErr}
 		}
-		printValidationError(err)
+		printAcquireError(err, instanceDir, sources)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 

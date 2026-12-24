@@ -178,6 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+Check these if you scaffold modules from a script.
+
+- **`opm module init` does not nest.** In a directory that already holds a module, `opm module init <path>` is refused. To repair that module, add `--dir .`.
+- **A scaffold starts in the major of its path.** A `@v2` path gives version `2.0.0`. Before, it gave `0.1.0`, which failed vet.
+- **Some names are refused at the start:** a CUE keyword such as `if`, `identity`, more than 63 characters, and a major such as `@v01`.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

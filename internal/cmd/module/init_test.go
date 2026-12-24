@@ -280,3 +280,37 @@ func TestTemplateList_InvalidOutputFormat(t *testing.T) {
 	require.True(t, errors.As(err, &exitErr))
 	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
 }
+
+// TestInit_NeverNestsAModuleInTheCurrentOne: the repair hint names the
+// directory, and a path argument inside a module does not scaffold into it.
+func TestInit_NeverNestsAModuleInTheCurrentOne(t *testing.T) {
+	writeModule := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		for rel, content := range map[string]string{
+			"cue.mod/module.cue":    "module: \"example.com/modules/zz@v0\"\n",
+			"identity/identity.cue": "package identity\n\nModulePath: \"example.com/modules/r@v0\"\nVersion:    \"0.1.0\"\n",
+		} {
+			path := filepath.Join(dir, rel)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+		}
+		return dir
+	}
+
+	t.Run("the hint repairs the tree it is about", func(t *testing.T) {
+		dir := writeModule(t)
+		_, err := scaffold.DetectRepair(t.Context(), nil, dir, "")
+		var refusal *scaffold.RefusalError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Refusal.Action, "opm mod init example.com/modules/r@v0 --dir "+dir)
+	})
+
+	t.Run("a path argument does not create a module inside", func(t *testing.T) {
+		dir := writeModule(t)
+		err := runInit(t, dir, "", "example.com/modules/r@v0")
+		assert.Equal(t, 2, exitCode(t, err))
+		assert.Contains(t, err.Error(), "already holds a module")
+		assert.NoDirExists(t, filepath.Join(dir, "r"))
+	})
+}

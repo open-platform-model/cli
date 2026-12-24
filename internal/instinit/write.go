@@ -44,6 +44,19 @@ func write(ctx context.Context, dir string, files Files, registry string, ops wr
 	if err != nil {
 		return fmt.Errorf("initializing %s: %w", dir, err)
 	}
+	// --dir may name parents that do not exist yet. A failed init removes the
+	// ones it created; os.Remove takes an empty directory only.
+	missing := missingDirs(filepath.Dir(abs))
+	defer func() {
+		if err != nil {
+			for _, created := range missing {
+				_ = os.Remove(created)
+			}
+		}
+	}()
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return fmt.Errorf("initializing %s: %w", dir, err)
+	}
 	staging, err := os.MkdirTemp(filepath.Dir(abs), stagingPrefix+filepath.Base(abs)+"-")
 	if err != nil {
 		return fmt.Errorf("initializing %s: %w", dir, err)
@@ -81,6 +94,23 @@ func write(ctx context.Context, dir string, files Files, registry string, ops wr
 		return fmt.Errorf("initializing %s: %w", dir, err)
 	}
 	return nil
+}
+
+// missingDirs lists dir and each of its parents that do not exist, deepest
+// first.
+func missingDirs(dir string) []string {
+	var missing []string
+	for {
+		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+			return missing
+		}
+		missing = append(missing, dir)
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return missing
+		}
+		dir = parent
+	}
 }
 
 // writeFiles writes every file under root in path order.
