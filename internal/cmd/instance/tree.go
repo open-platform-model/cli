@@ -98,6 +98,8 @@ func runInstanceTree(ctx context.Context, identifier string, cfg *config.GlobalC
 	if err != nil {
 		return err
 	}
+	logName = target.Selector.LogName()
+	instanceLog = output.InstanceLogger(logName)
 
 	return showInstanceTree(ctx, k8sClient, inv, liveResources, unreadable, depth, outputFormat, instanceLog)
 }

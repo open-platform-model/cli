@@ -105,6 +105,7 @@ func runInstanceStatus(ctx context.Context, identifier string, cfg *config.Globa
 	if err != nil {
 		return err
 	}
+	logName = target.Selector.LogName()
 
 	return showInstanceStatus(ctx, k8sClient, target.Namespace, target.Selector, outputFormat, verbose,
 		inv, liveResources, missingEntries, unreadable, logName)

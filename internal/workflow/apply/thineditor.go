@@ -7,6 +7,7 @@ import (
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 	workflowrender "github.com/open-platform-model/cli/internal/workflow/render"
 )
@@ -62,6 +63,15 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	}
 	output.Debug("thin-editor spec written", "generation", generation)
 
+	switch inventory.FindController(ctx, req.K8sClient) {
+	case inventory.ControllerAbsent:
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"the spec of %s/%s is written, but %s", namespace, name, kubernetes.NoController)}
+	case inventory.ControllerNotFound:
+		req.Log.Warn(kubernetes.NoControllerDeployment)
+	case inventory.ControllerAssumed:
+	}
+
 	req.Log.Info("waiting for the controller to reconcile", "generation", generation)
 	outcome, err := inventory.WaitForReconcile(ctx, req.K8sClient, name, namespace, generation, req.Options.Timeout)
 	if err != nil {
@@ -83,7 +93,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 // CLI-executor mode and preview a render-and-apply the CLI will never perform
 // It runs the same refusals, so a dry-run surfaces the local-bytes
 // rejection rather than deferring it to the real apply.
-func previewThinEditor(req Request, rec *inventory.Record) error {
+func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) error {
 	name := req.Result.Instance.Name
 	namespace := req.Result.Instance.Namespace
 
@@ -103,6 +113,13 @@ func previewThinEditor(req Request, rec *inventory.Record) error {
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
 		modulePath, moduleVersion)))
+	switch inventory.FindController(ctx, req.K8sClient) {
+	case inventory.ControllerAbsent:
+		req.Log.Warn(kubernetes.NoController)
+	case inventory.ControllerNotFound:
+		req.Log.Warn(kubernetes.NoControllerDeployment)
+	case inventory.ControllerAssumed:
+	}
 	return nil
 }
 

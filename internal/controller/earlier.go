@@ -6,6 +6,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -14,8 +15,8 @@ import (
 // longer manages. Install only reads the Deployment, to point the user to the
 // docs page; it never writes, adopts or migrates the earlier install.
 const (
-	earlierControllerNamespace  = "opm-operator-system"
-	earlierControllerDeployment = "opm-operator-controller-manager"
+	earlierControllerNamespace  = inventory.EarlierControllerNamespace
+	earlierControllerDeployment = inventory.EarlierControllerDeployment
 
 	// earlierInstallPage is the title of the docs page that says how to move
 	// off the earlier controller.

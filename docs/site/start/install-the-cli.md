@@ -178,6 +178,13 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.3.0
+
+No command and no flag is removed. Check these if a script of yours reads the output or the exit code of `apply` or `status`.
+
+- Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
+- `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
+
 ### 1.2.0
 
 No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.

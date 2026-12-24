@@ -92,6 +92,8 @@ func runInstanceEvents(ctx context.Context, identifier string, cfg *config.Globa
 	if err != nil {
 		return err
 	}
+	logName = target.Selector.LogName()
+	instanceLog = output.InstanceLogger(logName)
 	query.WarnUnreadable(instanceLog, unreadable)
 
 	eventsOpts.Namespace = target.Namespace

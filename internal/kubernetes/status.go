@@ -353,7 +353,10 @@ func formatStatusHeader(result *StatusResult) string {
 	if result.LastApplyUnfinished {
 		fmt.Fprintf(&sb, "Reason:     %s\n", UnfinishedApply)
 	}
-	if result.Owner != "" && result.Owner != "cli" {
+	switch {
+	case result.Controller != nil && result.Controller.NotRunning:
+		sb.WriteString("Note:      " + NoController + "\n")
+	case result.Owner != "" && result.Owner != "cli":
 		sb.WriteString("Note:      controller-managed instance; the controller reconciles it. " +
 			"'opm instance apply' edits its spec and 'opm instance delete' removes it, both via the controller\n")
 	}
