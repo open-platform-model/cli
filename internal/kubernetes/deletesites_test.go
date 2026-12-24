@@ -18,9 +18,12 @@ import (
 // DELETE to the cluster, as "<file relative to the repo root>:<function>".
 // Every object of an instance is deleted by RunDeletion, through its
 // sendDelete: only when the library's deletion plan names the delete, after
-// the delete verdict. The other is a named exception: the ModuleInstance
-// record is the CLI's own.
+// the delete verdict. The others are named exceptions: the ModuleInstance
+// record is the CLI's own, and the TransformerRegistration of a provider
+// instance being deleted is in no inventory the CLI writes (the caller takes
+// only claims whose spec.providerRef names that instance).
 var allowedDeleteSites = []string{
+	"internal/inventory/claim.go:DeleteClaim",
 	"internal/inventory/store.go:DeleteCR",
 	"internal/kubernetes/deletion.go:sendDelete",
 }

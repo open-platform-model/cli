@@ -37,6 +37,7 @@ func NewInstanceDeleteCmd(cfg *config.GlobalConfig) *cobra.Command {
 		forceFlag   bool
 		dryRunFlag  bool
 		deleteData  bool
+		forceProv   bool
 		waitFlag    bool
 		timeoutFlag time.Duration
 	)
@@ -46,6 +47,12 @@ func NewInstanceDeleteCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Short: "Delete instance resources from cluster",
 		Long: `Delete the resources belonging to an OPM instance from a Kubernetes cluster
 (CRDs and Namespaces are left behind, PersistentVolumeClaims are kept).
+
+Deleting a provider that other instances use is refused, also on a dry run,
+and the refusal names those instances. Pass --force-provider to delete it
+anyway: they then have no provider. For a controller-managed instance the flag
+sets the annotation opmodel.dev/force-provider-delete on the ModuleInstance;
+for one the CLI applies, it also removes the TransformerRegistration if you may.
 
 PersistentVolumeClaims are kept by default, because deleting one deletes the
 data on its volume. Each kept claim is listed with the status "kept", the
@@ -130,11 +137,12 @@ Examples:
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return runDelete(c.Context(), args[0], cfg, &kf, namespace, deleteFlags{
-				SkipConfirm: yesFlag || forceFlag,
-				DryRun:      dryRunFlag,
-				DeleteData:  deleteData,
-				Wait:        waitFlag,
-				Timeout:     timeoutFlag,
+				SkipConfirm:   yesFlag || forceFlag,
+				ForceProvider: forceProv,
+				DryRun:        dryRunFlag,
+				DeleteData:    deleteData,
+				Wait:          waitFlag,
+				Timeout:       timeoutFlag,
 			})
 		},
 	}
@@ -146,6 +154,7 @@ Examples:
 	// overrides a refusal, so here it stays only as a deprecated alias.
 	c.Flags().BoolVar(&forceFlag, "force", false, "Skip the confirmation prompt")
 	cmdutil.DeprecateFlag(c, "force", "yes")
+	c.Flags().BoolVar(&forceProv, "force-provider", false, "Delete a provider that other instances still use")
 	c.Flags().BoolVar(&dryRunFlag, "dry-run", false, "Preview without deleting")
 	c.Flags().BoolVar(&deleteData, "delete-data", false, deleteDataFlagHelp)
 	c.Flags().BoolVar(&waitFlag, "wait", false,
@@ -170,6 +179,9 @@ type deleteFlags struct {
 	DryRun      bool
 	// DeleteData is --delete-data: delete tracked PersistentVolumeClaims too.
 	DeleteData bool
+	// ForceProvider is --force-provider: delete a provider that other
+	// instances use.
+	ForceProvider bool
 	// Wait is --wait: return only when the deleted resources are gone, or
 	// Timeout passed. A controller-managed delete waits without it.
 	Wait bool
@@ -282,15 +294,21 @@ func deleteResolvedInstance(ctx context.Context, k8sClient *kubernetes.Client, r
 		return err
 	}
 
-	if inventory.ResolveOwnership(inv) == inventory.ModeControllerOwned {
-		return deleteControllerOwned(ctx, k8sClient, inv, confirm, flags.Timeout, flags.DryRun, instanceLog)
+	controllerOwned := inventory.ResolveOwnership(inv) == inventory.ModeControllerOwned
+	use, err := guardProviderDelete(ctx, k8sClient, inv, flags, instanceLog)
+	if err != nil {
+		return err
+	}
+	if controllerOwned {
+		return deleteControllerOwned(ctx, k8sClient, inv, confirm, flags.Timeout, flags.DryRun, instanceLog,
+			forcedProvider{Force: flags.ForceProvider, Claims: use.Claims})
 	}
 
 	if !confirm(controllerClaims{}) {
 		instanceLog.Info("deletion canceled")
 		return nil
 	}
-	return executeInstanceDelete(ctx, k8sClient, rsf, namespace, inv, liveResources, unreadable, flags, instanceLog)
+	return deleteCLIOwned(ctx, k8sClient, rsf, namespace, inv, use, liveResources, unreadable, flags, instanceLog)
 }
 
 // guardControllerInstanceDelete refuses to delete an instance that deploys the
@@ -350,7 +368,11 @@ func guardControllerInstanceDelete(ctx context.Context, k8sClient *kubernetes.Cl
 // The guard runs before confirm is asked, so its refusal comes before the
 // question. The ModuleInstance CRD it reads also says whether the controller has
 // spec.dataPolicy, which the question needs; no second read is made for that.
-func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record, confirm confirmFunc, timeout time.Duration, dryRun bool, instanceLog *log.Logger) error {
+func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record, confirm confirmFunc, timeout time.Duration, dryRun bool, instanceLog *log.Logger, provider ...forcedProvider) error {
+	var p forcedProvider
+	if len(provider) > 0 {
+		p = provider[0]
+	}
 	crd, err := controller.ReadyModuleInstanceCRD(ctx, k8sClient)
 	if err != nil {
 		var notReady *controller.NotReadyError
@@ -398,12 +420,22 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 			"instance", inv.Name, "resources", entries)
 	}
 
+	// Before the delete: the controller reads it when the deletion starts.
+	if p.Force {
+		if err := setForceProviderDelete(ctx, k8sClient, inv); err != nil {
+			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+		}
+	}
+
 	if err := inventory.DeleteCR(ctx, k8sClient, inv.Name, inv.Namespace); err != nil {
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 
 	instanceLog.Info("waiting for the controller to finish cleanup")
 	if err := inventory.WaitForAbsence(ctx, k8sClient, inv.Name, inv.Namespace, timeout); err != nil {
+		if held := workflowapply.HeldMessage(ctx, k8sClient, inv, p.Claims); held != "" {
+			err = fmt.Errorf("%w\nThe controller holds the deletion: %s", err, held)
+		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 	}
 
