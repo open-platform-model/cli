@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Release-pin gate (G1)
         # Release PRs only: no local, unpublished or mismatched pin ships
         # (workspace RELEASING.md, section "Gates"). Local: task deps:release-check.
@@ -44,12 +44,12 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          # The one place that names the linter version; the committed schema
-          # and the check in the next step follow it.
+          # The one place that names the linter version; the check in the
+          # next step follows it.
           version-file: .golangci-lint-version
           # The action's own configuration check downloads the JSON schema
           # from golangci-lint.run on every run; the next step runs the same
-          # check from the schema committed in this repository.
+          # check with the schema built into the linter.
           verify: false
           args: --timeout=5m
           # A run restored whole from the action's cache has reported
@@ -57,9 +57,8 @@ jobs:
           # analysis of the same commit uses, so lint runs uncached.
           skip-cache: true
       - name: Verify the linter configuration (offline)
-        # golangci-lint config verify against .github/golangci-lint/, with no
-        # network; it also keeps the version file, the schema and this
-        # workflow's use of the action in step. After the action, which puts
+        # golangci-lint config verify with no network; it also keeps the
+        # version file and this workflow's use of the action in step. After the action, which puts
         # golangci-lint on PATH. Local: task lint:config.
         run: bash .github/scripts/lint-config-check.sh
 
@@ -86,7 +85,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue

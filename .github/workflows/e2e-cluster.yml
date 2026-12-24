@@ -4,6 +4,10 @@ name: E2E Cluster
 # cluster:controller), a registry seeded from the tree, and the whole tests/e2e
 # suite with OPM_E2E_REQUIRE_CLUSTER=1, so no cluster test can pass by skipping.
 #
+# The job runs once for each tested Kubernetes version: the one of the node
+# image that Taskfile.yml pins, and the next one, whose image the job builds
+# (task cluster:create:next).
+#
 # The workflow triggers on every pull request and decides inside the job
 # (.github/scripts/e2e-cluster-applies.sh) whether to do the work: on controller,
 # controller-command, template and Platform changes, on the job's own inputs, on
@@ -29,9 +33,20 @@ concurrency:
 
 jobs:
   e2e-cluster:
-    name: E2E (kind, embedded operator)
+    # Two runs, one for each tested Kubernetes version. The first keeps the
+    # name that the ruleset of main requires.
+    name: E2E (kind, embedded operator${{ matrix.check_suffix }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      # A failure on one version never cancels the run of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - check_suffix: ''
+            next_kubernetes: false
+          - check_suffix: ', Kubernetes 1.38'
+            next_kubernetes: true
     # Job-level permissions replace the workflow's, so contents: read (for
     # checkout) is restated next to pull-requests: read (labels and files).
     permissions:
@@ -81,7 +96,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.decide.outputs.applies == 'true'
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         if: steps.decide.outputs.applies == 'true'
@@ -120,8 +135,13 @@ jobs:
           hack/fixtures.sh seed
 
       - name: Create the kind cluster
-        if: steps.decide.outputs.applies == 'true'
+        if: steps.decide.outputs.applies == 'true' && !matrix.next_kubernetes
         run: task cluster:create
+
+      - name: Create the kind cluster on the second Kubernetes version
+        # Builds the node image first; Taskfile.yml pins the version.
+        if: steps.decide.outputs.applies == 'true' && matrix.next_kubernetes
+        run: task cluster:create:next
 
       - name: Install the pinned controller module and wait for a Ready Platform
         if: steps.decide.outputs.applies == 'true'

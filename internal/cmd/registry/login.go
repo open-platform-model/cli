@@ -43,8 +43,6 @@ func (t target) arg() string {
 var errBadCredential = errors.New("the registry rejected the credential")
 
 // stdinFd is stdin's descriptor for the terminal checks.
-//
-//nolint:gosec // G115: stdin's fd is a small non-negative number on every supported platform
 func stdinFd() int {
 	return int(os.Stdin.Fd())
 }

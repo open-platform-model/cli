@@ -101,7 +101,7 @@ openspec/                  specs, active changes and archive
 | `task build` / `task build:all` / `task install` | Build `bin/opm` / cross-compile / install with version ldflags | Run the tool |
 | `task fmt` / `task vet` / `task tidy` / `task generate` | `go fmt` and `goimports` / `go vet` / `go mod tidy` / `go generate` | After a Go edit |
 | `task lint` | `task lint:config`, then `golangci-lint run ./...` | Before you finish |
-| `task lint:config` | Verify `.golangci.yml` against the committed schema, offline | After a lint config or version change |
+| `task lint:config` | Verify `.golangci.yml` with the linter's own schema, offline | After a lint config or version change |
 | `task lint:fix` | `golangci-lint run --fix` | Lint findings that auto-fix |
 | `task cite-lint` | Refuse a decision number or lone enhancement id in a comment | After a comment edit |
 | `task openspec:check` | `openspec validate --all --strict` | After a spec or change edit |
@@ -110,7 +110,7 @@ openspec/                  specs, active changes and archive
 | `task test:e2e` / `task test:integration` | E2E / integration programs (need `kind-opm-dev`) | Cluster behavior |
 | `task test:fixtures` | Reproduce the PR fixtures job locally | After a fixture change |
 | `task test:fixtures:check` | Offline test of the fixtures script's `check` mode | After an edit of the fixtures script in `hack/` |
-| `task cluster:create` / `cluster:controller` / `cluster:delete` | Make, prepare, remove the `opm-dev` kind cluster | Cluster tests |
+| `task cluster:create` (`:next`) / `cluster:controller` / `cluster:delete` | Make (`:next` on the second Kubernetes version CI tests), prepare, remove the `opm-dev` kind cluster | Cluster tests |
 | `task docs:bundle` / `docs:bundle:check` | Build / check the docs bundle | After a help or docs page change |
 | `task cascade:wiring:check` | Offline cascade wiring check | After a workflow change |
 | `task workflows:scan` | Scan the workflows and the Dependabot config with the pinned zizmor, offline; any finding fails | After a workflow edit |

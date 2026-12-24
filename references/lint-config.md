@@ -28,43 +28,32 @@ without breaking the offline config check. It does not cover Go style; that is i
 `.golangci-lint-version` is the only place that names the version CI installs. The action reads it
 through `version-file`, and no workflow sets `version`. The action's own configuration check stays
 off (`verify: false`), because it downloads the schema from golangci-lint.run on every run, which
-failed the required `Lint` job twice on 2026-10-08. The committed schema is under
-`.github/golangci-lint/`.
+failed the required `Lint` job twice on 2026-10-08. The offline check below takes its place.
 
 ## Moving the version
 
-- Patch move (`v2.11.4` to `v2.11.5`): edit `.golangci-lint-version`. The schema is per minor line
-  and stays.
-- Minor or major move:
-  1. Edit `.golangci-lint-version`.
-  2. Take `jsonschema/golangci.jsonschema.json` of `github.com/golangci/golangci-lint` at the new
-     tag. Save it in `.github/golangci-lint/` as `golangci.vX.Y.jsonschema.json`.
-  3. Remove the old schema file.
-  4. Rewrite `SHA256SUMS`: `sha256sum golangci.vX.Y.jsonschema.json > SHA256SUMS`, run in that
-     directory.
-  5. Say in the PR body where the file came from, so the reviewer can compare the checksum.
+Edit `.golangci-lint-version`. The linter carries its own configuration schema, so no other file
+moves. The release must be built with a Go version that can read the Go of `go.mod`: an older build
+refuses the module, or fails to load the standard library. Run `task lint` with the new release, and
+keep the findings of an unchanged tree at zero.
 
 ## The offline check
 
 `task lint:config` runs a script in `.github/scripts/`. CI's `Lint` jobs run the same script.
 It checks, with no network, that:
 
-- `.golangci-lint-version`, the committed schema and the workflows' use of the golangci-lint action
-  agree;
+- `.golangci-lint-version` and the workflows' use of the golangci-lint action agree;
 - the installed golangci-lint is of the same minor line (a patch difference is allowed);
-- `golangci-lint config verify --schema <file>` passes for `.golangci.yml`.
+- `golangci-lint config verify` passes for `.golangci.yml`.
 
 The linter runs with its proxy variables set to a closed local port, so a run that reaches for the
 network fails at once. `task lint:config:test` is the scenario test of the script.
 
-`task lint:config` needs a local golangci-lint of the same minor line. It uses the hidden `--schema`
-flag of `golangci-lint config verify`. If a release drops that flag, the check fails on the bump PR
-and needs a new design, not a silent `verify: false`.
+`task lint:config` needs a local golangci-lint of the same minor line.
 
 ## Pitfalls
 
 - Setting `version` in a workflow: the version file is the only source.
-- A minor move without the new schema and `SHA256SUMS`: `task lint:config` fails.
 - Turning `verify` back on in the action: it needs the network and failed the required job.
 - Moving the version with a local golangci-lint of another minor line: the check refuses it.
 
@@ -72,4 +61,3 @@ and needs a new design, not a silent `verify: false`.
 
 - [ ] `task lint:config` and `task lint:config:test` pass.
 - [ ] `task lint` passes.
-- [ ] A minor move names the schema source in the PR body.
