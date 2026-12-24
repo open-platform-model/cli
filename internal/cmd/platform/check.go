@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/spf13/cobra"
 
 	liberrors "github.com/open-platform-model/library/opm/errors"
@@ -267,7 +269,7 @@ func checkResolveError(err error) error {
 // directory and the re-pin command beside the library's message; every other
 // failure is the plain wrap.
 func contractsError(dir string, res platform.Resolution, err error) error {
-	wrapped := fmt.Errorf("reading the contract inventory of the platform at %s: %w", dir, err)
+	wrapped := findings.Wrap("reading the contract inventory of the platform at "+dir, err)
 	var tooOld *liberrors.PlatformCoreTooOldError
 	if errors.As(err, &tooOld) && (res.Source == platform.SourceArgumentDir || res.Source == platform.SourceFlagDir) {
 		return &oerrors.DetailError{

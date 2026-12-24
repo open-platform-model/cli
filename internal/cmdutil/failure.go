@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/mod/modfile"
 	"github.com/spf13/cobra"
 
@@ -50,6 +52,11 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s\n  %w", corruptDownload, err)}
 	}
 
+	// A refused or ill-typed value is no registry failure, whatever its text
+	// says, and its text is not printed.
+	if valueFailure(err) {
+		return nil
+	}
 	// Only a module that the error names is asked about: a refusal of another
 	// one says nothing about this failure.
 	named := namedIn(err, modules)
@@ -213,4 +220,21 @@ func CommandContext(c *cobra.Command) context.Context {
 		return ctx
 	}
 	return context.Background()
+}
+
+// valueFailure reports that err is about the values or the fields of the
+// user's input.
+func valueFailure(err error) bool {
+	if !findings.FromKernel(err) {
+		return false
+	}
+	for _, f := range liberrors.Explain(err).Findings {
+		switch f.Kind {
+		case liberrors.FindingUnknownField, liberrors.FindingWrongType, liberrors.FindingOutOfBounds,
+			liberrors.FindingPattern, liberrors.FindingConflict, liberrors.FindingMissing:
+			return true
+		case liberrors.FindingOther, liberrors.FindingRegistry, liberrors.FindingPlatform:
+		}
+	}
+	return false
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	"cuelang.org/go/cue"
@@ -71,7 +73,7 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 	WarnIgnoredFields(k, sources...)
 	inst, err := k.AcquireInstanceFromDir(ctx, instanceDir, sources...)
 	if err != nil {
-		return nil, acquireFailure(ctx, k, opts, instanceDir, sources, err)
+		return nil, acquireFailure(ctx, k, opts, instanceDir, err)
 	}
 
 	// The instance file owns its namespace: a --namespace or OPM_NAMESPACE
@@ -196,14 +198,14 @@ func instanceContext(arg string) (dir, moduleRoot string, err error) {
 // acquireFailure words a failed instance acquire. What the package is decides,
 // not its file names: a module package is pointed at the module command that
 // builds it.
-func acquireFailure(ctx context.Context, k *kernel.Kernel, opts InstanceFileOpts, instanceDir string, sources []kernel.Source, err error) error {
+func acquireFailure(ctx context.Context, k *kernel.Kernel, opts InstanceFileOpts, instanceDir string, err error) error {
 	if modErr := cmdutil.ModulePackageError(ctx, k, instanceDir, opts.ModuleCommand, err); modErr != nil {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: modErr}
 	}
 	if failed := cmdutil.FetchFailure(ctx, opts.Config, err, cmdutil.Dependencies(instanceDir)...); failed != nil {
 		return failed
 	}
-	printAcquireError(err, instanceDir, sources)
+	printValidationError(err)
 	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 }
 
@@ -463,12 +465,12 @@ func decodeUnifiedValues(v cue.Value) map[string]any {
 	}
 	data, err := v.MarshalJSON()
 	if err != nil {
-		output.Debug("could not encode instance values for spec.values", "err", err)
+		output.Debug("could not encode instance values for spec.values")
 		return nil
 	}
 	var m map[string]any
 	if err := json.Unmarshal(data, &m); err != nil {
-		output.Debug("could not decode instance values for spec.values", "err", err)
+		output.Debug("could not decode instance values for spec.values")
 		return nil
 	}
 	return m
@@ -480,11 +482,11 @@ func ShowOutput(result *Result, opts ShowOutputOpts) {
 
 // inputFailure keeps an error that already carries its exit code, and prints
 // every other one as a verdict on the input (exit 2).
-func inputFailure(err error) error {
+func inputFailure(err error, relocate ...findings.Relocate) error {
 	var exitErr *opmexit.ExitError
 	if errors.As(err, &exitErr) {
 		return exitErr
 	}
-	printValidationError(err)
+	printValidationError(err, relocate...)
 	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 }

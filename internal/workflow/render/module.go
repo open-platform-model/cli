@@ -54,13 +54,13 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
 			return nil, failed
 		}
-		return nil, inputFailure(err)
+		return nil, inputFailure(err, opts.Relocate)
 	}
 	mod := src.module
 
 	values, err := moduleValues(k, src, opts)
 	if err != nil {
-		return nil, inputFailure(err)
+		return nil, inputFailure(err, opts.Relocate)
 	}
 
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
@@ -78,7 +78,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
 			return nil, failed
 		}
-		printValidationError(err)
+		printValidationError(err, opts.Relocate)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 

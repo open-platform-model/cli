@@ -34,10 +34,9 @@ func TestE2E_InstanceVet_Output(t *testing.T) {
 
 	// Assert grouped shape exists
 	assert.Contains(t, stderr, "render failed: 2 issues")
-	assert.Contains(t, stderr, "field not allowed")
-	assert.Contains(t, stderr, "values.test")
-	assert.Contains(t, stderr, "conflicting values")
-	assert.Contains(t, stderr, "values.media.test")
+	assert.Contains(t, stderr, `values.test: the module has no field "test"`)
+	assert.Contains(t, stderr, "values.media.test: got a string")
+	assert.NotContains(t, stderr, "conflicting values")
 
 	// Anti-regression: Assert flattened shape does NOT exist
 	// (Checking for the literal dash prefix that cue/errors prints when flattened)
@@ -65,9 +64,9 @@ func TestE2E_ModuleVet_Output(t *testing.T) {
 
 	// Assert grouped shape exists
 	assert.Contains(t, stderr, "values do not satisfy #config: 2 issues")
-	assert.Contains(t, stderr, "field not allowed")
-	assert.Contains(t, stderr, "values.test")
-	assert.Contains(t, stderr, "conflicting values")
+	assert.Contains(t, stderr, `values.test: the module has no field "test"`)
+	assert.Contains(t, stderr, "values.media.test: got a string")
+	assert.NotContains(t, stderr, "conflicting values")
 
 	// Anti-regression: Assert flattened shape does NOT exist
 	assert.NotContains(t, stderr, "ERRO values do not satisfy #config: - ")
@@ -135,8 +134,7 @@ func TestE2E_ModuleVet_OpenDebugValues(t *testing.T) {
 
 	// Assert the standard grouped block names the incomplete field
 	assert.Contains(t, stderr, "values do not satisfy #config: 1 issue")
-	assert.Contains(t, stderr, "incomplete value int")
-	assert.Contains(t, stderr, "values.replicas")
+	assert.Contains(t, stderr, "values.replicas: missing value, want int")
 	assert.Contains(t, stderr, "> module.cue:")
 
 	// Anti-regression: the retired per-input pre-check's wording is gone
@@ -171,7 +169,7 @@ func TestE2E_ModuleVet_OpenDebugValuesRefusedAtSynthesis(t *testing.T) {
 	require.True(t, errors.As(err, &exitErr))
 	assert.Equal(t, 2, exitErr.ExitCode())
 	assert.Contains(t, stderr, "Module config valid")
-	assert.Contains(t, stderr, "incomplete value")
+	assert.Contains(t, stderr, "values: no values were given")
 	assert.NotContains(t, stderr, "Module valid (")
 }
 

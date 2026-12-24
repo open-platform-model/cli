@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/cueedit"
@@ -257,7 +259,7 @@ func statedVersion(ctx context.Context, k *kernel.Kernel, dir string) (string, e
 	}
 	mod, err := k.AcquireModuleFromDir(ctx, dir)
 	if err != nil {
-		return "", refuse(fmt.Sprintf("tree does not load: %v", err))
+		return "", refuse(findings.Wrap("tree does not load", err).Error())
 	}
 	version := ""
 	if mod.Metadata != nil {

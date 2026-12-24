@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/config"
@@ -40,6 +42,9 @@ type Values struct {
 	// Source is the merged map as one kernel values source, attributed to
 	// where it came from.
 	Source kernel.Source
+	// Relocate moves the findings of a render of Source to the file or the
+	// record that set each field.
+	Relocate findings.Relocate
 }
 
 // MergeValues layers the -f files, in order, over the recorded values
@@ -51,11 +56,13 @@ func MergeValues(in ValuesInput) (*Values, error) {
 	k := config.NewKernel(in.Registry)
 	merged := map[string]any{}
 	var origins []string
+	var layers []valuesLayer
 	fromRecord := false
 	if !in.Reset && len(in.Recorded) > 0 {
 		merged = deepMerge(merged, normalize(in.Recorded))
 		fromRecord = true
-		origins = append(origins, fmt.Sprintf("values recorded on %s/%s", ControllerNamespace, ControllerInstanceName))
+		origins = append(origins, recordedName())
+		layers = append(layers, valuesLayer{name: recordedName(), contents: merged})
 	}
 	for _, f := range in.Files {
 		m, err := loadValuesFile(k, f)
@@ -64,6 +71,7 @@ func MergeValues(in ValuesInput) (*Values, error) {
 		}
 		merged = deepMerge(merged, m)
 		origins = append(origins, f)
+		layers = append(layers, valuesLayer{name: f, file: true, contents: m})
 	}
 
 	data, err := json.Marshal(map[string]any{"values": merged})
@@ -78,6 +86,7 @@ func MergeValues(in ValuesInput) (*Values, error) {
 		Merged:     merged,
 		FromRecord: fromRecord,
 		Source:     kernel.Source{Origin: origin, Data: data},
+		Relocate:   relocate(origin, layers),
 	}, nil
 }
 
@@ -86,11 +95,11 @@ func MergeValues(in ValuesInput) (*Values, error) {
 func loadValuesFile(k *kernel.Kernel, path string) (map[string]any, error) {
 	src, err := valuesFileSource(k, path)
 	if err != nil {
-		return nil, err
+		return nil, findings.Wrap(fmt.Sprintf("values file %q does not load", path), err)
 	}
 	raw, err := k.SourceJSON(src)
 	if err != nil {
-		return nil, fmt.Errorf("values file %q is not concrete: %w", path, err)
+		return nil, findings.Wrap(fmt.Sprintf("values file %q is not concrete", path), err)
 	}
 	if raw == nil {
 		return map[string]any{}, nil

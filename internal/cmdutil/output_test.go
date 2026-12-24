@@ -2,7 +2,6 @@ package cmdutil
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -65,11 +64,10 @@ func TestPrintValidationError_KernelErrorGroupsPositions(t *testing.T) {
 
 	assert.Contains(t, logs, "values do not satisfy #config: 2 issues")
 	assert.NotContains(t, logs, "values do not satisfy #config: - ", "the flattened one-line-per-error shape must not appear")
-	assert.Contains(t, details, "field not allowed")
-	assert.Contains(t, details, "values.test")
+	assert.Contains(t, details, `values.test: the module has no field "test"`)
 	assert.Contains(t, details, "> values.cue:2:2", "the disallowed field is attributed to the source's origin")
-	assert.Contains(t, details, "conflicting values")
-	assert.Contains(t, details, "values.media.test")
+	assert.Contains(t, details, "values.media.test: got")
+	assert.NotContains(t, details, "conflicting values", "CUE's own words are not printed")
 }
 
 func TestPrintValidationError_ValidationError(t *testing.T) {
@@ -105,63 +103,6 @@ func TestPrintValidationError_GenericError(t *testing.T) {
 	assert.Contains(t, got, "something went wrong", "should contain error message")
 }
 
-func TestFormatUnresolvedDemands(t *testing.T) {
-	demands := []liberrors.UnresolvedDemand{
-		{
-			Component:    "web",
-			FQN:          "opmodel.dev/catalogs/opm/resources/container@v1beta1",
-			Kind:         "resource",
-			Alternatives: []string{"opmodel.dev/catalogs/opm/resources/container@v2"},
-		},
-		{
-			Component: "api",
-			FQN:       "opmodel.dev/catalogs/opm/traits/expose@v1beta1",
-			Kind:      "trait",
-		},
-	}
-
-	got := FormatUnresolvedDemands(demands)
-	assert.Contains(t, got, `component "web": unresolved resource demand "opmodel.dev/catalogs/opm/resources/container@v1beta1"`)
-	assert.Contains(t, got, "implemented at: opmodel.dev/catalogs/opm/resources/container@v2")
-	assert.Contains(t, got, `component "api": unresolved trait demand`)
-	assert.Contains(t, got, "nothing on this platform implements this contract")
-}
-
-// TestFormatUnresolvedDemands_DefinedByNamesTheCatalog covers the arm the row
-// could not previously express: the demanded contract IS defined by an
-// enabled catalog and implemented by nothing, which is a different situation
-// from a contract no enabled catalog defines at all.
-func TestFormatUnresolvedDemands_DefinedByNamesTheCatalog(t *testing.T) {
-	got := FormatUnresolvedDemands([]liberrors.UnresolvedDemand{
-		{
-			Component: "api",
-			FQN:       "opmodel.dev/catalogs/opm/traits/backup@v1alpha1",
-			Kind:      "trait",
-			DefinedBy: "opmodel.dev/catalogs/opm@v4",
-		},
-		{
-			Component:    "web",
-			FQN:          "opmodel.dev/catalogs/opm/resources/container@v1beta1",
-			Kind:         "resource",
-			Alternatives: []string{"opmodel.dev/catalogs/opm/resources/container@v2"},
-			DefinedBy:    "opmodel.dev/catalogs/opm@v4",
-		},
-		{
-			Component: "worker",
-			FQN:       "example.com/catalogs/other/traits/mesh@v1",
-			Kind:      "trait",
-		},
-	})
-
-	assert.Contains(t, got, `  defined by "opmodel.dev/catalogs/opm@v4", implemented by nothing on this platform`)
-	// A row that also carries alternatives keeps the actionable line and
-	// gains the catalog beside it.
-	assert.Contains(t, got, "  defined by \"opmodel.dev/catalogs/opm@v4\"\n  implemented at: opmodel.dev/catalogs/opm/resources/container@v2")
-	// A row no enabled catalog defines keeps today's wording, naming no
-	// catalog.
-	assert.Contains(t, got, "  nothing on this platform implements this contract")
-}
-
 func TestPrintValidationError_RoutesUnresolvedDemands(t *testing.T) {
 	// The aggregate stays reachable through wrapping, as the compile path
 	// delivers it; the typed branch must not panic and must not fall through
@@ -169,25 +110,8 @@ func TestPrintValidationError_RoutesUnresolvedDemands(t *testing.T) {
 	wrapped := fmt.Errorf("compiling instance: %w",
 		&liberrors.UnresolvedDemandsError{Demands: []liberrors.UnresolvedDemand{{Component: "web", FQN: "x@v1", Kind: "resource"}}})
 
-	var demandsErr *liberrors.UnresolvedDemandsError
-	require.True(t, errors.As(wrapped, &demandsErr))
-	assert.NotPanics(t, func() { PrintValidationError("validation failed", wrapped) })
-}
+	logs, details := captureOutput(t, func() { PrintValidationError("validation failed", wrapped) })
 
-// TestFormatUnresolvedDemands_CollidingNamesTheEntries covers a demand on a
-// contract key more than one enabled registry entry defines: the row carries
-// no defining catalog, and "nothing implements" would be false, so it names
-// the entries defining the key.
-func TestFormatUnresolvedDemands_CollidingNamesTheEntries(t *testing.T) {
-	got := FormatUnresolvedDemands([]liberrors.UnresolvedDemand{
-		{
-			Component: "web",
-			FQN:       "opmodel.dev/catalogs/opm/resources/container@v1beta1",
-			Kind:      "resource",
-			Colliding: []string{"opmodel.dev/catalogs/opm@v4", "testing.opmodel.dev/catalogs/opm-shadow@v1"},
-		},
-	})
-
-	assert.Contains(t, got, "  defined by more than one enabled registry entry: opmodel.dev/catalogs/opm@v4, testing.opmodel.dev/catalogs/opm-shadow@v1")
-	assert.NotContains(t, got, "nothing on this platform implements this contract")
+	assert.Contains(t, logs, "validation failed: 1 issue")
+	assert.Contains(t, details, `components.web: needs the resource "x@v1"`)
 }

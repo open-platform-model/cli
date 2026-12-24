@@ -210,6 +210,15 @@ Also new:
 - Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
 - `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
 
+Error texts changed. Check any script that reads the text of an error.
+
+- **A refused value, a module or a platform that does not load, and a failed render print findings.** After a header with the count, each problem is one sentence that starts with the field, such as `values.replicas: got string "three", want int`, then your file and line, then at most one place in a module. The CUE message, its internal paths and its long list of positions are gone.
+- **A value of a secret field is never printed,** with `--verbose` too.
+- **The line about `values.cue` moved into the finding:** a `-f` file that conflicts says "one values file adds to another and cannot override it".
+- **A refused demand of a component** reads `components.db: needs the trait ...`, not `unresolved trait demand`.
+- **`opm controller install` names the file and line of a refused value,** or says that it is a recorded value.
+- The Go functions `GroupedErrorsFromError` and `GroupedError` of `pkg/errors` are deprecated. The CLI no longer uses them.
+
 The output changed too. Check these if a script of yours reads it.
 
 - **A publish dry run says `GO (dry run)`** and that nothing was pushed. It no longer says that it is pushing.
