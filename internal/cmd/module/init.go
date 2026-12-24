@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cueedit"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/publish"
@@ -40,6 +41,12 @@ SemVer pins the exact tag, and no suffix takes the template's default major.
 Scaffolding requires the registry once for an uncached template; after any
 successful fetch, CUE's module cache serves repeats offline. No template is
 embedded in the binary.
+
+The last segment of the module path is the module's name. It is refused when
+it is a CUE keyword, is "identity" or has more than 63 characters. The
+scaffold starts at version 0.1.0 on @v0, else at <major>.0.0. Without --dir,
+init does not create a module inside a current directory that holds an OPM
+module, or whose cue.mod already names that path.
 
 Run against a directory that already holds a module, init detects a missing
 or disagreeing cue.mod module line or identity package, shows exactly what
@@ -140,6 +147,10 @@ func runModuleInit(c *cobra.Command, cfg *config.GlobalConfig, args []string, fl
 		templateRef = scaffold.DefaultTemplate
 	}
 
+	if err := refuseNesting(flags.dir, pathArg, targetDir); err != nil {
+		return err
+	}
+
 	return runScaffold(c, cfg, pathArg, templateRef, targetDir)
 }
 
@@ -217,6 +228,28 @@ func moduleish(dir string) bool {
 		}
 	}
 	return false
+}
+
+// refuseNesting refuses to scaffold into a directory below an OPM module:
+// without --dir the new module goes into the current directory, which then
+// must not be one. A plain CUE module of another path, such as the top of a
+// monorepo, is no obstacle.
+func refuseNesting(dirFlag, pathArg, targetDir string) error {
+	if dirFlag != "" {
+		return nil
+	}
+	// A module that lost its identity file still states its path in cue.mod.
+	if declared, err := cueedit.ReadCueModModule("."); err == nil && declared == pathArg {
+		return cmdutil.ValidationError(
+			fmt.Sprintf("the current directory already is %s; %s would be a second copy inside it", pathArg, targetDir),
+			fmt.Sprintf("To repair this module:  opm mod init %s --dir .", pathArg))
+	}
+	if _, err := os.Stat(filepath.Join("identity", "identity.cue")); err != nil {
+		return nil //nolint:nilerr // no identity file: not an OPM module
+	}
+	return cmdutil.ValidationError(
+		fmt.Sprintf("the current directory already holds a module; %s would be a second module inside it", targetDir),
+		fmt.Sprintf("To repair this module:  opm mod init %s --dir .\n  To create another one here all the same:  --dir %s", pathArg, targetDir))
 }
 
 // runScaffold is the fetch-and-re-identify path.

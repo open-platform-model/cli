@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"cuelang.org/go/cue/token"
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/module"
 
@@ -21,9 +22,23 @@ import (
 	"github.com/open-platform-model/cli/internal/publish"
 )
 
-// InitialVersion is the version every scaffold starts at, written in the
-// defaulted form so release automation owns it from the first commit (enhancement 0011).
+// InitialVersion is the version a scaffold on a @v0 path starts at, written in
+// the defaulted form so release automation owns it from the first commit
+// (enhancement 0011).
 const InitialVersion = "0.1.0"
+
+// initialVersionOf is the version a scaffold of modulePath starts at: a version
+// within the path's major, which is what vet and publish require.
+func initialVersionOf(modulePath string) string {
+	_, major, _ := strings.Cut(modulePath, "@")
+	if major == "v0" {
+		return InitialVersion
+	}
+	return strings.TrimPrefix(major, "v") + ".0.0"
+}
+
+// maxNameLength is core's limit on metadata.name.
+const maxNameLength = 63
 
 // modulePathRE is the shape a new module path must have: a dotted first
 // segment (what makes it a module path rather than a bare word), at least one
@@ -42,8 +57,19 @@ func ValidateNewModulePath(path string) error {
 	if !modulePathRE.MatchString(path) {
 		return fmt.Errorf("module path %q must be <domain>/<...>/<name>@v<major> (e.g. example.com/modules/my_app@v0)", path)
 	}
-	if leaf := Leaf(path); !packageNameRE.MatchString(leaf) {
+	leaf := Leaf(path)
+	switch {
+	case !packageNameRE.MatchString(leaf):
 		return fmt.Errorf("module path leaf %q must be snake_case starting with a letter — it becomes the module's package name and metadata.name", leaf)
+	case token.Lookup(leaf).IsKeyword():
+		return fmt.Errorf("module path leaf %q is a CUE keyword and cannot be a package name; choose another name", leaf)
+	case leaf == "identity":
+		return fmt.Errorf(`module path leaf "identity" is taken: every module has an "identity" package; choose another name`)
+	case len(leaf) > maxNameLength:
+		return fmt.Errorf("module name %q is %d characters long; a module name has at most %d characters", leaf, len(leaf), maxNameLength)
+	}
+	if _, major, _ := strings.Cut(path, "@v"); len(major) > 1 && major[0] == '0' {
+		return fmt.Errorf("module path %q has a major with a leading zero; write @v%s", path, strings.TrimLeft(major[:len(major)-1], "0")+major[len(major)-1:])
 	}
 	return nil
 }
@@ -210,7 +236,7 @@ func Reidentify(dir, oldPath, newPath string) error {
 	if _, err := cueedit.SetIdentityModulePath(dir, newPath); err != nil {
 		return fmt.Errorf("re-identifying identity ModulePath: %w", err)
 	}
-	if _, err := cueedit.SetIdentityVersion(dir, InitialVersion); err != nil {
+	if _, err := cueedit.SetIdentityVersion(dir, initialVersionOf(newPath)); err != nil {
 		return fmt.Errorf("resetting identity Version: %w", err)
 	}
 	if _, err := cueedit.RewriteSelfImports(dir, oldPath, newPath); err != nil {
@@ -302,7 +328,7 @@ func assertDerives(ctx context.Context, k *kernel.Kernel, dir, newPath string) e
 	// modulePath.
 	for _, c := range []struct{ field, got, want string }{
 		{"modulePath", mod.Metadata.ModulePath, newPath},
-		{"version", mod.Metadata.Version, InitialVersion},
+		{"version", mod.Metadata.Version, initialVersionOf(newPath)},
 	} {
 		if c.got != c.want {
 			return &RefusalError{publish.Refusal{

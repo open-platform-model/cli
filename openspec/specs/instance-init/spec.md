@@ -347,3 +347,12 @@ When the module file of the selected release lists `opmodel.dev/core` at several
 
 - **WHEN** the module file of the selected release lists no `opmodel.dev/core` dependency
 - **THEN** init is refused with a message that names the module version and says that it declares no `opmodel.dev/core` dependency, and no file is written
+
+### Requirement: Init creates the parents of the target directory
+
+`opm instance init` SHALL create the missing parents of the target directory. When init fails, it SHALL remove the parents that it created and that are empty.
+
+#### Scenario: A nested directory
+
+- **WHEN** `--dir deploy/web` is given and `deploy` does not exist
+- **THEN** the package is written to `deploy/web`

@@ -107,7 +107,7 @@ func resolveRepairPath(argPath, idPath, cueModPath, dir string) (string, error) 
 				{"cue.mod", cueModPath, filepath.Join("cue.mod", "module.cue")},
 			},
 			Consequence: "Repair aligns the tree to one identity; picking a side here would invent\nthe answer.",
-			Action:      fmt.Sprintf("State which is right:  opm mod init %s", orPlaceholder(idPath)),
+			Action:      fmt.Sprintf("State which is right:  opm mod init %s --dir %s", orPlaceholder(idPath), shellQuote(dir)),
 		}}
 	case idPath != "":
 		return idPath, nil
@@ -117,7 +117,7 @@ func resolveRepairPath(argPath, idPath, cueModPath, dir string) (string, error) 
 		return "", &RefusalError{publish.Refusal{
 			Headline:    fmt.Sprintf("%s states no module path anywhere", dir),
 			Consequence: "Repair writes structure; only you supply identity. There is nothing\nin this tree to align to.",
-			Action:      "Pass the path:  opm mod init <module-path>",
+			Action:      fmt.Sprintf("Pass the path:  opm mod init <module-path> --dir %s", shellQuote(dir)),
 		}}
 	}
 }
@@ -127,6 +127,15 @@ func orPlaceholder(s string) string {
 		return "<module-path>"
 	}
 	return s
+}
+
+// shellQuote quotes an argument of a command in a hint when a shell would not
+// take it as one word.
+func shellQuote(arg string) string {
+	if !strings.ContainsAny(arg, " \t'\"$`\\&;|<>()*?") {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }
 
 // planCueMod plans the cue.mod half: create it when absent, realign its
