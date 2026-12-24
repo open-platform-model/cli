@@ -109,3 +109,12 @@ The CLI SHALL take the not-held decision from the library's typed fetch classifi
 
 - **WHEN** the check decides whether the registry holds the named version
 - **THEN** the CLI SHALL take the not-held decision from the library's typed fetch classification and SHALL NOT match the registry error's message text itself
+
+### Requirement: A published build of another kind is a finding
+
+`opm catalog registry check` SHALL report a finding and exit 2 when the fetched build states a `kind` other than `Catalog`.
+
+#### Scenario: A module is checked
+
+- **WHEN** the coordinate names a published module
+- **THEN** the report holds a finding that names both kinds

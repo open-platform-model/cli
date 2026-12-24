@@ -79,7 +79,7 @@ func VetChecks(ctx context.Context, opts Options) (*Plan, *module.Module, error)
 
 	// The evaluable half (enhancement 0011) at vet: no tag argument exists, so the check is
 	// that the declared version's major names the path's.
-	if ver := p.identityField("Version"); ver != nil && ver.State == StateConcrete {
+	if ver := p.identityField("Version"); ver != nil && ver.State == StateConcrete && gateVersionForm(p, ver.Value, ver.Pos) {
 		p.Tag = "v" + ver.Value
 		p.TagSource = "the artifact's own Version"
 		gateTagMajor(p)
@@ -87,7 +87,8 @@ func VetChecks(ctx context.Context, opts Options) (*Plan, *module.Module, error)
 
 	gateCueModAgreement(p, a)
 	gateDerivation(p, a)
-	gateKernelLoad(ctx, p, opts)
+	gateKernelLoad(ctx, p, opts, nil)
+	gateKind(p, a)
 
 	return p, mod, nil
 }
