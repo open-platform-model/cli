@@ -60,7 +60,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	// Without values of the caller's, the findings are about the module's
 	// debugValues, and point into the module.
-	relocate := RelocateFor(mod, src.valuesOrigin, len(opts.Values)+len(opts.ValuesFiles) > 0, opts.Relocate)
+	relocate := RelocateFor(mod, src.valuesOrigin, src.dir(), len(opts.Values)+len(opts.ValuesFiles) > 0, opts.Relocate)
 
 	values, err := moduleValues(k, src, opts)
 	if err != nil {
@@ -198,6 +198,14 @@ type acquiredModule struct {
 	moduleRoot string
 	// local marks a module read from disk (local render provenance).
 	local bool
+}
+
+// dir is the module's own directory, "" for a published module.
+func (a *acquiredModule) dir() string {
+	if !a.local {
+		return ""
+	}
+	return a.valuesOrigin
 }
 
 // acquireModule acquires the module through the kernel's shape gate, from

@@ -177,7 +177,7 @@ func runVetModuleOnly(ctx context.Context, cfg *config.GlobalConfig, modulePath 
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 
-	relocate := render.RelocateFor(mod, modulePath, len(rf.Values) > 0, nil)
+	relocate := render.RelocateFor(mod, modulePath, modulePath, len(rf.Values) > 0, nil)
 	if err := validateVetValues(k, mod, modName, sources, len(rf.Values) > 0, relocate); err != nil {
 		return err
 	}

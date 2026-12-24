@@ -15,20 +15,21 @@ import (
 // RelocateFor is how to point the findings about the values of a module: given
 // holds the caller's own relocation, and ownValues says that the caller gave
 // values. Without them the findings are about the module's debugValues, read
-// under origin.
-func RelocateFor(mod *module.Module, origin string, ownValues bool, given findings.Relocate) findings.Relocate {
+// under origin. dir is the module's own directory, "" for a published module.
+func RelocateFor(mod *module.Module, origin, dir string, ownValues bool, given findings.Relocate) findings.Relocate {
 	if ownValues {
 		return given
 	}
-	return DebugValuesRelocate(mod, filepath.Join(origin, "debugValues"))
+	return DebugValuesRelocate(mod, filepath.Join(origin, "debugValues"), dir)
 }
 
 // DebugValuesRelocate points the findings about a module's debugValues at the
 // field in the module's own file. They are checked as a source printed from
 // the module, under the name origin, which is no file the author has. A
-// position there is moved to the field, and dropped where the file cannot be
-// told, as for a published module.
-func DebugValuesRelocate(mod *module.Module, origin string) findings.Relocate {
+// position there is moved to the field, when the field is written in a file
+// inside dir, and dropped otherwise. A published module has no dir: its files,
+// and those of the modules it imports, are in the CUE cache.
+func DebugValuesRelocate(mod *module.Module, origin, dir string) findings.Relocate {
 	return func(f *liberrors.Finding) {
 		kept := make([]liberrors.Position, 0, len(f.Positions))
 		printed := false
@@ -40,7 +41,7 @@ func DebugValuesRelocate(mod *module.Module, origin string) findings.Relocate {
 			kept = append(kept, p)
 		}
 		f.Positions = kept
-		if !printed {
+		if !printed || dir == "" {
 			return
 		}
 		path := cue.ParsePath(f.Path)
@@ -57,15 +58,32 @@ func DebugValuesRelocate(mod *module.Module, origin string) findings.Relocate {
 			if !at.IsValid() {
 				continue
 			}
-			if _, err := os.Stat(at.Filename()); err != nil {
+			file, ok := fileInside(dir, at.Filename())
+			if !ok {
 				continue
-			}
-			file, err := filepath.Abs(at.Filename())
-			if err != nil {
-				return
 			}
 			f.Positions = append([]liberrors.Position{{File: file, Line: at.Line(), Column: at.Column()}}, f.Positions...)
 			return
 		}
 	}
+}
+
+// fileInside is the absolute path of file, when it is a file inside dir.
+func fileInside(dir, file string) (string, bool) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", false
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return "", false
+	}
+	return abs, true
 }
