@@ -1,10 +1,16 @@
 package cmdutil
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/open-platform-model/cli/internal/config"
+	"github.com/open-platform-model/cli/internal/cuemod/cuemodtest"
 )
 
 func TestNamedIn(t *testing.T) {
@@ -22,4 +28,19 @@ func TestNamedIn(t *testing.T) {
 	} {
 		assert.Equal(t, tc.want, namedIn(errors.New(tc.text), modules), tc.text)
 	}
+}
+
+// The failure that led to the question stays in the message of a refusal.
+func TestDeniedError_KeepsTheCause(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	cfg := &config.GlobalConfig{Registry: cuemodtest.StatusRegistry(t, http.StatusForbidden)}
+	cause := errors.New("module.cue:3:8: cannot find package")
+
+	err := DeniedError(context.Background(), cfg, cause, "example.com/dep@v0")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, cause)
+	assert.Contains(t, err.Error(), "module.cue:3:8: cannot find package")
+	assert.Contains(t, err.Error(), "the registry refused access to example.com/dep@v0")
 }
