@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.0.4
+    module.opmodel.dev/version: 1.0.5
   name: transformerregistrations.opmodel.dev
 spec:
   group: opmodel.dev
@@ -145,6 +145,25 @@ spec:
                   resolved, its Provides re-derived equal, and no other instance holds
                   the same provider.
                 type: boolean
+              acceptedCatalog:
+                description: |-
+                  acceptedCatalog is the catalog build that the Platform uses for this
+                  claim while it is active: the one of its last acceptance. An edit of
+                  spec.catalog or spec.version does not move it until the edit is accepted.
+                  It is absent when the claim is not accepted, and on a claim accepted
+                  before the controller recorded it, until that claim is accepted again.
+                properties:
+                  catalog:
+                    description: catalog is the catalog's major-suffixed CUE module
+                      path.
+                    type: string
+                  version:
+                    description: version is the build, a bare SemVer string.
+                    type: string
+                required:
+                - catalog
+                - version
+                type: object
               active:
                 description: |-
                   active reports whether an accepted claim's provider is serving. An
