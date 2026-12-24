@@ -92,6 +92,16 @@ type Request struct {
 	K8sClient *kubernetes.Client
 	Log       *log.Logger
 	Options   Options
+
+	// Providers acquires what the provider upgrade check judges a rendered
+	// TransformerRegistration against. The two apply commands set it; nil
+	// skips the check, for `opm controller install`, whose render holds no
+	// claim.
+	Providers ProviderSources
+
+	// omitRequiredContracts is set when the installed ModuleInstance CRD has
+	// no status.requiredContracts.
+	omitRequiredContracts bool
 }
 
 func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orchestration for apply flow spans gates, apply, prune, and CR spec+status writes
@@ -126,11 +136,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// Pre-apply gates 1-3 (cluster probes). Skipped entirely on dry-run — they
 	// exist to protect writes, and a dry-run writes nothing (enhancement 0006).
 	if !dryRun {
-		if err := RunClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling); err != nil {
+		recordsContracts, err := runClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling)
+		if err != nil {
 			// Not Printed: the gates return bare errors without logging, so
 			// claiming otherwise makes a missing CRD exit silently.
 			return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 		}
+		req.omitRequiredContracts = !recordsContracts
 	}
 
 	// Ownership has to be resolved on dry-run too: with no record the resolver
@@ -235,6 +247,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// Nothing is left to apply: a closing line says so, since no summary
 	// and no success line follows an apply of nothing.
 	allLetGo := len(guard.LetGo) > 0 && len(applyResources) == 0
+
+	// Gate 7: the provider upgrade check over the objects the apply sends and
+	// the recorded ones the render dropped. Last, because it is the only gate
+	// that fetches from a registry.
+	if err := checkProviders(ctx, req, applyResources, staleSet, instanceLog); err != nil {
+		return err
+	}
 
 	// The first write of the apply: every check that can refuse has passed.
 	if err := ensureNamespace(ctx, req.K8sClient, namespace, createNamespace && !dryRun, instanceLog); err != nil {
@@ -514,17 +533,25 @@ func logLeftBehind(protected []k8sinventory.Entry, instanceLog *log.Logger) {
 // presence, CRD field floor, controller-version ceiling. skipCeiling skips the
 // last, for the controller's own install only (Options.SkipControllerCeiling).
 func RunClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) error {
+	_, err := runClusterGates(ctx, client, skipCeiling)
+	return err
+}
+
+// runClusterGates is RunClusterGates that also reports whether the
+// ModuleInstance CRD has status.requiredContracts, from the field floor's read.
+func runClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) (recordsContracts bool, err error) {
 	if err := inventory.GateCRDPresent(ctx, client); err != nil {
-		return err
+		return false, err
 	}
-	if err := inventory.GateCRDFieldFloor(ctx, client); err != nil {
-		return err
+	recordsContracts, err = inventory.ReadCRDFieldFloor(ctx, client)
+	if err != nil {
+		return false, err
 	}
 	if skipCeiling {
 		output.Debug("controller-version ceiling skipped: the controller's own install checks its target instead")
-		return nil
+		return recordsContracts, nil
 	}
-	return inventory.GateControllerVersionCeiling(ctx, client, version.Version)
+	return recordsContracts, inventory.GateControllerVersionCeiling(ctx, client, version.Version)
 }
 
 // namespaceToCreate reports whether --create-namespace has a namespace to
@@ -659,6 +686,13 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 	}
 	if statusInput.InstanceUUID == "" {
 		statusInput.InstanceUUID = instanceID
+	}
+	switch {
+	case !req.omitRequiredContracts:
+		statusInput.RequiredContracts = append([]string{}, result.RequiredContracts...)
+	case len(result.RequiredContracts) > 0:
+		instanceLog.Warn("the ModuleInstance CRD has no status.requiredContracts, so the contracts this instance requires are not recorded " +
+			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
 	}
 
 	if err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput); err != nil {

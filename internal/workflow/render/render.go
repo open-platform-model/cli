@@ -375,6 +375,8 @@ func newResult(env *renderEnv, out *kernel.RenderResult, renderDigest string, va
 		Values:       values,
 		SourceLocal:  sourceLocal,
 		Skipped:      out.Diagnostics.Skipped,
+
+		RequiredContracts: out.Diagnostics.RequiredContracts,
 	}
 }
 
