@@ -248,9 +248,10 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// and no success line follows an apply of nothing.
 	allLetGo := len(guard.LetGo) > 0 && len(applyResources) == 0
 
-	// Gate 7: the provider upgrade check over the objects the apply sends.
-	// Last, because it is the only gate that fetches from a registry.
-	if err := checkProviders(ctx, req, applyResources, instanceLog); err != nil {
+	// Gate 7: the provider upgrade check over the objects the apply sends and
+	// the recorded ones the render dropped. Last, because it is the only gate
+	// that fetches from a registry.
+	if err := checkProviders(ctx, req, applyResources, staleSet, instanceLog); err != nil {
 		return err
 	}
 

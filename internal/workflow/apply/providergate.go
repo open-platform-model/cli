@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	libplatform "github.com/open-platform-model/library/opm/platform"
 	"github.com/open-platform-model/library/opm/registration"
 
@@ -30,30 +31,43 @@ import (
 // read the check needs and the warning for it is already out.
 var errSkipProviderCheck = errors.New("provider check skipped")
 
-// checkProviders is the provider upgrade gate: it judges every rendered
-// TransformerRegistration that differs from the stored one before the apply
-// writes anything, with the rules the controller judges it with afterwards. A
-// claim the apply does not change takes nothing away. It refuses the apply when instances
-// would lose a contract they require, and only warns when nobody would.
+// checkProviders is the provider upgrade gate, run before the apply writes
+// anything. It asks what instances could lose: a recorded claim the render no
+// longer holds, a contract a rendered claim drops, and a rendered claim that
+// the controller would refuse, judged with the controller's own rules. A claim
+// the apply does not change takes nothing away. It refuses the apply when
+// instances would lose a contract they require, and only warns when nobody
+// would.
 //
 // It is a help and not a guard: the cluster can change before the write, and
 // the controller checks every claim again. So a read that RBAC forbids warns
-// and lets the apply go on, while any other failure to reach a verdict stops
-// it. Refused registry credentials are no verdict either: the user's login says
-// nothing about the controller's. A render without a claim reads nothing.
-func checkProviders(ctx context.Context, req Request, resources []*unstructured.Unstructured, instanceLog *log.Logger) error {
+// and lets the apply go on. A verdict that cannot be reached (the registry,
+// the login, the platform) stops the apply only when instances are at risk.
+// Refused credentials are no verdict, because the user's login says nothing
+// about the controller's. An apply that neither renders nor drops a claim
+// reads nothing.
+func checkProviders(ctx context.Context, req Request, resources []*unstructured.Unstructured, stale []k8sinventory.Entry, instanceLog *log.Logger) error {
 	var claims []*unstructured.Unstructured
 	for _, r := range resources {
 		if gvk := r.GroupVersionKind(); gvk.Group == inventory.GroupOpmodel && gvk.Kind == inventory.KindTransformerRegistration {
 			claims = append(claims, r)
 		}
 	}
-	if len(claims) == 0 || req.Providers == nil {
+	var dropped []string
+	for _, e := range stale {
+		if e.Group == inventory.GroupOpmodel && e.Kind == inventory.KindTransformerRegistration {
+			dropped = append(dropped, e.Name)
+		}
+	}
+	if (len(claims) == 0 && len(dropped) == 0) || req.Providers == nil {
 		return nil
 	}
 
 	check := &providerCheck{req: req, log: instanceLog}
 	err := check.load(ctx)
+	for i := 0; err == nil && i < len(dropped); i++ {
+		err = check.checkRemoved(ctx, dropped[i])
+	}
 	for i := 0; err == nil && i < len(claims); i++ {
 		err = check.judge(ctx, claims[i])
 	}
@@ -76,6 +90,8 @@ type providerCheck struct {
 
 	stored []storedClaim
 
+	// recordedErr is why the recorded platform could not be read.
+	recordedErr  error
 	platform     *libplatform.Platform
 	requirements map[string]string
 
@@ -141,7 +157,9 @@ func (c *providerCheck) readPlatform(obj *unstructured.Unstructured) error {
 		Name: obj.GetName(), Generation: obj.GetGeneration(), Spec: spec, Status: status,
 	})
 	if err != nil {
-		return c.noVerdict(opmexit.ExitGeneralError, "", err)
+		// Only the verdict needs the platform, so the claims are still read.
+		c.recordedErr = err
+		return nil //nolint:nilerr // kept for the verdict, which alone reads the platform
 	}
 	if recorded == nil || len(recorded.Entries) == 0 {
 		output.Debug("the Platform records no registry; skipping the provider check")
@@ -169,14 +187,7 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 	claim := readClaim(rendered).Claim
 	name := claim.Name
 
-	var stored storedClaim
-	found := false
-	for i := range c.stored {
-		if c.stored[i].Name == name {
-			stored, found = c.stored[i], true
-			break
-		}
-	}
+	stored, found := c.find(name)
 	if found && unchanged(stored, readClaim(rendered)) {
 		return nil
 	}
@@ -187,11 +198,10 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 		}
 	}
 
-	verdict, err := c.verdict(ctx, claim)
-	if err != nil || verdict.Accepted {
-		return err
+	verdict, unreached := c.verdict(ctx, claim)
+	if unreached == nil && verdict.Accepted {
+		return nil
 	}
-	said := fmt.Sprintf("TransformerRegistration %q (%s): %s", name, verdict.Reason, verdict.Message)
 
 	// Only a claim the platform takes now has something to lose.
 	var lost []string
@@ -199,12 +209,18 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 		lost = stored.Provides
 	}
 	loss, known, err := c.stranded(ctx, name, lost)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
+	}
+	if unreached != nil {
+		return c.withoutVerdict(name, unreached, loss, known)
+	}
+
+	said := fmt.Sprintf("TransformerRegistration %q (%s): %s", name, verdict.Reason, verdict.Message)
+	switch {
 	case !known:
 		c.log.Warn(fmt.Sprintf("the controller would refuse %s. Could not check whether instances require what the platform would lose: %s; apply goes on",
-			said, forbiddenList(inventory.ResourceModuleInstances, "in all namespaces")))
+			said, instancesDenied))
 	case len(loss.Instances) > 0:
 		return c.refuse(fmt.Sprintf("the controller would refuse %s", said),
 			fmt.Sprintf("%d instance(s) would lose their provider of %s: %s",
@@ -214,6 +230,57 @@ func (c *providerCheck) judge(ctx context.Context, rendered *unstructured.Unstru
 		c.log.Warn(fmt.Sprintf("the controller will refuse %s. No instance loses a provider, so apply goes on", said))
 	}
 	return nil
+}
+
+// withoutVerdict is a claim that could not be judged. That stops the apply
+// only when instances would be at risk if the controller refused it.
+func (c *providerCheck) withoutVerdict(name string, unreached *noAnswer, loss registration.Loss, known bool) error {
+	switch {
+	case !known:
+		c.log.Warn(fmt.Sprintf("could not check TransformerRegistration %q: %v. Could not check whether instances require what the platform would lose: %s; "+
+			"apply goes on, and the controller checks the registration after the apply",
+			name, unreached.cause, instancesDenied))
+	case len(loss.Instances) > 0:
+		return c.noVerdict(unreached.code, name, unreached.cause)
+	default:
+		c.log.Warn(fmt.Sprintf("could not check TransformerRegistration %q: %v. No instance loses a provider, so apply goes on; "+
+			"the controller checks the registration after the apply", name, unreached.cause))
+	}
+	return nil
+}
+
+// checkRemoved refuses a render that no longer holds a recorded claim whose
+// provides instances require: the claim would keep the old catalog in the
+// platform beside the new software.
+func (c *providerCheck) checkRemoved(ctx context.Context, name string) error {
+	stored, found := c.find(name)
+	if !found || !stored.serves {
+		return nil
+	}
+	loss, known, err := c.stranded(ctx, name, stored.Provides)
+	switch {
+	case err != nil:
+		return err
+	case !known:
+		c.log.Warn(fmt.Sprintf("the render no longer holds TransformerRegistration %q. Could not check whether instances require what it provides: %s; apply goes on",
+			name, instancesDenied))
+	case len(loss.Instances) > 0:
+		return c.refuse(
+			fmt.Sprintf("the render no longer holds TransformerRegistration %q, which provides %s", name, strings.Join(loss.Contracts, ", ")),
+			fmt.Sprintf("%d instance(s) still require it: %s", len(loss.Instances), strings.Join(loss.Instances, ", ")),
+			"Keep the registration in the provider's module, or remove those instances first")
+	}
+	return nil
+}
+
+// find is the stored claim of the name.
+func (c *providerCheck) find(name string) (storedClaim, bool) {
+	for i := range c.stored {
+		if c.stored[i].Name == name {
+			return c.stored[i], true
+		}
+	}
+	return storedClaim{}, false
 }
 
 // unchanged reports that the rendered claim names what the stored one names, so
@@ -235,7 +302,7 @@ func (c *providerCheck) checkDropped(ctx context.Context, stored storedClaim, re
 		return err
 	case !known:
 		c.log.Warn(fmt.Sprintf("TransformerRegistration %q would stop providing %s. Could not check whether instances require it: %s; apply goes on",
-			rendered.Name, strings.Join(dropped, ", "), forbiddenList(inventory.ResourceModuleInstances, "in all namespaces")))
+			rendered.Name, strings.Join(dropped, ", "), instancesDenied))
 	case len(loss.Instances) > 0:
 		return c.refuse(
 			fmt.Sprintf("TransformerRegistration %q would stop providing %s", rendered.Name, strings.Join(loss.Contracts, ", ")),
@@ -247,33 +314,37 @@ func (c *providerCheck) checkDropped(ctx context.Context, stored storedClaim, re
 
 // verdict is the controller's judgement of the claim, asked before it is
 // stored. The claim's catalog and the platform are fetched here.
-func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (registration.Verdict, error) {
+func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (registration.Verdict, *noAnswer) {
 	cat, err := c.req.Providers.Catalog(ctx, claim.Catalog, claim.Version)
 	if err != nil {
 		if cuemod.IsUnauthorized(err) {
-			return registration.Verdict{}, c.refusedLogin(claim.Name, c.req.Providers.RegistryHost(claim.Catalog),
+			return registration.Verdict{}, refusedLogin(c.req.Providers.RegistryHost(claim.Catalog),
 				fmt.Errorf("fetching catalog %s at %s", claim.Catalog, claim.Version), err)
 		}
 		if registration.Transient(err) {
-			return registration.Verdict{}, c.noVerdict(opmexit.ExitConnectivityError, claim.Name,
-				fmt.Errorf("fetching catalog %s at %s: %w", claim.Catalog, claim.Version, err))
+			return registration.Verdict{}, &noAnswer{opmexit.ExitConnectivityError,
+				fmt.Errorf("fetching catalog %s at %s: %w", claim.Catalog, claim.Version, err)}
 		}
 		return registration.AcquisitionRefusal(claim, err), nil
 	}
 
+	if c.recordedErr != nil {
+		return registration.Verdict{}, &noAnswer{opmexit.ExitGeneralError, c.recordedErr}
+	}
 	if c.platform == nil {
+		var err error
 		c.platform, c.requirements, err = c.req.Providers.Platform(ctx, c.spec)
 		if err != nil {
 			// The refusal is met somewhere in the dependencies, so no host
 			// is named.
 			if cuemod.IsUnauthorized(err) {
-				return registration.Verdict{}, c.refusedLogin(claim.Name, "", errors.New("building the cluster's platform"), err)
+				return registration.Verdict{}, refusedLogin("", errors.New("building the cluster's platform"), err)
 			}
 			code := opmexit.ExitGeneralError
 			if registration.Transient(err) {
 				code = opmexit.ExitConnectivityError
 			}
-			return registration.Verdict{}, c.noVerdict(code, claim.Name, fmt.Errorf("building the cluster's platform: %w", err))
+			return registration.Verdict{}, &noAnswer{code, fmt.Errorf("building the cluster's platform: %w", err)}
 		}
 	}
 
@@ -291,7 +362,7 @@ func (c *providerCheck) verdict(ctx context.Context, claim registration.Claim) (
 		HeldCatalogs:  c.held,
 	})
 	if err != nil {
-		return registration.Verdict{}, c.noVerdict(opmexit.ExitGeneralError, claim.Name, err)
+		return registration.Verdict{}, &noAnswer{opmexit.ExitGeneralError, err}
 	}
 	return verdict, nil
 }
@@ -316,8 +387,12 @@ func (c *providerCheck) stranded(ctx context.Context, claim string, lost []strin
 				item := &list.Items[i]
 				//nolint:errcheck // a wrong-typed field reads as no demand, as an absent one does
 				requires, _, _ := unstructured.NestedStringSlice(item.Object, "status", "requiredContracts")
+				name := item.GetNamespace() + "/" + item.GetName()
+				if name == c.req.Result.Instance.Namespace+"/"+c.req.Result.Instance.Name {
+					requires = stillRequired(requires, c.req.Result.RequiredContracts)
+				}
 				c.instances = append(c.instances, registration.Instance{
-					Name:     item.GetNamespace() + "/" + item.GetName(),
+					Name:     name,
 					Requires: requires,
 				})
 			}
@@ -328,6 +403,13 @@ func (c *providerCheck) stranded(ctx context.Context, claim string, lost []strin
 		return registration.Loss{}, false, nil
 	}
 	return registration.Stranded(lost, c.instances), true, nil
+}
+
+// stillRequired is the recorded demand of the applied instance that its new
+// render holds too. The provider's own instance loses nothing it stops
+// requiring with this apply, and its new demand is not recorded yet.
+func stillRequired(recorded, rendered []string) []string {
+	return slices.DeleteFunc(slices.Clone(recorded), func(fqn string) bool { return !slices.Contains(rendered, fqn) })
 }
 
 // refuse is the error of a refused apply, a validation error like the other
@@ -357,17 +439,24 @@ func (c *providerCheck) noVerdict(code int, claim string, cause error) error {
 		"cannot check %s before the apply: %w\n%s. Run the command again when the cause is fixed", subject, cause, ending)}
 }
 
+// noAnswer is why a claim could not be judged, with the exit code of the
+// cause.
+type noAnswer struct {
+	code  int
+	cause error
+}
+
 // refusedLogin is no verdict because the registry refused the user's
 // credentials: it names the login command and exits as every refused login
 // does.
-func (c *providerCheck) refusedLogin(claim, host string, op, cause error) error {
+func refusedLogin(host string, op, cause error) *noAnswer {
 	at := ""
 	if host != "" {
 		at = " from " + host
 	}
-	return c.noVerdict(opmexit.ExitPermissionDenied, claim, fmt.Errorf(
+	return &noAnswer{opmexit.ExitPermissionDenied, fmt.Errorf(
 		"registry refused the credentials (authentication or permission): %w%s: %w\n%s",
-		op, at, cause, config.RegistryLoginHint(host)))
+		op, at, cause, config.RegistryLoginHint(host))}
 }
 
 func (c *providerCheck) skippedForbidden(what, verb, resource string) {
@@ -375,10 +464,9 @@ func (c *providerCheck) skippedForbidden(what, verb, resource string) {
 		what, verb, resource, inventory.GroupOpmodel))
 }
 
-// forbiddenList names the list right the check did not have.
-func forbiddenList(resource, scope string) string {
-	return fmt.Sprintf("listing them was denied by RBAC (it needs %q on %s.%s %s)", "list", resource, inventory.GroupOpmodel, scope)
-}
+// instancesDenied names the list right the check did not have.
+const instancesDenied = `listing them was denied by RBAC (it needs "list" on ` +
+	inventory.ResourceModuleInstances + "." + inventory.GroupOpmodel + " in all namespaces)"
 
 // readClaim reads a claim, stored or rendered, as the controller reads it. A
 // wrong-typed or absent field reads as empty.

@@ -646,7 +646,8 @@ func TestProviderGate_NoVerdictGoesOnWhenNothingCanBeLost(t *testing.T) {
 			t.Run(failure+", "+state, func(t *testing.T) {
 				withReleasedCLIVersion(t)
 				logBuf := captureLog(t)
-				all := []*unstructured.Unstructured{defaultPlatform()}
+				all := make([]*unstructured.Unstructured, 0, 1+len(objs))
+				all = append(all, defaultPlatform())
 				for _, o := range objs {
 					all = append(all, o.DeepCopy())
 				}
