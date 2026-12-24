@@ -71,7 +71,7 @@ When the Secret is gone, select by the instance, never by the managed-by label a
 
 ### An earlier first apply stopped part way
 
-When a first apply fails on one resource, it writes no `ModuleInstance`. The next apply finds the resources the first one created and prints the warning. No action is needed: this apply records them.
+Before `opm` 1.2.0, a first apply that failed on one resource wrote no `ModuleInstance`. The next apply finds the resources the first one created and prints the warning. No action is needed: this apply records them. Since 1.2.0 a failed apply records what it applied.
 
 ### The `ModuleInstance` was deleted and its resources were kept
 
