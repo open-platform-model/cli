@@ -38,6 +38,9 @@ func guardProviderDelete(ctx context.Context, client *kubernetes.Client, inv *in
 	if err != nil {
 		return use, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nnothing was deleted", err)}
 	}
+	if use.Unknown != "" {
+		instanceLog.Info("could not check whether this instance is a provider that others use: " + use.Unknown)
+	}
 	if use.Unchecked != "" {
 		instanceLog.Warn("could not check completely whether other instances use this one as a provider: " + use.Unchecked)
 	}
@@ -84,14 +87,16 @@ func deleteCLIOwned(ctx context.Context, client *kubernetes.Client, rsf *cmdutil
 				instanceLog.Info(fmt.Sprintf("would delete TransformerRegistration %q", name))
 			}
 		} else {
-			// The finalizer is removed only when the user asked for it, or
-			// when every instance was checked and none uses the provider.
-			release := flags.ForceProvider || (use.Unchecked == "" && len(use.Users) == 0)
-			var removed []string
-			removed, left = workflowapply.ReleaseClaims(ctx, client, use.Claims, release)
+			removed, stays, err := workflowapply.ReleaseClaims(ctx, client, inv, use.Claims, flags.ForceProvider)
 			for _, name := range removed {
 				instanceLog.Info(output.FormatResourceLine(inventory.KindTransformerRegistration, "", name, output.StatusDeleted))
 			}
+			if err != nil {
+				reportLeftClaims(stays, instanceLog)
+				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf(
+					"%w\nnothing of the instance was deleted and its record was kept; fix the cause and run the command again", err)}
+			}
+			left = stays
 		}
 		// The claims are handled here, so the recorded ones are not deleted a
 		// second time.
@@ -116,15 +121,25 @@ func isHandledClaim(e k8sinventory.Entry, names []string) bool {
 // reportLeftClaims says which registrations stay and how to remove them.
 func reportLeftClaims(left []workflowapply.LeftClaim, instanceLog *log.Logger) {
 	for _, l := range left {
-		if l.Err != nil {
+		switch {
+		case l.NotOwned != "":
+			instanceLog.Warn("TransformerRegistration stays", "name", l.Name, "reason", l.NotOwned)
+			continue
+		case l.Err != nil:
 			instanceLog.Warn("TransformerRegistration stays", "name", l.Name, "error", l.Err)
-		} else {
+		case len(l.Users) > 0:
+			instanceLog.Warn("TransformerRegistration stays: instances started to use it", "name", l.Name, "instances", strings.Join(l.Users, ", "))
+		default:
 			instanceLog.Warn("TransformerRegistration stays until the controller releases it", "name", l.Name)
 		}
+		warning := ""
+		if l.Unchecked || l.Err != nil {
+			warning = "Instances that were not checked may still use this provider; removing the finalizers takes it from them.\n"
+		}
 		output.Details(fmt.Sprintf(
-			"It still names this provider. To remove it, with the right to do so:\n"+
+			"It still names this provider. %sTo remove it, with the right to do so:\n"+
 				"  kubectl delete transformerregistration %s --wait=false\n"+
 				"  kubectl patch transformerregistration %s --type=merge -p '{\"metadata\":{\"finalizers\":null}}'",
-			l.Name, l.Name))
+			warning, l.Name, l.Name))
 	}
 }

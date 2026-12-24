@@ -100,4 +100,4 @@ To delete it anyway, pass `--force-provider`. The instances then have no provide
 
 For an instance that the CLI applies, the command also removes the `TransformerRegistration` that an earlier time under the controller left. That needs `delete` and `patch` on `transformerregistrations.opmodel.dev`. Without them the command says what stays and how to remove it.
 
-If you may not list instances in all namespaces, the command says that it checked only one namespace.
+If you may not list instances in all namespaces, the command says that it checked only one namespace. If you may not read the registration, it says that it could not check whether the instance is a provider. A registration that fails to delete for another reason stops the command: nothing of the instance is deleted.

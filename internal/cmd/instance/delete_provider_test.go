@@ -3,7 +3,9 @@ package instance
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	fakedynamic "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
@@ -30,7 +33,8 @@ const contract = "a.example/contracts/backup@v1"
 func providerClaim() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": inventory.APIVersionModuleInstance, "kind": inventory.KindTransformerRegistration,
-		"metadata": map[string]any{"name": "apps.demo", "finalizers": []any{inventory.ClaimFinalizer}},
+		"metadata": map[string]any{"name": "apps.demo", "finalizers": []any{inventory.ClaimFinalizer},
+			"labels": map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByController}},
 		"spec": map[string]any{
 			"provides":    []any{contract},
 			"providerRef": map[string]any{"name": "demo", "namespace": "apps"},
@@ -182,4 +186,146 @@ func TestSetForceProviderDelete(t *testing.T) {
 	got, err := client.ResourceClient(inventory.ModuleInstanceGVR, "apps").Get(context.Background(), "demo", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, "true", got.GetAnnotations()["opmodel.dev/force-provider-delete"])
+}
+
+func TestDeleteProvider_OtherClaimsAndTheOwnDemandDoNotRefuse(t *testing.T) {
+	elsewhere := providerClaim()
+	require.NoError(t, unstructured.SetNestedField(elsewhere.Object, "someone", "spec", "providerRef", "name"))
+	_, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, nil, elsewhere, consumer())
+	require.NoError(t, err, "the claim names another provider")
+	assert.NotContains(t, writes, "delete transformerregistrations")
+
+	// The instance requires what it provides itself.
+	own := func(c *kubernetes.Client) {
+		mi, err := c.ResourceClient(inventory.ModuleInstanceGVR, "apps").Get(context.Background(), "demo", metav1.GetOptions{})
+		require.NoError(t, err)
+		require.NoError(t, unstructured.SetNestedStringSlice(mi.Object, []string{contract}, "status", "requiredContracts"))
+		_, err = c.ResourceClient(inventory.ModuleInstanceGVR, "apps").Update(context.Background(), mi, metav1.UpdateOptions{})
+		require.NoError(t, err)
+	}
+	_, _, err = providerDelete(t, inventory.OwnerCLI, deleteFlags{}, own, providerClaim())
+	require.NoError(t, err)
+}
+
+func TestDeleteProvider_AClaimOfAnotherOwnerStays(t *testing.T) {
+	claim := providerClaim()
+	claim.SetLabels(map[string]string{opmlabels.ManagedBy: opmlabels.ManagedByController, opmlabels.ModuleInstanceUUID: "uuid-other"})
+	mi := moduleInstanceObj("apps", "demo")
+	require.NoError(t, unstructured.SetNestedField(mi.Object, inventory.OwnerCLI, "spec", "owner"))
+	require.NoError(t, unstructured.SetNestedField(mi.Object, "uuid-1", "status", "instanceUUID"))
+	client, fake := fakeClusterClient(mi, claim)
+	inv, err := inventory.GetRecord(context.Background(), client, "demo", "apps")
+	require.NoError(t, err)
+
+	out := captureOutput(t, func() {
+		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+	})
+
+	assert.Contains(t, out, "uuid-other")
+	for _, a := range fake.Actions() {
+		assert.NotEqual(t, "transformerregistrations", map[bool]string{true: a.GetResource().Resource}[a.GetVerb() == "delete"])
+	}
+}
+
+// Only a denied write of a claim nothing records is a warning; any other
+// failure stops before the software is deleted.
+func TestDeleteProvider_AFailedClaimDeleteStopsTheDelete(t *testing.T) {
+	_, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, func(c *kubernetes.Client) {
+		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("delete", "transformerregistrations",
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewServiceUnavailable("down")
+			})
+	}, providerClaim())
+
+	requireExitCode(t, err, opmexit.ExitConnectivityError)
+	assert.NotContains(t, writes, "delete configmaps")
+	assert.NotContains(t, writes, "delete moduleinstances", "the record is kept")
+}
+
+// An instance that starts to use the provider after the delete was judged
+// keeps the claim held.
+func TestDeleteProvider_UsersAreReadAgainBeforeTheFinalizerIsRemoved(t *testing.T) {
+	lists := 0
+	out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, func(c *kubernetes.Client) {
+		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("list", "moduleinstances",
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				lists++
+				list := &unstructured.UnstructuredList{}
+				if lists > 1 {
+					list.Items = []unstructured.Unstructured{*consumer()}
+				}
+				return true, list, nil
+			})
+		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("delete", "transformerregistrations",
+			func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, nil })
+	}, providerClaim())
+
+	require.NoError(t, err, out)
+	assert.NotContains(t, writes, "patch transformerregistrations")
+	assert.Contains(t, out, "instances started to use it")
+}
+
+func TestDeleteProvider_ADeniedReadIsSaidOnce(t *testing.T) {
+	deny := func(c *kubernetes.Client) {
+		c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("get", "transformerregistrations",
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, forbiddenRead("transformerregistrations", "apps.demo")
+			})
+	}
+	out, _, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, deny)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(out, "could not check whether this instance is a provider"), out)
+}
+
+// controllerDelete runs the delete of a controller-managed provider against a
+// running controller.
+func controllerDelete(t *testing.T, flags deleteFlags, prune, stays bool) (writes []string, err error) {
+	t.Helper()
+	mi := moduleInstanceObj("apps", "demo")
+	require.NoError(t, unstructured.SetNestedField(mi.Object, prune, "spec", "prune"))
+	mi.Object["status"] = map[string]any{
+		"inventory": map[string]any{"revision": int64(1), "entries": []any{
+			map[string]any{"group": "opmodel.dev", "kind": inventory.KindTransformerRegistration, "name": "apps.demo", "v": "v1alpha1"},
+		}},
+		"conditions": []any{map[string]any{"type": "Ready", "status": "False", "reason": "DependentsRemain", "message": "held for other/shop"}},
+	}
+	client, fake := fakeClusterClient(append(runningControllerObjects(), mi, providerClaim(), consumer())...)
+	if stays {
+		fake.PrependReactor("delete", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, nil })
+	}
+	inv, err := inventory.GetRecord(context.Background(), client, "demo", "apps")
+	require.NoError(t, err)
+	flags.SkipConfirm, flags.Timeout = true, 100*time.Millisecond
+	captureOutput(t, func() {
+		err = deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+			inv, nil, nil, func(controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
+	})
+	for _, a := range fake.Actions() {
+		if a.GetResource().Resource == "moduleinstances" && (a.GetVerb() == "patch" || a.GetVerb() == "delete") {
+			writes = append(writes, a.GetVerb())
+		}
+	}
+	return writes, err
+}
+
+func TestDeleteProvider_TheCommandAnnotatesBeforeTheDelete(t *testing.T) {
+	writes, err := controllerDelete(t, deleteFlags{ForceProvider: true}, true, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"patch", "delete"}, writes)
+}
+
+func TestDeleteProvider_AHeldDeletionSaysWhy(t *testing.T) {
+	_, err := controllerDelete(t, deleteFlags{ForceProvider: true}, true, true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "held for other/shop")
+}
+
+func TestDeleteProvider_WithoutPruneNothingIsRefused(t *testing.T) {
+	writes, err := controllerDelete(t, deleteFlags{}, false, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"delete"}, writes)
+
+	_, err = controllerDelete(t, deleteFlags{}, true, false)
+	requireExitCode(t, err, opmexit.ExitValidationError)
 }

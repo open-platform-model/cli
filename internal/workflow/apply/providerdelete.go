@@ -9,11 +9,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"github.com/open-platform-model/library/opm/registration"
 
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
-	"github.com/open-platform-model/cli/internal/output"
 )
 
 // claimDependentsRemain is the condition reason of a deletion the controller
@@ -31,21 +32,55 @@ type ProviderUse struct {
 	// Unchecked says why the answer may be incomplete; empty when every
 	// claim and every instance was read.
 	Unchecked string
+	// Unknown says that the registration of the instance's name could not be
+	// read and nothing records one, so it is not known whether the instance
+	// is a provider at all.
+	Unknown string
+}
+
+// recordsRegistration reports whether rec lists a registration of that name.
+func recordsRegistration(rec *inventory.Record, name string) bool {
+	return slices.ContainsFunc(rec.Inventory.Entries, func(e k8sinventory.Entry) bool {
+		return inventory.IsRegistration(e.Group, e.Kind) && e.Name == name
+	})
 }
 
 // CheckProviderUse reads the claims of the instance and who requires what they
 // provide. The claims are the ones rec records and the one of the instance's
 // conventional name, which an instance the CLI applies does not record. A read
-// that RBAC denies leaves the answer incomplete; any other failed read is
-// returned, so that nothing is deleted on a guess.
+// that RBAC denies leaves the answer incomplete, except for a claim that an
+// instance the CLI applies records, which it could not delete either. That and
+// any other failed read is returned, so that nothing is deleted on a guess.
 func CheckProviderUse(ctx context.Context, client *kubernetes.Client, rec *inventory.Record) (ProviderUse, error) {
 	var use ProviderUse
+	provided, err := readClaims(ctx, client, rec, &use)
+	if err != nil || len(provided) == 0 {
+		return use, err
+	}
+
+	instances, unchecked, err := otherInstances(ctx, client, rec)
+	if err != nil {
+		return ProviderUse{}, err
+	}
+	if unchecked != "" {
+		use.Unchecked = unchecked
+	}
+	use.Users = registration.Stranded(provided, instances).Instances
+	return use, nil
+}
+
+// readClaims adds the instance's claims to use and returns what the serving
+// ones provide.
+func readClaims(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, use *ProviderUse) ([]string, error) {
 	conventional := rec.Namespace + "." + rec.Name
 	names := []string{conventional}
-	recorded := false
+	controllerOwned := inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned
+	// The controller records everything it applies: its written inventory
+	// without a registration says that the instance holds none.
+	noProvider := controllerOwned && rec.Inventory.Revision > 0
 	for _, e := range rec.Inventory.Entries {
 		if inventory.IsRegistration(e.Group, e.Kind) {
-			recorded = true
+			noProvider = false
 			if e.Name != conventional {
 				names = append(names, e.Name)
 			}
@@ -58,17 +93,18 @@ func CheckProviderUse(ctx context.Context, client *kubernetes.Client, rec *inven
 		switch {
 		case apierrors.IsNotFound(err):
 			continue
-		case apierrors.IsForbidden(err):
-			// Most users may not read this cluster-scoped kind, and most
-			// instances are no provider: only a recorded claim is worth a word.
-			if recorded {
-				use.Unchecked = fmt.Sprintf("reading TransformerRegistration %q was denied by RBAC", name)
-			} else {
-				output.Debug("cannot check whether the instance is a provider", "error", err)
+		case apierrors.IsForbidden(err) && (controllerOwned || !recordsRegistration(rec, name)):
+			// Most users may not read this cluster-scoped kind.
+			denied := fmt.Sprintf("reading TransformerRegistration %q was denied by RBAC", name)
+			switch {
+			case recordsRegistration(rec, name):
+				use.Unchecked = denied
+			case !noProvider:
+				use.Unknown = denied
 			}
 			continue
 		case err != nil:
-			return ProviderUse{}, fmt.Errorf("checking whether other instances use this one as a provider: reading TransformerRegistration %q: %w", name, err)
+			return nil, fmt.Errorf("checking whether other instances use this one as a provider: reading TransformerRegistration %q: %w", name, err)
 		}
 		if !providedBy(claim, rec) {
 			continue
@@ -79,19 +115,7 @@ func CheckProviderUse(ctx context.Context, client *kubernetes.Client, rec *inven
 			provided = append(provided, provides...)
 		}
 	}
-	if len(provided) == 0 {
-		return use, nil
-	}
-
-	instances, unchecked, err := otherInstances(ctx, client, rec)
-	if err != nil {
-		return ProviderUse{}, err
-	}
-	if unchecked != "" {
-		use.Unchecked = unchecked
-	}
-	use.Users = registration.Stranded(provided, instances).Instances
-	return use, nil
+	return provided, nil
 }
 
 // providedBy reports whether claim names rec as its provider.
@@ -137,38 +161,95 @@ func otherInstances(ctx context.Context, client *kubernetes.Client, rec *invento
 	return instances, unchecked, nil
 }
 
-// LeftClaim is a claim a delete could not remove.
+// LeftClaim is a claim a delete did not remove, and why.
 type LeftClaim struct {
 	Name string
-	Err  error
+	// Err is the refusal of a delete or a patch RBAC denied.
+	Err error
+	// NotOwned is the delete verdict's reason for a claim that is not the
+	// instance's.
+	NotOwned string
+	// Users are instances that use the provider, found when the finalizer was
+	// about to be removed.
+	Users []string
+	// Unchecked says that not every instance could be read then.
+	Unchecked bool
 }
 
 // ReleaseClaims deletes the claims of a provider instance the CLI applies, so
 // that nothing stays of the registration and the instance can be installed
-// again. With release it also removes the controller's finalizer, which holds
-// a claim while instances use it; without, the controller decides. It returns
-// the names it removed and the ones that stay.
-func ReleaseClaims(ctx context.Context, client *kubernetes.Client, claims []*unstructured.Unstructured, release bool) (removed []string, left []LeftClaim) {
-	res := client.ResourceClient(inventory.TransformerRegistrationGVR, "")
+// again. Each claim is judged by the delete verdict first. The controller's
+// finalizer, which holds a claim while instances use it, is removed with force,
+// or when a read of the instances made at that moment is complete and finds
+// no user. It returns the names it removed and the claims that stay.
+//
+// A delete or a patch that RBAC denies on a claim the record does not list
+// only leaves the claim. Every other failure is returned: the caller then
+// deletes nothing else and keeps the record.
+func ReleaseClaims(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, claims []*unstructured.Unstructured, force bool) (removed []string, left []LeftClaim, err error) {
 	for _, claim := range claims {
 		name := claim.GetName()
-		if err := inventory.DeleteClaim(ctx, client, name); err != nil {
+		gvk := claim.GroupVersionKind()
+		verdict := ownership.CanDelete(ownership.DeleteInput{
+			Object:       ownership.Object{Group: gvk.Group, Kind: gvk.Kind, Name: name},
+			Live:         claim,
+			InstanceUUID: rec.InstanceUUID,
+		})
+		if !verdict.Proceed() {
+			left = append(left, LeftClaim{Name: name, NotOwned: verdict.Message})
+			continue
+		}
+		stays, err := releaseClaim(ctx, client, rec, claim, force)
+		switch {
+		case apierrors.IsForbidden(err) && !recordsRegistration(rec, name):
 			left = append(left, LeftClaim{Name: name, Err: err})
-			continue
+		case err != nil:
+			return removed, left, fmt.Errorf("removing TransformerRegistration %q: %w", name, err)
+		case stays != nil:
+			left = append(left, *stays)
+		default:
+			removed = append(removed, name)
 		}
-		if release {
-			if err := inventory.ReleaseClaim(ctx, client, claim); err != nil {
-				left = append(left, LeftClaim{Name: name, Err: err})
-				continue
-			}
-		}
-		if _, err := res.Get(ctx, name, metav1.GetOptions{}); err == nil {
-			left = append(left, LeftClaim{Name: name})
-			continue
-		}
-		removed = append(removed, name)
 	}
-	return removed, left
+	return removed, left, nil
+}
+
+// releaseClaim deletes one claim and, when it may, its finalizer. It returns
+// why the claim is still there, or nil when it is gone.
+func releaseClaim(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, claim *unstructured.Unstructured, force bool) (*LeftClaim, error) {
+	name := claim.GetName()
+	if err := inventory.DeleteClaim(ctx, client, name); err != nil {
+		return nil, err
+	}
+	stays := &LeftClaim{Name: name}
+	release := force
+	if !force {
+		// Read again: an instance may have started to use the provider since
+		// the delete was judged.
+		instances, unchecked, err := otherInstances(ctx, client, rec)
+		if err != nil {
+			return nil, err
+		}
+		provides, _, _ := unstructured.NestedStringSlice(claim.Object, "spec", "provides") //nolint:errcheck // a wrong-typed field provides nothing
+		if serving(claim) {
+			stays.Users = registration.Stranded(provides, instances).Instances
+		}
+		stays.Unchecked = unchecked != ""
+		release = !stays.Unchecked && len(stays.Users) == 0
+	}
+	if release {
+		if err := inventory.ReleaseClaim(ctx, client, claim); err != nil {
+			return nil, err
+		}
+	}
+	_, err := client.ResourceClient(inventory.TransformerRegistrationGVR, "").Get(ctx, name, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return stays, nil
 }
 
 // HeldMessage is why the controller holds the deletion of a provider instance:

@@ -183,6 +183,7 @@ To upgrade, install the new version over the old one. These versions need a look
 One flag is added and none is removed. Check a script that deletes a provider.
 
 - **Deleting a provider that other instances use is refused** with exit code 2, and the refusal names them. Delete those instances first, or pass `--force-provider`. See [A provider is installed but not registered](/docs/diagnostics/provider-not-registered/).
+- **Every delete reads one `TransformerRegistration`, the one of the instance's name.** If you may not read it, the delete says that it could not check and goes on. Any other failed read stops the delete before anything is removed.
 - **Deleting a provider that the CLI applies removes its `TransformerRegistration` too,** if you may delete it. If you may not, the delete says what stays and how to remove it.
 
 ### 1.1.1
