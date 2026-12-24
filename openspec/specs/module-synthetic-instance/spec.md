@@ -154,7 +154,7 @@ For `opm module build`, `opm module vet` and `opm module apply` the synthetic `m
 
 ### Requirement: The configured namespace does not install a second copy
 
-When the namespace of `opm module apply` comes from the config file and is not `default`, the instance is not recorded in that namespace and an instance of the same name is recorded in `default`, apply SHALL exit 2 before any write and name both `-n default` and `-n <configured namespace>`. When reading `default` is forbidden, apply SHALL say so in one line and go on.
+When the namespace of `opm module apply` comes from the config file and is not `default`, the instance is not found recorded in that namespace (a failed read counts as not found) and an instance of the same name is recorded in `default`, apply SHALL exit 2 before any write and name both `-n default` and `-n <configured namespace>`. When reading `default` is forbidden, apply SHALL say so in one line and go on.
 
 #### Scenario: The app runs in default
 

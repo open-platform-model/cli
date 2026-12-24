@@ -185,7 +185,7 @@ Check these if a script or a config file of yours matches.
 - **`opm config init` and `opm config vet` use the file you name.** With `--config` or `OPM_CONFIG` set, `init` writes that file (before, it wrote `~/.opm/config.cue`), and `vet` checks it.
 - **A mistyped subcommand fails.** `opm module vett` exits 1 and names the nearest command. Before, it printed help and exited 0.
 - **An argument that no command reads is an error.** `opm config vet ci.cue` and `opm version junk` exit 1. To check a file, use `opm config vet --config ci.cue`.
-- **`module build`, `module vet` and `module apply` use `kubernetes.namespace` of the config file** when you pass no `-n` and set no `OPM_NAMESPACE`. Before, they used `default`. If the file names another namespace than `default` and the app runs in `default`, `module apply` exits with code 2 and writes nothing. Pass `-n default` to update the app that runs, or `-n <namespace>` to install a new one.
+- **`module build`, `module vet` and `module apply` use `kubernetes.namespace` of the config file** when you pass no `-n` and set no `OPM_NAMESPACE`. Before, they used `default`. If the file names another namespace than `default` and the app runs in `default`, `module apply` exits with code 2 and writes nothing. Pass `-n default` to update the app that runs, or `-n <namespace>` to install a new one. If the app runs in both, a plain apply now updates the one in the namespace of the config file. If that namespace does not exist yet, add `--create-namespace`.
 
 ### 1.1.1
 

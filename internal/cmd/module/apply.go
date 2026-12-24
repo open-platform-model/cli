@@ -152,6 +152,10 @@ type applyOpts struct {
 // debugValues, from a local directory and a published module alike.
 const debugValuesWarning = "applying the module's debugValues, the author's test values; review them before a real deployment, or write an editable instance package with 'opm instance init'"
 
+// renderModule renders a module; a test stands in for it, since the real one
+// needs a registry.
+var renderModule = render.FromModule
+
 // runModuleApply executes the module apply command.
 func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderFlags, kf *cmdutil.K8sFlags, opts applyOpts) error {
 	ctx := context.Background()
@@ -184,7 +188,7 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		return err
 	}
 
-	result, err := render.FromModule(ctx, render.ModuleOpts{
+	result, err := renderModule(ctx, render.ModuleOpts{
 		ModulePath:      moduleArg.Dir,
 		Published:       moduleArg.Published,
 		ValuesFiles:     rf.Values,

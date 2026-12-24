@@ -26,10 +26,10 @@ func refuseSecondCopy(ctx context.Context, client *kubernetes.Client, k *config.
 	if k.Namespace.Source != config.SourceConfig || namespace == fallbackNamespace {
 		return nil
 	}
-	// A record that cannot be read where the apply goes is the apply's to
-	// report.
-	if here, err := inventory.GetRecord(ctx, client, name, namespace); err != nil || here != nil {
-		return nil //nolint:nilerr // the apply reads the same record and reports the failure
+	// A read that fails here does not end the check: the apply does not report
+	// it in every case, so "default" is looked at all the same.
+	if here, err := inventory.GetRecord(ctx, client, name, namespace); err == nil && here != nil {
+		return nil
 	}
 	there, err := inventory.GetRecord(ctx, client, name, fallbackNamespace)
 	switch {

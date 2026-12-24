@@ -3,6 +3,11 @@ package modulecmd
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,11 +19,15 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/open-platform-model/library/opm/module"
+
+	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
+	"github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 // clusterWith is a cluster that records an instance "web" in each namespace.
@@ -60,6 +69,12 @@ func TestRefuseSecondCopy(t *testing.T) {
 		assert.Contains(t, err.Error(), "-n team")
 	})
 
+	t.Run("a failed read of the target still looks in default", func(t *testing.T) {
+		err := refuseSecondCopy(context.Background(), clusterWith("team", "default"), fromConfig, "web")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "-n default")
+	})
+
 	passes := []struct {
 		name   string
 		client *kubernetes.Client
@@ -71,10 +86,56 @@ func TestRefuseSecondCopy(t *testing.T) {
 		{"the environment decides", clusterWith("", "default"), namespace("team", config.SourceEnv)},
 		{"the config names default", clusterWith("", "default"), namespace("default", config.SourceConfig)},
 		{"default cannot be read", clusterWith("default", "default"), fromConfig},
+		{"the target cannot be read and default holds nothing", clusterWith("team"), fromConfig},
 	}
 	for _, tc := range passes {
 		t.Run(tc.name, func(t *testing.T) {
 			require.NoError(t, refuseSecondCopy(context.Background(), tc.client, tc.k, "web"))
 		})
 	}
+}
+
+// apply itself asks the guard, before it writes anything. The cluster is a
+// server of this test that records an instance "web" in "default" only, and
+// the render is stood in for, which would need a registry.
+func TestRunModuleApply_RefusesASecondCopy(t *testing.T) {
+	var writes []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes = append(writes, r.Method+" "+r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/namespaces/default/moduleinstances/web") {
+			_, _ = w.Write([]byte(`{"apiVersion":"` + inventory.APIVersionModuleInstance + `","kind":"ModuleInstance","metadata":{"name":"web","namespace":"default"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"NotFound","code":404}`))
+	}))
+	t.Cleanup(server.Close)
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(`apiVersion: v1
+kind: Config
+current-context: fake
+clusters: [{name: fake, cluster: {server: "`+server.URL+`"}}]
+contexts: [{name: fake, context: {cluster: fake, user: fake}}]
+users: [{name: fake, user: {}}]
+`), 0o600))
+
+	rendered := renderModule
+	t.Cleanup(func() { renderModule = rendered })
+	renderModule = func(context.Context, render.ModuleOpts) (*render.Result, error) {
+		return &render.Result{Instance: module.InstanceMetadata{Name: "web", Namespace: "team"}}, nil
+	}
+	t.Setenv("OPM_NAMESPACE", "")
+	kubernetes.ResetClient()
+	t.Cleanup(kubernetes.ResetClient)
+	cfg := &config.GlobalConfig{}
+	cfg.Kubernetes.Namespace = "team"
+
+	err := runModuleApply([]string{t.TempDir()}, cfg, &cmdutil.RenderFlags{}, &cmdutil.K8sFlags{Kubeconfig: kubeconfig}, applyOpts{})
+
+	requireExitCode(t, err, opmexit.ExitValidationError)
+	assert.Contains(t, err.Error(), "second copy")
+	assert.Empty(t, writes)
 }
