@@ -2,6 +2,8 @@ package publish
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,20 +55,54 @@ func TestUpload_SecretLookingFilesAreRefused(t *testing.T) {
 	assert.Empty(t, clean.Refusals, refusalHeadlines(clean))
 }
 
-func TestUpload_SymlinksAreRefusedByName(t *testing.T) {
-	dir := writeTree(t, moduleFiles())
-	outside := filepath.Join(t.TempDir(), "shared.cue")
-	require.NoError(t, os.WriteFile(outside, []byte("package demo\n"), 0o644))
-	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "components.cue")))
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "files"), 0o755))
-	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "files", "nginx.conf")))
+// link creates the symbolic link name -> target under dir.
+func link(t *testing.T, dir, target, name string) {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(name))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.Symlink(target, path))
+}
+
+func TestUpload_SymlinksTheModuleNeedsAreRefusedByName(t *testing.T) {
+	outside := writeTree(t, map[string]string{
+		"shared.cue":     "package demo\n",
+		"lib/deep/a.cue": "package deep\n",
+		"nginx.conf":     "server {}\n",
+		"conf/one.conf":  "one\n",
+	})
+	files := edit(moduleFiles(), "embeds.cue", `@extern(embed)
+
+package demo
+
+#nginx: _ @embed(file="files/nginx.conf", type=text)
+#all:   _ @embed(glob="conf/*.conf", type=text)
+`)
+	dir := writeTree(t, files)
+	link(t, dir, filepath.Join(outside, "shared.cue"), "components.cue")
+	link(t, dir, filepath.Join(outside, "lib"), "lib")
+	link(t, dir, filepath.Join(outside, "nginx.conf"), "files/nginx.conf")
+	link(t, dir, filepath.Join(outside, "conf"), "conf")
 
 	p := runDir(t, KindModule, dir)
 	require.Len(t, p.Refusals, 1, refusalHeadlines(p))
 	r := p.Refusals[0]
 	assert.Contains(t, r.Headline, "symbolic link")
-	assert.Contains(t, r.Details(), "components.cue")
-	assert.Contains(t, r.Details(), "files/nginx.conf")
+	for _, name := range []string{"components.cue", "lib", "files/nginx.conf", "conf"} {
+		assert.Regexp(t, `(?m)^\s+`+name+`\s+→`, r.Details())
+	}
+}
+
+func TestUpload_HarmlessSymlinkPublishesAndIsListed(t *testing.T) {
+	dir := writeTree(t, edit(moduleFiles(), "README.md", "# demo\n"))
+	link(t, dir, "README.md", "CLAUDE.md")
+	link(t, dir, filepath.Join(t.TempDir(), "absent"), "result")
+
+	p := runDir(t, KindModule, dir)
+	require.Empty(t, p.Refusals, refusalHeadlines(p))
+	assert.Equal(t, []string{"CLAUDE.md", "result"}, p.LeftOutPaths())
+	out := p.Render()
+	assert.Regexp(t, `left out\s+2 symbolic links`, out)
+	assert.Contains(t, out, "CLAUDE.md → README.md")
 }
 
 func TestUpload_SymlinkedModuleDirectoryIsNotItselfRefused(t *testing.T) {
@@ -110,6 +146,65 @@ func TestUpload_FilledModuleAndCatalogAreJudgedFromTheUploadedFiles(t *testing.T
 			assert.Contains(t, p.Refusals[0].Headline, "do not load on their own")
 		})
 	}
+}
+
+func TestUpload_EmbeddedEnvFileIsAllowed(t *testing.T) {
+	files := edit(moduleFiles(), "embeds.cue", `@extern(embed)
+
+package demo
+
+#env: _ @embed(file="files/.env.production", type=text)
+`)
+	files = edit(files, "files/.env.production", "LOG=info\n")
+	p := runFixture(t, KindModule, files)
+	require.Empty(t, p.Refusals, refusalHeadlines(p))
+
+	p = runFixture(t, KindModule, edit(files, ".env", "TOKEN=1\n"))
+	require.Len(t, p.Refusals, 1, refusalHeadlines(p))
+	assert.NotContains(t, p.Refusals[0].Details(), "files/.env.production")
+}
+
+func TestUpload_OpenVersionDeclaredElsewhereIsARefusal(t *testing.T) {
+	files := edit(moduleFiles(), "identity/identity.cue",
+		"package identity\n\nModulePath: \"example.com/modules/demo@v1\"\n")
+	files = edit(files, "identity/version.cue", "package identity\n\nVersion: string\n")
+	files = edit(files, ".env", "TOKEN=1\n")
+
+	p := runFixture(t, KindModule, files, func(o *Options) { o.VersionFlag = "1.2.0" })
+	headlines := refusalHeadlines(p)
+	assert.Contains(t, headlines, "--version cannot fill the Version")
+	assert.Contains(t, headlines, "look like secrets", "the other refusals still show")
+	assert.Contains(t, p.Render(), "REFUSED")
+	for _, r := range p.Refusals {
+		assert.NotContains(t, r.Details(), "opm-publish-")
+	}
+}
+
+// The staging copy is gone before the first call that can hang on the registry,
+// so an interrupted publish leaves nothing behind.
+func TestUpload_StagingIsRemovedBeforeTheRegistryLookup(t *testing.T) {
+	tmp := t.TempDir()
+	var lookups int
+	var left []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/tags/list") {
+			lookups++
+			found, _ := filepath.Glob(filepath.Join(tmp, "opm-publish-*"))
+			left = append(left, found...)
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	dir := writeTree(t, moduleFiles())
+	opts := baseOptions(t, dir)
+	opts.Kind = KindModule
+	opts.Registry = strings.TrimPrefix(server.URL, "http://") + "+insecure"
+	t.Setenv("TMPDIR", tmp)
+
+	_, err := Run(context.Background(), opts)
+	require.NoError(t, err)
+	require.Positive(t, lookups)
+	assert.Empty(t, left)
 }
 
 func TestKindGate(t *testing.T) {

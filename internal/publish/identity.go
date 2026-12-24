@@ -131,9 +131,9 @@ func resolveVersion(p *Plan, opts Options) {
 			p.TagSource += " (default)"
 		}
 	case flag != "":
-		// Open + flag: the fill writes the working tree (enhancement 0011) — an in-memory
-		// overlay would publish bytes the tree does not hold. Push performs
-		// the write; the plan records it.
+		// Open + flag: the fill is written into the staged copy that is
+		// uploaded, and into the working tree once the push has succeeded
+		// (enhancement 0011). The plan records it.
 		ver.Filled = true
 		ver.Value = flag
 		p.FillVersion = flag

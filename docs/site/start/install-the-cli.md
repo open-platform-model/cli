@@ -182,9 +182,11 @@ To upgrade, install the new version over the old one. These versions need a look
 
 Check these if you publish modules or catalogs.
 
-- **A publish refuses more.** It refuses a symbolic link in the directory, a file that looks like a secret (`.env`, `.env.*`, `.envrc`, an SSH private key; `.env.example` and the like pass) and a module published as a catalog. Move such a file out of the directory, or replace the link with a copy. Look at a version you published before: everyone who can read it can read its files.
+- **A publish refuses more.** It refuses a file that looks like a secret (`.env`, `.env.*`, `.envrc`, an SSH private key) and a module published as a catalog. `.env.example` and the like pass, and so does an environment file that the module embeds. Move any other such file out of the directory. Look at a version you published before: everyone who can read it can read its files.
+- **Symbolic links.** A publish never uploaded a link. It now refuses one that the module loads through (a `.cue` file, a directory with CUE files, an embedded file): replace it with a copy. Other links still publish, and the plan lists them as left out.
+- **A publish judges what it uploads.** With `--skip-override-check`, a publish is now refused when the module does not load without the local replacement, for example when the replaced dependency is not published yet. Publish the dependency first.
 - **The publish plan lists the files.** Every publish and dry run prints each file it uploads and the total size.
-- **One version rule.** `opm module version set` and `opm catalog version set` refuse a version with build metadata or leading zeros, and a version outside the major of the module path. To move to the next major, change the module path first.
+- **One version rule.** `opm module version set`, `opm catalog version set`, `opm module vet` and a publish refuse a version with build metadata (`+build`) or leading zeros. `version set` also refuses a version outside the major of the module path. To move to the next major, change the module path first.
 
 ### 1.1.1
 

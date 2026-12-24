@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,6 +29,8 @@ type upload struct {
 	dir   string
 	zip   []byte
 	files []UploadFile
+	// unfilled reports that the version fill found no Version to write into.
+	unfilled bool
 }
 
 // remove deletes the staging directory. A nil upload has none.
@@ -37,55 +38,6 @@ func (u *upload) remove() {
 	if u != nil {
 		_ = os.RemoveAll(u.dir)
 	}
-}
-
-// symlinkRefusal refuses a tree with a symbolic link among the files a publish
-// would look at, or nil when it has none. CUE's module zip leaves a link out
-// without a word, while every local load follows it, so the published artifact
-// would lack what was tested.
-func symlinkRefusal(absDir string) (*Refusal, error) {
-	root, err := filepath.EvalSymlinks(absDir)
-	if err != nil {
-		return nil, fmt.Errorf("resolving artifact directory: %w", err)
-	}
-	var evidence [][]string
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if entry.IsDir() {
-			if path != root && leftOutDir(path) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Type()&fs.ModeSymlink == 0 || rel == "cue.mod/local-module.cue" {
-			return nil
-		}
-		target, err := os.Readlink(path)
-		if err != nil {
-			return err
-		}
-		evidence = append(evidence, []string{rel, "→ " + target})
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", absDir, err)
-	}
-	if len(evidence) == 0 {
-		return nil, nil
-	}
-	return &Refusal{
-		Headline:    "the directory holds a symbolic link, which a publish leaves out",
-		Evidence:    evidence,
-		Consequence: "The published artifact would not hold the file behind the link, although\nevery local command follows it.",
-		Action:      "Replace each link with a copy of the file it points to, or remove it.",
-	}, nil
 }
 
 // leftOutDir reports a directory that CUE's module zip does not enter: a
@@ -165,7 +117,11 @@ func (u *upload) fill(root string, files []string, version string) error {
 	}
 
 	if version != "" {
-		if _, err := cueedit.SetIdentityVersion(u.dir, version); err != nil {
+		_, err := cueedit.SetIdentityVersion(u.dir, version)
+		switch {
+		case errors.Is(err, cueedit.ErrIdentityShape):
+			u.unfilled = true
+		case err != nil:
 			return fmt.Errorf("filling identity Version: %w", err)
 		}
 	}
@@ -220,8 +176,23 @@ func stageGated(p *Plan, absDir string) (*upload, error) {
 	for _, f := range up.files {
 		p.TotalSize += f.Size
 	}
+	if up.unfilled {
+		p.FillVersion = ""
+		p.refuse(unfilledRefusal())
+	}
 	gateSecrets(p)
 	return up, nil
+}
+
+// unfilledRefusal reports an open Version that --version cannot write: the
+// fill rewrites identity/identity.cue and the field is declared elsewhere.
+func unfilledRefusal() Refusal {
+	return Refusal{
+		Headline:    "--version cannot fill the Version: " + identityFile + " does not declare it",
+		Evidence:    [][]string{{"Version", identityFile, "absent"}},
+		Consequence: "--version writes the value into that file, and only there.",
+		Action:      "Declare Version in " + identityFile + ", then publish again.",
+	}
 }
 
 // privateKeyNames are the file names ssh-keygen gives a private key.
@@ -246,7 +217,10 @@ func looksSecret(name string) bool {
 func gateSecrets(p *Plan) {
 	var evidence [][]string
 	for _, f := range p.Files {
-		if looksSecret(f.Path[strings.LastIndex(f.Path, "/")+1:]) {
+		name := f.Path[strings.LastIndex(f.Path, "/")+1:]
+		// An environment file that the artifact embeds is part of it on
+		// purpose. A private key is not.
+		if looksSecret(name) && (privateKeyNames[name] || !p.embedded[f.Path]) {
 			evidence = append(evidence, []string{f.Path})
 		}
 	}
@@ -257,7 +231,7 @@ func gateSecrets(p *Plan) {
 		Headline:    "the upload would carry files that look like secrets",
 		Evidence:    evidence,
 		Consequence: "A published version is permanent, and everyone who can read the module can\nread these files.",
-		Action:      "Move each file out of the module directory, then publish again. A publish\nuploads every file there. The names .env.example, .env.sample, .env.template\nand .env.dist are accepted.",
+		Action:      "Move each file out of the module directory, then publish again. A publish\nuploads every file there. The names .env.example, .env.sample, .env.template\nand .env.dist are accepted, and so is an environment file that the artifact\nembeds.",
 	})
 }
 

@@ -192,6 +192,12 @@ type Plan struct {
 	// and Push writes it into the working tree once the push has succeeded.
 	FillVersion string
 
+	// LeftOut lists the symbolic links the publish does not upload and that
+	// the artifact does not load through.
+	LeftOut []SymLink
+	// embedded holds the paths the artifact's embed attributes name.
+	embedded map[string]bool
+
 	// Files lists what the publish uploads, and TotalSize their sum in bytes.
 	Files     []UploadFile
 	TotalSize int64

@@ -14,7 +14,7 @@
 
 ### Requirement: A publish refuses files that look like secrets
 
-A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env.<anything>` or `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, at any depth, naming each file and saying to move it out of the directory. The names `.env.example`, `.env.sample`, `.env.template` and `.env.dist` SHALL pass.
+A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env.<anything>` or `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`, at any depth, naming each file and saying to move it out of the directory. The names `.env.example`, `.env.sample`, `.env.template` and `.env.dist` SHALL pass, and so SHALL an environment file that an embed attribute of the artifact names.
 
 #### Scenario: An environment file is refused
 
@@ -26,14 +26,24 @@ A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env
 - **WHEN** the directory holds `.env.example`
 - **THEN** publish does not refuse it
 
-### Requirement: A publish refuses symbolic links and judges the uploaded files
+#### Scenario: An embedded environment file passes
 
-A publish SHALL refuse a directory that holds a symbolic link where the upload would be read from, naming each link. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+- **WHEN** the artifact embeds `files/.env.production`
+- **THEN** publish does not refuse it
 
-#### Scenario: A symbolic link is refused
+### Requirement: A publish refuses the symbolic links it loads through and judges the uploaded files
 
-- **WHEN** the directory holds a symbolic link
+A publish SHALL refuse a symbolic link, naming it, when the artifact loads something through it: the link is a `.cue` file, leads to a directory that holds one, or is or leads to a file that an embed attribute names. Every other link SHALL be left out of the upload, listed in the plan and warned about. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+
+#### Scenario: A link the module loads through is refused
+
+- **WHEN** a `.cue` file, a directory with CUE files or an embedded file is a symbolic link
 - **THEN** publish and the dry run refuse and name it
+
+#### Scenario: A link nothing loads through is left out
+
+- **WHEN** `CLAUDE.md` is a symbolic link to `README.md`
+- **THEN** publish proceeds, and the plan lists the link as not uploaded
 
 #### Scenario: An import of a file that stays behind is refused
 

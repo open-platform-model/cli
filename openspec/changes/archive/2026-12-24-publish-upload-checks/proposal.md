@@ -5,7 +5,7 @@ A publish uploads every file of the directory without saying which, so a `.env` 
 ## What Changes
 
 - `opm module publish` and `opm catalog publish`, also with `--dry-run`, list every file of the upload with the total size.
-- A publish refuses files that look like secrets and symbolic links.
+- A publish refuses files that look like secrets, and the symbolic links that the artifact loads through. Other links are listed as left out.
 - The module is judged from the files that are uploaded.
 - A publish checks the artifact kind in both directions, and `opm catalog registry check` reports another kind.
 - `version set`, `vet`, the dry run and the publish share one version rule.

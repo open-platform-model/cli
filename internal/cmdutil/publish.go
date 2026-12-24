@@ -3,6 +3,7 @@ package cmdutil
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"cuelang.org/go/cue"
 	"github.com/spf13/cobra"
@@ -103,6 +104,9 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 	// right now.
 	if plan != nil {
 		fmt.Fprint(cmd.OutOrStdout(), plan.Render())
+		if len(plan.LeftOut) > 0 {
+			output.Warn("symbolic links are not uploaded", "paths", strings.Join(plan.LeftOutPaths(), ", "))
+		}
 		if !plan.Go() {
 			PrintRefusals(plan.Refusals)
 		}

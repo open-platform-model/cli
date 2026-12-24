@@ -64,13 +64,17 @@ refused: <headline>
 
 <!-- Headline: "cue.mod/module.cue declares no `source: {kind: \"self\"}`". Both kinds. CUE's module machinery reads `source` to decide which bytes form the artifact. Fix: `cue mod edit --source self`. Check against: cli/internal/publish/gates.go -->
 
-### The directory holds a symbolic link
+### The artifact loads through a symbolic link
 
-<!-- Headline: "the directory holds a symbolic link, which a publish leaves out", one evidence row per link with its target. Both kinds; stops the run. Fix: replace each link with a copy of the file it points to, or remove it. Check against: cli/internal/publish/upload.go -->
+<!-- Headline: "the artifact loads through a symbolic link, which a publish leaves out", one evidence row per link with its target. Both kinds; stops the run. Only links the tree loads through: a .cue file, a directory with CUE files, a file an embed names. Other links are listed in the plan as "left out" and do not refuse. Fix: replace each link with a copy of what it points to. Check against: cli/internal/publish/links.go -->
 
 ### A file looks like a secret
 
-<!-- Headline: "the upload would carry files that look like secrets", one evidence row per file. Both kinds. The names: .env, .env.*, .envrc and the SSH private key names id_rsa, id_dsa, id_ecdsa, id_ed25519; .env.example, .env.sample, .env.template and .env.dist are accepted. Fix: move the file out of the artifact directory; there is no flag and no ignore file. Check against: cli/internal/publish/upload.go -->
+<!-- Headline: "the upload would carry files that look like secrets", one evidence row per file. Both kinds. The names: .env, .env.*, .envrc and the SSH private key names id_rsa, id_dsa, id_ecdsa, id_ed25519; .env.example, .env.sample, .env.template and .env.dist are accepted, as is an environment file that an embed names. Fix: move the file out of the artifact directory; there is no flag and no ignore file. Check against: cli/internal/publish/upload.go -->
+
+### The version flag cannot be written
+
+<!-- Headline: "--version cannot fill the Version: identity/identity.cue does not declare it". Fix: declare Version in that file. Check against: cli/internal/publish/upload.go -->
 
 ### The files cannot be uploaded or do not load
 

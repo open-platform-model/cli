@@ -114,6 +114,9 @@ func Run(ctx context.Context, opts Options) (*Plan, error) {
 	}
 
 	gateUploadLoads(p, opts, up)
+	// The staging directory goes before the first registry call, so an
+	// interrupted publish leaves no copy of the artifact behind.
+	up.remove()
 
 	// Gate: the tag must not already be published (enhancement 0011) — the first registry
 	// round-trip, and the enumeration the predecessor scan reuses. The dry
@@ -141,13 +144,15 @@ func loadGated(opts Options, p *Plan) (*artifact, error) {
 		return nil, nil
 	}
 
-	// Gate: no symbolic link. Loads follow one and the zip drops it, so
-	// nothing judged from such a tree would hold for the upload.
-	linked, err := symlinkRefusal(p.Dir)
+	// Gate: the artifact loads through no symbolic link. Loads follow one and
+	// the zip drops it, so nothing judged from such a tree would hold for the
+	// upload.
+	scanned, err := scanTree(p.Dir)
 	if err != nil {
 		return nil, err
 	}
-	if linked != nil {
+	p.LeftOut, p.embedded = scanned.harmless, scanned.embedded
+	if linked := symlinkRefusal(scanned.needed); linked != nil {
 		p.refuse(*linked)
 		return nil, nil
 	}

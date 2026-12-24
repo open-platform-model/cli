@@ -71,6 +71,7 @@ func (p *Plan) Render() string {
 	}
 
 	p.renderFiles(&b, row)
+	p.renderLeftOut(&b, row)
 
 	// A catalog's registry work is done only when the compatibility walk
 	// finished too — a walk aborted mid-flight must not render the GO the
@@ -136,5 +137,29 @@ func byteSize(n int64) string {
 		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
 	default:
 		return fmt.Sprintf("%d B", n)
+	}
+}
+
+// LeftOutPaths lists the paths of the symbolic links the publish leaves out.
+func (p *Plan) LeftOutPaths() []string {
+	paths := make([]string, 0, len(p.LeftOut))
+	for _, l := range p.LeftOut {
+		paths = append(paths, l.Path)
+	}
+	return paths
+}
+
+// renderLeftOut lists the symbolic links that are not uploaded.
+func (p *Plan) renderLeftOut(b *strings.Builder, row func(label, value string)) {
+	if len(p.LeftOut) == 0 {
+		return
+	}
+	noun := "symbolic links"
+	if len(p.LeftOut) == 1 {
+		noun = "symbolic link"
+	}
+	row("left out", fmt.Sprintf("%d %s, not uploaded", len(p.LeftOut), noun))
+	for _, l := range p.LeftOut {
+		fmt.Fprintf(b, "    %s → %s\n", l.Path, l.Target)
 	}
 }
