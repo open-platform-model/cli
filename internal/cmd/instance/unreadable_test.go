@@ -84,7 +84,7 @@ func TestDiscoverOrphanCandidates_WarnsAboutUnreadable(t *testing.T) {
 
 	var live []*unstructured.Unstructured
 	out := captureOutput(t, func() {
-		live = discoverOrphanCandidates(context.Background(), client, "demo", "apps", output.InstanceLogger("demo"))
+		_, live = discoverOrphanCandidates(context.Background(), client, "demo", "apps", output.InstanceLogger("demo"))
 	})
 	require.Len(t, live, 1)
 	assert.Equal(t, "web", live[0].GetName())

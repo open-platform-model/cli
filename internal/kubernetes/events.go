@@ -41,6 +41,10 @@ type EventsOptions struct {
 
 	// InventoryLive is the list of live OPM-managed resources from inventory resolution.
 	InventoryLive []*unstructured.Unstructured
+
+	// InstanceUID is the UID of the ModuleInstance, whose own events are
+	// shown too. With it, an instance with no resource is not "not found".
+	InstanceUID types.UID
 }
 
 // EventsResult is the structured output for JSON/YAML serialization.
@@ -63,12 +67,27 @@ type EventEntry struct {
 	FirstSeen string `json:"firstSeen,omitempty" yaml:"firstSeen,omitempty"`
 }
 
+// eventUIDs is the UIDs whose events belong to the instance.
+func eventUIDs(opts EventsOptions, children []*unstructured.Unstructured) map[types.UID]bool {
+	uidSet := make(map[types.UID]bool)
+	for _, res := range opts.InventoryLive {
+		uidSet[res.GetUID()] = true
+	}
+	for _, child := range children {
+		uidSet[child.GetUID()] = true
+	}
+	if opts.InstanceUID != "" {
+		uidSet[opts.InstanceUID] = true
+	}
+	return uidSet
+}
+
 // GetModuleEvents collects Kubernetes events for all resources belonging to an instance,
 // including events from Kubernetes-owned children (Pods, ReplicaSets).
 //
 // Flow: discover children → collect UIDs → bulk fetch events → filter → sort.
 func GetModuleEvents(ctx context.Context, client *Client, opts EventsOptions) (*EventsResult, error) {
-	if len(opts.InventoryLive) == 0 {
+	if len(opts.InventoryLive) == 0 && opts.InstanceUID == "" {
 		return nil, &noResourcesFoundError{
 			InstanceName: opts.InstanceName,
 			Namespace:    opts.Namespace,
@@ -81,14 +100,8 @@ func GetModuleEvents(ctx context.Context, client *Client, opts EventsOptions) (*
 		return nil, fmt.Errorf("discovering children: %w", err)
 	}
 
-	// Step 2: Collect all UIDs (parents + children).
-	uidSet := make(map[types.UID]bool)
-	for _, res := range opts.InventoryLive {
-		uidSet[res.GetUID()] = true
-	}
-	for _, child := range children {
-		uidSet[child.GetUID()] = true
-	}
+	// Step 2: Collect all UIDs (parents, children and the instance).
+	uidSet := eventUIDs(opts, children)
 
 	// Step 3: Bulk fetch all events in the namespace.
 	eventList, err := client.Clientset.CoreV1().Events(opts.Namespace).List(ctx, metav1.ListOptions{})

@@ -93,6 +93,9 @@ func WatchEvents(ctx context.Context, client *kubernetes.Client, opts kubernetes
 	for _, child := range children {
 		uidSet[child.GetUID()] = true
 	}
+	if opts.InstanceUID != "" {
+		uidSet[opts.InstanceUID] = true
+	}
 
 	watcher, err := client.Clientset.CoreV1().Events(opts.Namespace).Watch(ctx, metav1.ListOptions{})
 	if err != nil {
