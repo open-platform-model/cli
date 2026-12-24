@@ -35,8 +35,10 @@ func fakeRegistry(t *testing.T) string {
 		"opmodel.dev_core_v1.2.0/cue.mod/module.cue": {Data: []byte("module: \"opmodel.dev/core@v1\"\n" + lang)},
 		"opmodel.dev_core_v1.2.0/core.cue": {Data: []byte("package core\n\n" +
 			"#IdentityPackage: {...}\n#CatalogMemberFQNGate: {...}\n#TraitOptionalGate: {...}\n")},
-		mod + "/cue.mod/module.cue": {Data: []byte("module: \"example.com/modules/web_app@v0\"\n" + lang)},
-		mod + "/module.cue":         {Data: []byte("package web_app\n")},
+		mod + "/cue.mod/module.cue":                 {Data: []byte("module: \"example.com/modules/web_app@v0\"\n" + lang)},
+		mod + "/module.cue":                         {Data: []byte("package web_app\n")},
+		"example.com_dep_v0.2.0/cue.mod/module.cue": {Data: []byte("module: \"example.com/dep@v0\"\n" + lang)},
+		"example.com_dep_v0.2.0/dep.cue":            {Data: []byte("package dep\n\nversion: \"v0.2.0\"\n")},
 	}, "")
 	require.NoError(t, err)
 	t.Cleanup(reg.Close)
@@ -73,7 +75,7 @@ func goodModule(t *testing.T) string {
 		"cue.mod/module.cue":    demoModCue,
 		"identity/identity.cue": "package identity\n\nModulePath: \"example.com/modules/demo@v0\"\nVersion: \"0.1.0\"\n",
 		"module.cue": "package demo\n\nkind: \"Module\"\n" +
-			"metadata: {name: \"demo\", modulePath: \"example.com/modules/demo@v0\", version: \"0.1.0\"}\n",
+			"metadata: {name: \"demo\", modulePath: \"example.com/modules/demo@v0\", version: \"0.1.0\"}\n#config: {}\ndebugValues: {}\n",
 	})
 }
 

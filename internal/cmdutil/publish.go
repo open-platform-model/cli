@@ -154,10 +154,12 @@ func planVerdict(ctx context.Context, cfg *config.GlobalConfig, plan *publish.Pl
 		}
 	}
 	// A registry that refuses to list a path answers like one that holds
-	// nothing, so an empty history is checked before the plan counts as GO.
-	if plan.RegistryChecked && plan.NeverPublished() {
-		if denied := DeniedError(ctx, cfg, plan.DeclaredPath); denied != nil {
-			return denied
+	// nothing, which some registries also do for a path that was never
+	// published. So it is said, and the push gives the real answer.
+	if plan.RegistryChecked && plan.NeverPublished() && config.RegistryConfigured(cfg.Registry) {
+		if listing := publish.ProbeListing(ctx, cfg.Registry, plan.DeclaredPath); listing.Refused {
+			output.Warn("could not check whether this version exists: the registry refused to list the path; the push gives the answer",
+				"path", plan.DeclaredPath, "answer", listing.Answer)
 		}
 	}
 	return nil
@@ -228,6 +230,9 @@ func publishError(err error) error {
 	}
 	var regErr *publish.RegistryError
 	if errors.As(err, &regErr) {
+		if regErr.Unauthorized && cuemod.IsRateLimited(err) {
+			return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s: %w", rateLimited, err)}
+		}
 		if regErr.Unauthorized {
 			return &opmexit.ExitError{
 				Code: opmexit.ExitPermissionDenied,

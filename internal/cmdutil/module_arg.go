@@ -102,7 +102,7 @@ func ResolveModuleArg(ctx context.Context, cfg *config.GlobalConfig, args []stri
 	if err != nil {
 		var refusal interface{ Unserved() string }
 		if errors.As(err, &refusal) && refusal.Unserved() != "" {
-			if denied := DeniedError(ctx, cfg, refusal.Unserved()); denied != nil {
+			if denied := DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
 				return nil, denied
 			}
 		}

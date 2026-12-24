@@ -75,7 +75,7 @@ Examples:
 			})
 			if errors.Is(err, publish.ErrNotPublished) {
 				repo, _, _ := strings.Cut(args[0], "@")
-				if denied := cmdutil.DeniedError(c.Context(), cfg, repo); denied != nil {
+				if denied := cmdutil.DeniedError(c.Context(), cfg, nil, repo); denied != nil {
 					return denied
 				}
 				if noReg := cmdutil.NotServedError(cfg, args[0]); noReg != nil {

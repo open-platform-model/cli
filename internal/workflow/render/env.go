@@ -56,6 +56,11 @@ type renderEnv struct {
 // unpublished catalog fails here naming the entry or dependency, identically
 // for every source (enhancement 0019).
 func resolvePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.GlobalConfig, sel platform.ResolveOptions) (*renderEnv, error) {
+	if sel.PlatformFlag != "" {
+		if err := cmdutil.RequirePath("platform directory", sel.PlatformFlag); err != nil {
+			return nil, err
+		}
+	}
 	sel.ConfigPath = cfg.ConfigPath
 	sel.Registry = cfg.Registry
 	dir, res, err := platform.Resolve(ctx, sel)
@@ -118,7 +123,7 @@ func platformResolveError(ctx context.Context, cfg *config.GlobalConfig, sel pla
 	case errors.Is(err, platform.ErrNoPlatformSource), errors.Is(err, platform.ErrNoClusterPlatform), errors.Is(err, os.ErrNotExist):
 		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: err}
 	}
-	var paths []string
+	paths := platform.ModulesOf(err)
 	if sel.PlatformFlag != "" {
 		paths = cmdutil.Dependencies(sel.PlatformFlag)
 	}

@@ -2,8 +2,11 @@ package kubernetes
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http"
+
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 )
 
 // UnreachableError is a request that got no answer from the cluster. Every
@@ -39,7 +42,7 @@ type unreachableTransport struct {
 
 func (t unreachableTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(req)
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil && !errors.Is(err, context.Canceled) && !comparedByCallers(err) {
 		return resp, &UnreachableError{Server: t.server, Err: err}
 	}
 	return resp, err
@@ -48,3 +51,11 @@ func (t unreachableTransport) RoundTrip(req *http.Request) (*http.Response, erro
 // WrappedRoundTripper lets client-go reach the transport underneath, which it
 // needs to cancel requests and to upgrade connections.
 func (t unreachableTransport) WrappedRoundTripper() http.RoundTripper { return t.next }
+
+// comparedByCallers reports an error that client-go or net/http looks at by
+// its value, its type or its whole message: wrapping it would take away a
+// retry. It stays as it is, and is still classified as no answer.
+func comparedByCallers(err error) bool {
+	var recordHeader tls.RecordHeaderError
+	return utilnet.IsProbableEOF(err) || errors.As(err, &recordHeader)
+}

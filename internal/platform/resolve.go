@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"cuelang.org/go/mod/modfile"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
 
@@ -357,7 +361,11 @@ func resolveClusterCR(ctx context.Context, doc *ClusterPlatform, opts ResolveOpt
 		ModFiles: opts.ModFiles,
 	})
 	if err != nil {
-		return "", Resolution{}, fmt.Errorf("cluster Platform %q: %w", s.Name, err)
+		paths := []string{coreModule}
+		for _, e := range entries {
+			paths = append(paths, e.Path)
+		}
+		return "", Resolution{}, &GenerationError{Modules: paths, Err: fmt.Errorf("cluster Platform %q: %w", s.Name, err)}
 	}
 	return dir, Resolution{
 		Source:          SourceClusterCR,
@@ -379,7 +387,11 @@ func resolveModuleDeps(ctx context.Context, deps ModuleDeps, opts ResolveOptions
 		ModFiles: opts.ModFiles,
 	})
 	if err != nil {
-		return "", Resolution{}, err
+		var paths []string
+		if mf, parseErr := modfile.Parse(deps.ModFile, deps.ModFileName); parseErr == nil {
+			paths = slices.Sorted(maps.Keys(mf.Deps))
+		}
+		return "", Resolution{}, &GenerationError{Modules: paths, Err: err}
 	}
 	catalogs := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -435,4 +447,29 @@ func (*deniedPlatformError) Error() string {
 
 func (*deniedPlatformError) Unwrap() []error {
 	return []error{ErrNoClusterPlatform, ErrClusterDenied}
+}
+
+// coreModule is the module every generated platform depends on.
+const coreModule = "opmodel.dev/core"
+
+// GenerationError is a platform module that could not be generated, with the
+// modules the generation reads, so that a registry failure behind it can be
+// told apart as in every other load.
+type GenerationError struct {
+	Modules []string
+	Err     error
+}
+
+func (e *GenerationError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the cause.
+func (e *GenerationError) Unwrap() error { return e.Err }
+
+// ModulesOf is the modules a failed resolution read, none when it read none.
+func ModulesOf(err error) []string {
+	var generation *GenerationError
+	if errors.As(err, &generation) {
+		return generation.Modules
+	}
+	return nil
 }

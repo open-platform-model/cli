@@ -275,7 +275,7 @@ func runScaffold(c *cobra.Command, cfg *config.GlobalConfig, newPath, templateRe
 	}
 	var refusal interface{ Unserved() string }
 	if errors.As(err, &refusal) && refusal.Unserved() != "" {
-		if denied := cmdutil.DeniedError(c.Context(), cfg, refusal.Unserved()); denied != nil {
+		if denied := cmdutil.DeniedError(c.Context(), cfg, nil, refusal.Unserved()); denied != nil {
 			return denied
 		}
 	}

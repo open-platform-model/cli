@@ -108,6 +108,11 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 // checkModuleInput checks a local module directory before anything is loaded.
 // A published module has none.
 func checkModuleInput(opts ModuleOpts) error {
+	if opts.PlatformFlag != "" {
+		if err := cmdutil.RequirePath("platform directory", opts.PlatformFlag); err != nil {
+			return err
+		}
+	}
 	if opts.Published != nil {
 		return nil
 	}

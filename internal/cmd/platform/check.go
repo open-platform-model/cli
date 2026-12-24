@@ -121,6 +121,11 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 		Registry:     cfg.Registry,
 	})
 	if err != nil {
+		if paths := platform.ModulesOf(err); len(paths) > 0 {
+			if failed := cmdutil.FetchFailure(ctx, cfg, err, paths...); failed != nil {
+				return failed
+			}
+		}
 		return checkResolveError(err)
 	}
 

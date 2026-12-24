@@ -24,6 +24,8 @@ import (
 var textMatchAllowed = map[string]string{
 	"internal/workflow/apply/applyerrors.go: immutableField":       "the API server gives a change to a fixed field no reason or cause type of its own; only the cause's message says it",
 	"internal/cuemod/connectivity.go: IsCorruptDownload":           "the OCI client's digest check of a downloaded blob returns a plain error with no type",
+	"internal/cuemod/connectivity.go: IsRateLimited":               "a registry gives a rate limit the status 403 of a denied login; no typed field tells them apart",
+	"internal/cmdutil/failure.go: namedIn":                         "the typed fetch errors carry no coordinate for a dependency that did not resolve",
 	"internal/cuemod/tidy.go: classify":                            "cmd/cue prints CUE's internal modload.ErrModuleNotTidy; no public type reaches it",
 	"pkg/errors/grouped_errors.go: groupCUEErrors":                 "CUE's disjunction summary line has no type; the filter only drops a display line",
 	"internal/workflow/render/validation.go: printValidationError": "the library's DuplicateIdentitiesError exposes its header and rows only as one message; the type decides, the cut lays it out",

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -26,7 +25,11 @@ type ResolvedInstanceTarget struct {
 func ResolveInstanceTarget(ctx context.Context, identifier string, cfg *config.GlobalConfig, kf *K8sFlags, namespaceFlag string) (*ResolvedInstanceTarget, error) {
 	ra, err := ResolveInstanceArg(ctx, identifier, cfg)
 	if err != nil {
-		if failed := FetchFailure(ctx, cfg, err, Dependencies(filepath.Dir(identifier))...); failed != nil {
+		dir, dirErr := InstanceDir(identifier)
+		if dirErr != nil {
+			dir = identifier
+		}
+		if failed := FetchFailure(ctx, cfg, err, Dependencies(dir)...); failed != nil {
 			return nil, failed
 		}
 		return nil, &opmexit.ExitError{Code: instanceArgCode(err), Err: err}

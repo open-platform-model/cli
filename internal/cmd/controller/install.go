@@ -312,7 +312,7 @@ func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags i
 		if err != nil {
 			var refusal interface{ Unserved() string }
 			if errors.As(err, &refusal) && refusal.Unserved() != "" {
-				if denied := cmdutil.DeniedError(ctx, cfg, refusal.Unserved()); denied != nil {
+				if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
 					return "", nil, ctrllib.Target{}, denied
 				}
 			}
@@ -331,7 +331,7 @@ func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags i
 	if err != nil {
 		var refusal interface{ Unserved() string }
 		if errors.As(err, &refusal) && refusal.Unserved() != "" {
-			if denied := cmdutil.DeniedError(ctx, cfg, refusal.Unserved()); denied != nil {
+			if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
 				return "", nil, ctrllib.Target{}, denied
 			}
 		}

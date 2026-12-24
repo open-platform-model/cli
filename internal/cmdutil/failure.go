@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"cuelang.org/go/mod/modfile"
 	"github.com/spf13/cobra"
@@ -20,6 +21,10 @@ import (
 	"github.com/open-platform-model/cli/pkg/loader"
 )
 
+// rateLimited is what every command says of a registry that limits the rate of
+// requests: it is no login problem.
+const rateLimited = "the registry is limiting the rate of requests; try again later"
+
 // corruptDownload is what every command says of a download that does not
 // match its digest.
 const corruptDownload = "the download from the registry is corrupt: what arrived does not match its digest\n" +
@@ -30,8 +35,8 @@ const corruptDownload = "the download from the registry is corrupt: what arrived
 // its own. modules are the module paths the load may have fetched; they name
 // the registry host to log in to, and tell a refused registry apart from a
 // module that nothing publishes. Exit codes: 2 when no registry is
-// configured, 3 when the registry cannot be reached, fails or sends corrupt
-// content, 4 when it refuses the caller, 5 when it does not hold what was
+// configured, 3 when the registry cannot be reached, fails, limits the rate or
+// sends corrupt content, 4 when it refuses the caller, 5 when it does not hold what was
 // asked for.
 func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modules ...string) error {
 	if err == nil {
@@ -45,12 +50,15 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s\n  %w", corruptDownload, err)}
 	}
 
+	// Only a module that the error names is asked about: a refusal of another
+	// one says nothing about this failure.
+	named := namedIn(err, modules)
 	classified := liberrors.Classify(err)
 	var resolutionErr *liberrors.ResolutionError
 	if errors.As(classified, &resolutionErr) {
 		// An import that nothing provides is also what a refused listing
 		// looks like.
-		return DeniedError(ctx, cfg, modules...)
+		return DeniedError(ctx, cfg, err, named...)
 	}
 	var fetchErr *liberrors.FetchError
 	if !errors.As(classified, &fetchErr) {
@@ -61,10 +69,16 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 	}
 	switch fetchErr.Kind {
 	case liberrors.FetchUnauthorized:
+		if cuemod.IsRateLimited(err) {
+			return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s: %w", rateLimited, err)}
+		}
+		if len(named) == 0 {
+			named = modules
+		}
 		return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: fmt.Errorf("the registry refused the credentials: %w\n  %s",
-			err, config.RegistryLoginHint(oneHost(cfg, modules)))}
+			err, config.RegistryLoginHint(oneHost(cfg, named)))}
 	case liberrors.FetchNotFound:
-		if denied := DeniedError(ctx, cfg, modules...); denied != nil {
+		if denied := DeniedError(ctx, cfg, err, named...); denied != nil {
 			return denied
 		}
 		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf("the registry does not hold what was asked for: %w", err)}
@@ -75,22 +89,65 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 	return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("the registry request failed: %w", err)}
 }
 
-// DeniedError is the exit error (4) for the first of modules whose registry
-// refuses to list it, and nil when none does. A command asks it after a lookup
-// came back empty, before it says that nothing is published.
-func DeniedError(ctx context.Context, cfg *config.GlobalConfig, modules ...string) error {
+// DeniedError is the exit error for the first of modules whose registry
+// refuses to list it, and nil when none does: 4, or 3 for a rate limit. A
+// command asks it after a lookup came back empty, before it says that nothing
+// is published. cause is the failure that led here, nil for an empty lookup;
+// it stays in the message.
+func DeniedError(ctx context.Context, cfg *config.GlobalConfig, cause error, modules ...string) error {
 	if cfg == nil || !config.RegistryConfigured(cfg.Registry) {
 		return nil
 	}
 	for _, path := range modules {
-		if !publish.ListingRefused(ctx, cfg.Registry, path) {
+		listing := publish.ProbeListing(ctx, cfg.Registry, path)
+		if !listing.Refused {
 			continue
 		}
-		return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: fmt.Errorf(
-			"the registry refused access to %s: your login may not read it, or nothing is published under this path\n  %s",
-			path, config.RegistryLoginHint(publish.RegistryHost(cfg.Registry, path)))}
+		code := opmexit.ExitPermissionDenied
+		text := fmt.Sprintf("the registry refused access to %s: your login may not read it, or nothing is published under this path\n"+
+			"  The registry answered: %s", path, listing.Answer)
+		next := "\n  " + config.RegistryLoginHint(publish.RegistryHost(cfg.Registry, path))
+		if listing.RateLimited {
+			code = opmexit.ExitConnectivityError
+			text = fmt.Sprintf("%s\n  The registry answered: %s", rateLimited, listing.Answer)
+			next = ""
+		}
+		if cause != nil {
+			return &opmexit.ExitError{Code: code, Err: fmt.Errorf("%s\n  %w%s", text, cause, next)}
+		}
+		return &opmexit.ExitError{Code: code, Err: errors.New(text + next)}
 	}
 	return nil
+}
+
+// namedIn is the modules whose path err names, as a whole path or as the
+// start of a package path below it.
+func namedIn(err error, modules []string) []string {
+	text := err.Error()
+	var named []string
+	for _, module := range modules {
+		path, _, _ := strings.Cut(module, "@")
+		for from := 0; path != ""; {
+			at := strings.Index(text[from:], path)
+			if at < 0 {
+				break
+			}
+			start, end := from+at, from+at+len(path)
+			from = end
+			if (start == 0 || !inPath(text[start-1]) || text[start-1] == '/') &&
+				(end == len(text) || !inPath(text[end]) || text[end] == '/') {
+				named = append(named, module)
+				break
+			}
+		}
+	}
+	return named
+}
+
+// inPath reports a byte that can continue a module path.
+func inPath(c byte) bool {
+	return c == '/' || c == '.' || c == '-' || c == '_' ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
 // oneHost is the registry host all of modules are routed to, "" when they

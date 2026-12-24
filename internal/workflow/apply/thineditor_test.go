@@ -5,6 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -193,4 +198,55 @@ func TestThinEditor_NoControllerIsSaidAtOnce(t *testing.T) {
 	assert.Contains(t, err.Error(), "the spec of demo/hello is written, but no opm controller is running")
 	assert.Equal(t, 1, written)
 	assert.Less(t, time.Since(start), 10*time.Second)
+}
+
+// A dry run says that no controller would apply the spec.
+func TestPreviewThinEditor_WarnsWhenNoControllerRuns(t *testing.T) {
+	result := &workflowrender.Result{
+		Instance: module.InstanceMetadata{Name: "hello", Namespace: "demo"},
+		Module: module.ModuleMetadata{
+			ModulePath: "testing.opmodel.dev/modules/cli/podinfo@v0", Name: "podinfo", Version: "0.1.4",
+		},
+	}
+	req := controllerOwnedRequest(result)
+	req.K8sClient = &kubernetes.Client{Dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())}
+	logs := captureLog(t)
+	req.Log = output.InstanceLogger("hello")
+
+	require.NoError(t, previewThinEditor(context.Background(), req, &inventory.Record{Owner: inventory.OwnerController, Name: "hello", Namespace: "demo"}))
+
+	assert.Contains(t, logs.String(), "no opm controller is running")
+}
+
+// The reason a prune leaves an object names its owner, also for a user who may
+// list instances only in their own namespace.
+func TestPreviewPrune_NamesTheOwnerWithRightsInOneNamespace(t *testing.T) {
+	const other = "86d3c4ad-1e90-526a-b6ff-48549872b1cd"
+	cm := liveManagedConfigMap("stale")
+	labels := cm.GetLabels()
+	labels[opmlabels.ModuleInstanceUUID] = other
+	cm.SetLabels(labels)
+	record := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
+		"metadata": map[string]any{"name": "m1", "namespace": "default"},
+		"status":   map[string]any{"instanceUUID": other},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, cm, record)
+	dyn.PrependReactor("list", "moduleinstances", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetNamespace() == "" {
+			return true, nil, apierrors.NewForbidden(inventory.ModuleInstanceGVR.GroupResource(), "", nil)
+		}
+		return false, nil, nil
+	})
+	client := &kubernetes.Client{Dynamic: dyn, Resources: kubetest.Resources()}
+	entry := k8sinventory.Entry{Version: "v1", Kind: "ConfigMap", Namespace: "default", Name: "stale"}
+	logs := captureLog(t)
+
+	_, err := previewPrune(context.Background(), client, "default", []k8sinventory.Entry{entry}, nil,
+		"833d960e-1e90-526a-b6ff-48549872b1cd", output.InstanceLogger("demo"))
+
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), "instance default/m1")
+	assert.NotContains(t, logs.String(), other)
 }

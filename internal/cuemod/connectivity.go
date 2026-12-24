@@ -76,3 +76,10 @@ func fetchKindIs(err error, kind liberrors.FetchKind) bool {
 func IsCorruptDownload(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "digest mismatch")
 }
+
+// IsRateLimited reports a refusal that is a rate limit: some registries answer
+// it with 403, the status of a denied login, and only the text tells them
+// apart.
+func IsRateLimited(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "rate limit")
+}

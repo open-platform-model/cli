@@ -1,9 +1,12 @@
 package publish
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
-	"sync/atomic"
+	"strings"
+	"sync"
 
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/modregistry"
@@ -13,31 +16,69 @@ import (
 	"github.com/open-platform-model/cli/internal/cuemod"
 )
 
-// ListingRefused reports whether the registry refuses (403) to list the
-// versions of modulePath. CUE's client gives such an answer as an empty list,
-// and a later fetch of the module as "not found", so a command asks this
-// before it says that nothing is published. It asks only after a lookup came
-// back empty or a fetch failed.
-func ListingRefused(ctx context.Context, registry, modulePath string) bool {
+// Listing is what a registry answered to a request to list a module's
+// versions.
+type Listing struct {
+	// Refused says that it answered 403 and listed nothing.
+	Refused bool
+	// RateLimited says that the 403 was a rate limit, not a verdict on the
+	// caller.
+	RateLimited bool
+	// Answer is the registry's own answer to the refused request.
+	Answer string
+}
+
+// ProbeListing lists modulePath and reports a refusal. CUE's client gives a
+// 403 to a listing as an empty list, and a later fetch of the module as "not
+// found", so a command asks this before it says that nothing is published. It
+// asks only after a lookup came back empty or a fetch failed.
+func ProbeListing(ctx context.Context, registry, modulePath string) Listing {
 	watch := &refusalWatch{next: registryhttp.Transport()}
 	resolver, err := modconfig.NewResolver(&modconfig.Config{CUERegistry: registry, Transport: watch})
 	if err != nil {
-		return false
+		return Listing{}
 	}
 	versions, err := modregistry.NewClientWithResolver(resolver).ModuleVersions(ctx, modulePath)
-	return err == nil && len(versions) == 0 && watch.refused.Load()
+	if err != nil || len(versions) > 0 {
+		return Listing{}
+	}
+	watch.mu.Lock()
+	defer watch.mu.Unlock()
+	return watch.seen
 }
 
 // refusalWatch notes a 403 answer, of the registry or of its token endpoint.
 type refusalWatch struct {
-	next    http.RoundTripper
-	refused atomic.Bool
+	next http.RoundTripper
+	mu   sync.Mutex
+	seen Listing
 }
+
+// answerLimit bounds the part of a refusing answer that is read and shown.
+const answerLimit = 1024
 
 func (w *refusalWatch) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := w.next.RoundTrip(req)
-	if resp != nil && resp.StatusCode == http.StatusForbidden {
-		w.refused.Store(true)
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		return resp, err
+	}
+	head, readErr := io.ReadAll(io.LimitReader(resp.Body, answerLimit))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	if readErr != nil {
+		head = nil
+	}
+	body := strings.Join(strings.Fields(string(head)), " ")
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.seen = Listing{
+		Refused: true,
+		RateLimited: resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-Ratelimit-Remaining") == "0" ||
+			strings.Contains(strings.ToLower(body), "rate limit"),
+		Answer: strings.TrimSpace(resp.Status + " " + body),
 	}
 	return resp, err
 }

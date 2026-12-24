@@ -142,7 +142,7 @@ func RunPlatformPull(ctx context.Context, cfg *config.GlobalConfig, opts PullOpt
 		ModFiles:   opts.ModFiles,
 	})
 	if err != nil {
-		if failed := cmdutil.FetchFailure(ctx, cfg, err); failed != nil && !errors.Is(err, platform.ErrClusterRead) {
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, platform.ModulesOf(err)...); failed != nil && !errors.Is(err, platform.ErrClusterRead) {
 			return failed
 		}
 		return pullResolveError(err)
