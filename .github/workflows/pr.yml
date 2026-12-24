@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.x
@@ -159,7 +159,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue
@@ -211,7 +211,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue (the version go.mod requires)
@@ -253,7 +253,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue
@@ -289,7 +289,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Install kind
         run: |
           KIND_VERSION="v0.33.0"
@@ -340,7 +340,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
       - name: Build opm
         run: go build -o bin/opm ./cmd/opm
       - name: Install cue
