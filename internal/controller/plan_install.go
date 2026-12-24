@@ -43,6 +43,8 @@ type InstallEnv struct {
 	Render RenderFunc
 	// CLIVersion is this CLI's version, for the controller-version rule.
 	CLIVersion string
+	// Registry is the resolved registry mapping the values files are read with.
+	Registry string
 }
 
 // PlanOptions configures what PlanInstall decides.
@@ -368,7 +370,7 @@ func renderWithValues(ctx context.Context, env InstallEnv, res *modref.Resolutio
 	if rec != nil {
 		recorded = rec.SpecValues
 	}
-	values, err := MergeValues(ValuesInput{Recorded: recorded, Files: opts.ValuesFiles, Reset: opts.ResetValues})
+	values, err := MergeValues(ValuesInput{Recorded: recorded, Files: opts.ValuesFiles, Reset: opts.ResetValues, Registry: env.Registry})
 	if err != nil {
 		return nil, nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}

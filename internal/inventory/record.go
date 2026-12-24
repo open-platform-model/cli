@@ -29,6 +29,9 @@ type Record struct {
 	Name      string
 	Namespace string
 
+	// UID is the CR's metadata.uid, which its events name.
+	UID string
+
 	// Owner is the CR's spec.owner marker ("cli", "controller", or empty). An
 	// empty value on an existing CR means controller-managed by the controller's
 	// defaulting contract; see ResolveOwnership.
@@ -61,6 +64,10 @@ type Record struct {
 	// InstanceUUID is the CR's status.instanceUUID.
 	InstanceUUID string
 
+	// PreviousInstanceUUID is the CR's status.previousInstanceUUID: the
+	// identity before InstanceUUID, while objects may still carry it.
+	PreviousInstanceUUID string
+
 	// Inventory is the CR's status.inventory block.
 	Inventory Inventory
 
@@ -69,6 +76,13 @@ type Record struct {
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
+
+	// RequiredContracts is the CR's status.requiredContracts.
+	RequiredContracts []string
+
+	// LastAppliedVersion is the CR's status.lastAppliedVersion: the module
+	// version the controller last applied. Controller-written.
+	LastAppliedVersion string
 
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.
