@@ -316,6 +316,20 @@ func TestInit_NeverNestsAModuleInTheCurrentOne(t *testing.T) {
 		assert.NoDirExists(t, filepath.Join(dir, "r"))
 	})
 
+	t.Run("the current module under its own path is repaired, not nested", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "cue.mod"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "cue.mod", "module.cue"),
+			[]byte("module: \"example.com/mono/app@v0\"\n"), 0o644))
+		cuemodtest.NoRegistry(t)
+
+		err := runInit(t, dir, "", "example.com/mono/app@v0")
+
+		assert.Equal(t, 2, exitCode(t, err))
+		assert.Contains(t, err.Error(), "opm mod init example.com/mono/app@v0 --dir .")
+		assert.NoDirExists(t, filepath.Join(dir, "app"))
+	})
+
 	t.Run("a plain CUE module above is no obstacle", func(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "cue.mod"), 0o755))

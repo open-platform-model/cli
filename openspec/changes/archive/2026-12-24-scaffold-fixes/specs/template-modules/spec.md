@@ -13,7 +13,7 @@
 
 ### Requirement: Init does not create a module inside the current one
 
-Without `--dir`, `opm module init` SHALL NOT scaffold a new module below a current directory that holds `identity/identity.cue`, and SHALL refuse with exit 2, naming `--dir`. A plain CUE module in the current directory is no obstacle. The repair hints SHALL name the directory under repair with `--dir`.
+Without `--dir`, `opm module init` SHALL NOT scaffold a new module below a current directory that holds `identity/identity.cue`, and SHALL refuse with exit 2, naming `--dir`. A plain CUE module in the current directory is no obstacle, unless its `cue.mod/module.cue` already names the path given: init SHALL then refuse with exit 2 and name `--dir .` as the repair. The repair hints SHALL name the directory under repair with `--dir`.
 
 #### Scenario: A path argument inside a module
 
@@ -22,7 +22,7 @@ Without `--dir`, `opm module init` SHALL NOT scaffold a new module below a curre
 
 #### Scenario: A plain CUE module is current
 
-- **WHEN** the current directory holds `cue.mod/module.cue` and no `identity/identity.cue`
+- **WHEN** the current directory holds `cue.mod/module.cue` of another path and no `identity/identity.cue`
 - **THEN** `opm module init <path>` scaffolds as before
 
 #### Scenario: The repair hint

@@ -182,7 +182,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 Check these if you scaffold modules from a script.
 
-- **`opm module init` does not nest.** In a directory that already holds an OPM module (`identity/identity.cue`), `opm module init <path>` is refused. To repair that module, add `--dir .`. To create another module there all the same, add `--dir <name>`. A plain CUE module at the top of a repository changes nothing.
+- **`opm module init` does not nest.** In a directory that already holds an OPM module (`identity/identity.cue`), `opm module init <path>` is refused. To repair that module, add `--dir .`. To create another module there all the same, add `--dir <name>`. A plain CUE module at the top of a repository changes nothing. It is refused too in a folder whose `cue.mod/module.cue` already names the path you give; add `--dir .` to repair it.
 - **A scaffold starts in the major of its path.** A `@v2` path gives version `2.0.0`. Before, it gave `0.1.0`, which failed vet.
 - **Some names are refused at the start:** a CUE keyword such as `if`, `identity`, more than 63 characters, and a major such as `@v01`.
 
