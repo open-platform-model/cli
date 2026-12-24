@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/open-platform-model/cli/compare/v1.0.5...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* **apply:** install a provider module without its registration ([#497](https://github.com/open-platform-model/cli/issues/497)) ([518d62b](https://github.com/open-platform-model/cli/commit/518d62b4a82fb44392a7a12fb152312e8d72f979))
+
+
+### Bug Fixes
+
+* **apply:** check a provider upgrade before the first write ([#492](https://github.com/open-platform-model/cli/issues/492)) ([88b0a30](https://github.com/open-platform-model/cli/commit/88b0a30f0709f6134fa5d31552c0c86cb8d7c6b6))
+* **deps:** bump library to v1.1.0 ([#490](https://github.com/open-platform-model/cli/issues/490)) ([de6d90c](https://github.com/open-platform-model/cli/commit/de6d90caa5300e401cbd6bb6e2a6ce78e1f44a44))
+* **deps:** bump opm-controller to v1.0.6 and opm-controller module to v1.0.6 ([#496](https://github.com/open-platform-model/cli/issues/496)) ([4229c7f](https://github.com/open-platform-model/cli/commit/4229c7f1f908742104bbceaf1778956cdb5e0837))
+
 ## [1.0.5](https://github.com/open-platform-model/cli/compare/v1.0.4...v1.0.5) (2026-12-24)
 
 
