@@ -66,6 +66,16 @@ func TestGroupedErrors_Messages(t *testing.T) {
 			[]string{"field a not allowed"},
 		},
 		{
+			"a message that states its cause does not get it again",
+			cueerrors.Wrapf(cause, token.NoPos, "failed to stat %s: %v", "data.json", cause),
+			[]string{"failed to stat data.json: open data.json: no such file or directory"},
+		},
+		{
+			"a cause that states its own cause does not get it again",
+			cueerrors.Wrapf(cueerrors.Wrapf(cause, token.NoPos, "%v", cause), token.NoPos, "@%s", "embed"),
+			[]string{"@embed: open data.json: no such file or directory"},
+		},
+		{
 			"a disjunction summary in a cause does not drop the error",
 			cueerrors.Wrapf(errors.New("2 errors in empty disjunction"), token.NoPos, "invalid value"),
 			[]string{"invalid value: 2 errors in empty disjunction"},
