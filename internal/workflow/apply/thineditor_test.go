@@ -3,12 +3,19 @@ package apply
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 	workflowrender "github.com/open-platform-model/cli/internal/workflow/render"
 	"github.com/open-platform-model/library/opm/module"
@@ -58,7 +65,7 @@ func TestPreviewThinEditor_DescribesTheSpecEditOnly(t *testing.T) {
 		},
 	}
 
-	err := previewThinEditor(controllerOwnedRequest(result),
+	err := previewThinEditor(context.Background(), controllerOwnedRequest(result),
 		&inventory.Record{Owner: inventory.OwnerController, Name: "podinfo", Namespace: "demo"})
 
 	require.NoError(t, err)
@@ -73,7 +80,7 @@ func TestPreviewThinEditor_RefusesLocalSourceModule(t *testing.T) {
 		SourceLocal: true,
 	}
 
-	err := previewThinEditor(controllerOwnedRequest(result),
+	err := previewThinEditor(context.Background(), controllerOwnedRequest(result),
 		&inventory.Record{Owner: inventory.OwnerController, Name: "podinfo", Namespace: "demo"})
 
 	require.Error(t, err)
@@ -97,7 +104,7 @@ func TestThinEditor_RefusesSkipUnprovided(t *testing.T) {
 
 	for name, run := range map[string]func() error{
 		"apply":   func() error { return executeThinEditor(context.Background(), req, rec) },
-		"dry-run": func() error { return previewThinEditor(req, rec) },
+		"dry-run": func() error { return previewThinEditor(context.Background(), req, rec) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := run()
@@ -125,7 +132,7 @@ func TestThinEditor_DeleteDataWarnsOnControllerManaged(t *testing.T) {
 	for _, deleteData := range []bool{true, false} {
 		for name, run := range map[string]func(Request) error{
 			"apply":   func(req Request) error { return executeThinEditor(context.Background(), req, rec) },
-			"dry-run": func(req Request) error { return previewThinEditor(req, rec) },
+			"dry-run": func(req Request) error { return previewThinEditor(context.Background(), req, rec) },
 		} {
 			// The request's logger binds the log writer when it is built.
 			logBuf := captureLog(t)
@@ -152,4 +159,38 @@ func TestDeleteDataControllerManagedNote_NamesTheDataPolicy(t *testing.T) {
 	// No released controller had the field when this was written: the note
 	// must not promise that every controller keeps claims.
 	assert.Contains(t, DeleteDataControllerManagedNote, "an older controller deletes them")
+}
+
+// With no controller in the cluster the spec is still written, and the command
+// says at once that nothing applies it instead of waiting out the timeout.
+func TestThinEditor_NoControllerIsSaidAtOnce(t *testing.T) {
+	result := &workflowrender.Result{
+		Instance: module.InstanceMetadata{Name: "hello", Namespace: "demo"},
+		Module: module.ModuleMetadata{
+			ModulePath: "testing.opmodel.dev/modules/cli/podinfo@v0", Name: "podinfo", Version: "0.1.4",
+		},
+	}
+	gvr := inventory.ModuleInstanceGVR
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "ModuleInstanceList"})
+	var written int
+	dyn.PrependReactor("patch", gvr.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+		written++
+		return true, &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
+			"metadata": map[string]any{"name": "hello", "namespace": "demo", "generation": int64(2)},
+		}}, nil
+	})
+	req := controllerOwnedRequest(result)
+	req.K8sClient = &kubernetes.Client{Dynamic: dyn}
+	req.Options.Timeout = time.Minute
+	start := time.Now()
+
+	err := executeThinEditor(context.Background(), req, &inventory.Record{Owner: inventory.OwnerController, Name: "hello", Namespace: "demo"})
+
+	var exitErr *opmexit.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
+	assert.Contains(t, err.Error(), "the spec of demo/hello is written, but no opm controller is running")
+	assert.Equal(t, 1, written)
+	assert.Less(t, time.Since(start), 10*time.Second)
 }

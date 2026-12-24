@@ -158,7 +158,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return unreadableRecordError(name, namespace, err, nothingChanged)
 		}
 		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
-			return previewThinEditor(req, rec)
+			return previewThinEditor(ctx, req, rec)
 		}
 	}
 

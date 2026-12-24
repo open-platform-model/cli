@@ -176,3 +176,15 @@ func TestStatus_AControllerOwnedRecordWithoutDigestsIsNotUnfinished(t *testing.T
 		assert.NotContains(t, out, "did not finish")
 	}
 }
+
+// Without a controller the last verdict still shows, and status says that
+// nothing applies the instance any more.
+func TestStatus_SaysThatNoControllerRuns(t *testing.T) {
+	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+
+	out, err := statusOf(t, rec, output.FormatTable)
+	require.NoError(t, err)
+	assert.Contains(t, out, "no opm controller is running in this cluster")
+	assert.Contains(t, out, "opm controller install")
+	assert.NotContains(t, out, "the controller reconciles it")
+}

@@ -136,6 +136,9 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 
 func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts kubernetes.StatusOptions, logName string) error {
 	instanceLog := output.InstanceLogger(logName)
+	if opts.Controller != nil {
+		opts.Controller.NotRunning = inventory.ControllerAbsent(ctx, client)
+	}
 
 	result, err := kubernetes.GetInstanceStatus(ctx, client, opts)
 	if err != nil {

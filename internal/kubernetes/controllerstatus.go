@@ -23,6 +23,9 @@ type ControllerStatus struct {
 	Message string `json:"message,omitempty" yaml:"message,omitempty"`
 	// Waiting says that no Ready condition describes the present spec.
 	Waiting bool `json:"waiting,omitempty" yaml:"waiting,omitempty"`
+	// NotRunning says that no controller runs in the cluster, so what is
+	// reported here is the last thing one said.
+	NotRunning bool `json:"notRunning,omitempty" yaml:"notRunning,omitempty"`
 	// AppliedVersion is the module version the controller last applied, and
 	// WantedVersion the one the spec asks for.
 	AppliedVersion string `json:"appliedVersion,omitempty" yaml:"appliedVersion,omitempty"`
@@ -103,3 +106,8 @@ func writeControllerVerdict(sb *strings.Builder, c *ControllerStatus) {
 		sb.WriteString(line + "\n")
 	}
 }
+
+// NoController is what a command says of a controller-managed instance in a
+// cluster that runs no controller.
+const NoController = "no opm controller is running in this cluster, so nothing applies this instance; " +
+	"install it with 'opm controller install'"
