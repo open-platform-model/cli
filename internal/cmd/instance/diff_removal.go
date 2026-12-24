@@ -48,8 +48,9 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 	set(removal.KeptClaims, fateClaim)
 
 	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
+	namer := inventory.NewOwnerNamer(client, rec.Namespace)
 	for i := range leftBehind {
-		set([]k8sinventory.Entry{leftBehind[i].Entry}, "left behind: "+leftBehind[i].Reason)
+		set([]k8sinventory.Entry{leftBehind[i].Entry}, "left behind: "+namer.Name(ctx, leftBehind[i].Reason))
 	}
 	var pruneErr *inventory.PruneError
 	if errors.As(err, &pruneErr) {

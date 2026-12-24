@@ -352,12 +352,14 @@ func waitForTerminatingObjects(ctx context.Context, env InstallEnv, plan *Plan) 
 // record's inventory. Install needs every object it applies, so an object
 // adopted by another instance is a refusal too.
 func applyGuard(ctx context.Context, env InstallEnv, plan *Plan, previous []k8sinventory.Entry, instanceUUID string) error {
-	if _, err := inventory.Guard(ctx, env.Client, inventory.GuardInput{
+	guard, err := inventory.Guard(ctx, env.Client, inventory.GuardInput{
 		Entries:      workflowapply.CurrentInventoryEntries(plan.Objects()),
 		Previous:     previous,
 		InstanceUUID: instanceUUID,
 		RefuseLetGo:  true,
-	}); err != nil {
+	})
+	inventory.NewOwnerNamer(env.Client, ControllerNamespace).Guard(ctx, &guard, err)
+	if err != nil {
 		return &GuardError{Err: err}
 	}
 	return nil
