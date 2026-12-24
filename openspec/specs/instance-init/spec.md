@@ -279,7 +279,7 @@ The pinned version SHALL appear in the report; pins never float. Source: enhance
 
 ### Requirement: Init exit codes are those of module init
 
-Exit codes SHALL be those of `opm module init`: 0 written, 2 refused, 3 registry unreachable at any stage, including while the dependency closure is resolved; an unexpected internal failure exits 1. Source: enhancement 0016 ("`opm instance init` mirrors `opm module init`, takes a major-free module path, and floats to the highest core-compatible major when no version is given").
+Exit codes SHALL be those of `opm module init`: 0 written, 2 refused, 3 registry unreachable or failing at any stage, including while the dependency closure is resolved; 4 access denied by the registry; 5 a module or version that is not published; an unexpected internal failure exits 1. Source: enhancement 0016 ("`opm instance init` mirrors `opm module init`, takes a major-free module path, and floats to the highest core-compatible major when no version is given").
 
 #### Scenario: Registry unreachable
 

@@ -180,10 +180,36 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.3.0
 
-No command and no flag is removed. Check these if a script of yours reads the output or the exit code of `apply` or `status`.
+No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.
 
+| Failure | Code now | Before |
+| --- | --- | --- |
+| A module or values file that does not parse or load (`module vet`, `module eval`) | 2 | 1 |
+| An instance path whose package does not load (`instance status`, `tree`, `events`, `delete`) | 2 | 1 |
+| A file where a directory is expected (`module vet`, `build`, `apply`) | 2 | 1 |
+| A `--platform` directory that is not a platform module (`module vet`, `build`, `apply`, `platform check`) | 2 | 1, or 5 in `platform check` |
+| A file or directory that does not exist, `-f` files and `--platform` included | 5 | 1 or 2 |
+| A module or version that is not published (`module build`, `module apply`, `module init`, `instance init`, `controller install --version`) | 5 | 2 |
+| A dependency version that is not published (`instance vet`, `build`, `apply`, `diff`, `platform check`, `publish`) | 5 | 2 |
+| The same in `module vet`, `module eval`, `tidy` and `instance status <file>` | 5 | 1 |
+| A registry that refuses access (401 or 403) | 4 | 1, 2 or 3 |
+| `catalog registry check` with a 403 | 4 | 5 |
+| A registry that cannot be reached or fails: `module build` of a directory, `instance vet`, `build`, `apply`, `diff`, `platform check` | 3 | 2 |
+| The same in `module eval`, `instance status <file>`, `tidy` and `instance init` | 3 | 1 |
+| The cluster cannot be reached (`apply`, `diff`, `module apply`, `status`) | 3 | 1 or 2 |
+| The cluster gives no answer during the rights check of `controller install` | 3 | 4 |
+| The cluster denies the read (`platform check`, `platform pull`) | 4 | 5 |
+
+A registry that answers 403 to a rate limit is not a login problem: the code is 3 and the message says to try again later.
+
+Also new:
+
+- A registry that refuses a module is no longer reported as "has no published versions". The message names the login command and shows the registry's answer. Some registries refuse a path that does not exist, so check the path too.
+- Before a publish, a registry that refuses to list the path gives a warning, not an error. The push gives the answer.
+- `module vet`, `module eval` and `publish` name the file and line of a syntax error.
 - Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
 - `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
+- The log line "connecting to cluster" before a connection error is gone. The error itself is printed once.
 
 ### 1.2.0
 

@@ -59,17 +59,6 @@ The newest release within a major SHALL be the newest stable version; when the m
 - **WHEN** major v2 holds only `2.0.0-alpha.1`, `2.0.0-alpha.2` and `2.0.1-0.dev.4.gdeadbee`, and the selector is `v2`
 - **THEN** `2.0.0-alpha.2` is selected
 
-### Requirement: An exact pin names a published tag, development builds included, and a pin the registry does not hold is refused with exit code 2
-
-An exact pin SHALL name a published tag, development builds included; a pin the registry does not hold SHALL be refused with exit code 2 naming the module path, the missing version and the registry consulted. (Requirement: `--version` accepts exactly the forms `vN` and `X.Y.Z` or `X.Y.Z-<prerelease>` and any other value is refused with exit code 2)
-
-**Source**: enhancement 0016 ("`opm instance init` mirrors `opm module init`, takes a major-free module path, and floats to the highest core-compatible major when no version is given").
-
-#### Scenario: Exact pin
-
-- **WHEN** the selector is `1.0.3` and the registry holds that tag
-- **THEN** `1.0.3` is selected even though `1.0.4` exists
-
 ### Requirement: Without `--version` the command walks the majors from highest to lowest and selects the first major on the core major the CLI renders against
 
 Without `--version`, the command SHALL list the module's published versions across all majors and walk the majors from highest to lowest. For each major it takes the newest release (as the float defines it) and reads that release's declared dependencies. It SHALL select the first major whose release lists `opmodel.dev/core` at the core major this CLI build renders against. A release that lists core at several majors counts as built on each of them.
@@ -152,3 +141,14 @@ Each example of a pinned release in the help of `opm module build`, `opm module 
 
 - **WHEN** the help of `opm instance init` is read
 - **THEN** its example of a pinned release is `opm instance init web opmodel.dev/modules/web_app --version 1.1.0 -n demo --dir deploy/web`, and the help does not hold `1.0.4`
+
+### Requirement: An exact pin names a published tag, development builds included, and a pin the registry does not hold is not found
+
+An exact pin SHALL name a published tag, development builds included; a pin the registry does not hold SHALL be refused with exit code 5 naming the module path, the missing version and the registry consulted. (Requirement: `--version` accepts exactly the forms `vN` and `X.Y.Z` or `X.Y.Z-<prerelease>` and any other value is refused with exit code 5)
+
+**Source**: enhancement 0016 ("`opm instance init` mirrors `opm module init`, takes a major-free module path, and floats to the highest core-compatible major when no version is given").
+
+#### Scenario: Exact pin
+
+- **WHEN** the selector is `1.0.3` and the registry holds that tag
+- **THEN** `1.0.3` is selected even though `1.0.4` exists

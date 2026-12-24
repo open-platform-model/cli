@@ -50,7 +50,7 @@ Examples:
   opm module eval ./my-module -e metadata.name`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return runModuleEval(c.Context(), c.OutOrStdout(), cfg, cmdutil.ResolveModulePath(args), expression)
+			return runModuleEval(cmdutil.CommandContext(c), c.OutOrStdout(), cfg, cmdutil.ResolveModulePath(args), expression)
 		},
 	}
 
@@ -63,20 +63,21 @@ Examples:
 // value at expression (the whole module when empty) and writes it to out as
 // formatted CUE.
 func runModuleEval(ctx context.Context, out io.Writer, cfg *config.GlobalConfig, modulePath, expression string) error {
+	if err := cmdutil.RequirePath("module directory", modulePath); err != nil {
+		return err
+	}
 	if err := cmdutil.ValidateModuleInputPath(modulePath); err != nil {
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 	}
 
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	k := config.NewKernel(cfg.Registry)
 	mod, err := k.AcquireModuleFromDir(ctx, modulePath)
 	if err != nil {
-		return &opmexit.ExitError{
-			Code: opmexit.ExitGeneralError,
-			Err:  fmt.Errorf("loading module from %s: %w", modulePath, err),
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(modulePath)...); failed != nil {
+			return failed
 		}
+		cmdutil.PrintValidationError("module does not load", err)
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("loading module from %s: %w", modulePath, err), Printed: true}
 	}
 
 	v, err := selectExpression(mod.Package, expression)

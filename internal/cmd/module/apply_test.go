@@ -106,7 +106,7 @@ func TestRunModuleApply_RejectsFileArgument(t *testing.T) {
 
 	var exitErr *opmexit.ExitError
 	require.True(t, errors.As(err, &exitErr), "error must be an *opmexit.ExitError")
-	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 }
 
 func TestRunModuleApply_MissingPath(t *testing.T) {
@@ -116,12 +116,12 @@ func TestRunModuleApply_MissingPath(t *testing.T) {
 
 	var exitErr *opmexit.ExitError
 	require.True(t, errors.As(err, &exitErr))
-	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
+	assert.Equal(t, opmexit.ExitNotFound, exitErr.Code)
 }
 
 // TestRunModuleApply_PathValidation_TableDriven covers the validation paths that
 // fire BEFORE any render or cluster contact: file-vs-directory, missing path.
-// These map to the validation-vs-general exit-code split called out in task 4.2.
+// A wrong kind of argument is a validation failure, a missing path is not-found.
 // Render-time errors (missing debugValues, malformed CUE) are exercised in the
 // integration test under tests/integration/, since constructing a real module
 // package in a unit test requires a CUE catalog dependency graph.
@@ -140,13 +140,13 @@ func TestRunModuleApply_PathValidation_TableDriven(t *testing.T) {
 			name:         "file argument rejected",
 			args:         []string{filePath},
 			wantContains: "expects a directory",
-			wantCode:     opmexit.ExitGeneralError,
+			wantCode:     opmexit.ExitValidationError,
 		},
 		{
 			name:         "missing path rejected",
 			args:         []string{"/nonexistent/module/dir"},
 			wantContains: "not found",
-			wantCode:     opmexit.ExitGeneralError,
+			wantCode:     opmexit.ExitNotFound,
 		},
 	}
 

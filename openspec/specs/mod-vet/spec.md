@@ -217,24 +217,11 @@ The `opm mod vet` command SHALL signal its verdict through the process exit code
   | Code | Meaning |
   |------|---------|
   | 0 | Validation and render passed |
-  | 1 | Usage error (invalid flags, missing arguments), or the platform could not be generated or acquired (an unpublished pin, a bad `--platform` directory) |
-  | 2 | Validation error (CUE errors, invalid values, missing `debugValues`, identity/coordinate check failures), render refusal (unmatched components, unresolved demands, a failed transformer), or no registry configured (core-schema fetch) |
-  | 3 | The core-schema fetch failed against a configured registry (unreachable, or a failure answer other than a refused credential) |
-  | 4 | The registry refused the credentials on the core-schema fetch (a 401, or a 403 that reaches the cli as a refusal) |
-
-### Requirement: `opm mod vet` maps a failed core-schema fetch as `opm module publish` does and prints the login hint on a refusal
-The mapping of a failed core-schema fetch SHALL be the one `opm module publish` uses, and a refusal SHALL print the `opm registry login <host>` hint. (Requirement: `opm mod vet` signals its verdict through the process exit code)
-
-#### Scenario: Exit code 4 when the registry refuses the credentials
-
-- **WHEN** `opm mod vet .` runs against a configured registry that answers the core-schema fetch with 401
-- **THEN** the message SHALL say the registry refused the credentials, keep the cause, and end with `opm registry login <host>`
-- **AND** the exit code SHALL be 4
-
-#### Scenario: A 403 on the tag lookup reads as a failed registry operation
-
-- **WHEN** the configured registry answers the core-schema fetch with 403, which CUE's registry client reports as "not found"
-- **THEN** the exit code SHALL be 3, as it is for `opm module publish`
+  | 1 | Usage error (invalid flags, missing arguments) |
+  | 2 | Broken input (a module or values file that does not load, a platform that does not build), validation error (CUE errors, invalid values, missing `debugValues`, identity/coordinate check failures), render refusal (unmatched components, unresolved demands, a failed transformer), or no registry configured (core-schema fetch) |
+  | 3 | The registry cannot be reached, fails or sends a corrupt download |
+  | 4 | The registry refused access (a 401 or a 403) |
+  | 5 | A module directory, a values file, a platform directory or a published version that does not exist |
 
 ### Requirement: `opm module vet` verifies the identity package, the derived coordinates and the `cue.mod` module line before values resolution
 `opm module vet` SHALL, after loading the module and before values resolution, verify: the identity package conforms to core's `#IdentityPackage` (by unification, surfacing CUE's diagnostic for a conflict, and refusing an absent `ModulePath` or `Version` by name); `metadata.modulePath` and `metadata.version` derive from the identity package's values; and `cue.mod`'s `module:` line agrees with the declared module path.
@@ -278,3 +265,17 @@ then skip the render, print why and how to fill the version, and exit 0 without 
 
 - **WHEN** the identity declares `Version: "abc"`, or `Version: "1.0.0"` under a `@v0` module path
 - **THEN** vet fails the identity check with CUE's diagnostic and exit code 2
+
+### Requirement: `opm mod vet` maps a failed core-schema fetch as `opm module publish` does and names the login on a refusal
+The mapping of a failed core-schema fetch SHALL be the one `opm module publish` uses, and a refusal SHALL print the `opm registry login <host>` hint. (Requirement: `opm mod vet` signals its verdict through the process exit code)
+
+#### Scenario: Exit code 4 when the registry refuses the credentials
+
+- **WHEN** `opm mod vet .` runs against a configured registry that answers the core-schema fetch with 401
+- **THEN** the message SHALL say the registry refused the credentials, keep the cause, and end with `opm registry login <host>`
+- **AND** the exit code SHALL be 4
+
+#### Scenario: A 403 on the tag lookup is a refusal
+
+- **WHEN** the configured registry answers the core-schema fetch with 403
+- **THEN** the exit code SHALL be 4 and the message SHALL name `opm registry login <host>`, as it is for `opm module publish`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -184,7 +185,12 @@ func PlanInstall(ctx context.Context, env InstallEnv, res *modref.Resolution, ta
 	}
 
 	if err := inventory.GateStatusRBAC(ctx, env.Client, ControllerNamespace); err != nil {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: err}
+		code := opmexit.ExitPermissionDenied
+		var netErr net.Error
+		if errors.As(err, &netErr) {
+			code = opmexit.ExitConnectivityError
+		}
+		return nil, &opmexit.ExitError{Code: code, Err: err}
 	}
 
 	if err := waitForTerminatingObjects(ctx, env, plan); err != nil {

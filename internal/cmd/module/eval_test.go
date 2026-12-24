@@ -216,7 +216,7 @@ func TestModEval_NotAModule(t *testing.T) {
 
 	var exitErr *opmexit.ExitError
 	require.True(t, errors.As(err, &exitErr))
-	assert.Equal(t, opmexit.ExitGeneralError, exitErr.Code)
+	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 }
 
 // TestModEval_FixtureModule evaluates the module-with-debug-values fixture,

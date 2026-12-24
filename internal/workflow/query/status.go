@@ -82,7 +82,7 @@ func ResolveInventory(
 	live, missing, unreadable, discoverErr := inventory.DiscoverResourcesFromInventory(ctx, client, inv)
 	if discoverErr != nil {
 		instanceLog.Error("discovering resources from inventory", "error", discoverErr)
-		err = &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("discovering resources: %w", discoverErr)}
+		err = &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(discoverErr), Err: fmt.Errorf("discovering resources: %w", discoverErr)}
 		return nil, nil, nil, nil, err
 	}
 

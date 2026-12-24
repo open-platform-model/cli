@@ -10,6 +10,7 @@ import (
 	"github.com/open-platform-model/library/opm/kernel"
 	"github.com/open-platform-model/library/opm/module"
 
+	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/cueprint"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -65,6 +66,9 @@ func loadValuesSources(k *kernel.Kernel, valuesFiles []string) ([]kernel.Source,
 	}
 	sources := make([]kernel.Source, 0, len(valuesFiles))
 	for _, valuesFile := range valuesFiles {
+		if err := cmdutil.RequirePath("values file", valuesFile); err != nil {
+			return nil, err
+		}
 		src, err := k.LoadSourceFromFile(valuesFile)
 		if err != nil {
 			return nil, fmt.Errorf("loading values file %q: %w", valuesFile, err)

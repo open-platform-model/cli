@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/open-platform-model/library/opm/kernel"
 	libplatform "github.com/open-platform-model/library/opm/platform"
 
+	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/platform"
@@ -54,21 +56,26 @@ type renderEnv struct {
 // unpublished catalog fails here naming the entry or dependency, identically
 // for every source (enhancement 0019).
 func resolvePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.GlobalConfig, sel platform.ResolveOptions) (*renderEnv, error) {
+	if sel.PlatformFlag != "" {
+		if err := cmdutil.RequirePath("platform directory", sel.PlatformFlag); err != nil {
+			return nil, err
+		}
+	}
 	sel.ConfigPath = cfg.ConfigPath
 	sel.Registry = cfg.Registry
 	dir, res, err := platform.Resolve(ctx, sel)
 	if err != nil {
-		if errors.Is(err, platform.ErrModuleDepsFile) {
-			return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
-		}
-		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		return nil, platformResolveError(ctx, cfg, sel, err)
 	}
 	skew, skewNote := skewPolicyFor(res, cfg)
 	output.Info(res.Describe() + skewNote)
 
 	p, err := k.AcquirePlatformFromDir(ctx, dir)
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("building platform module %s (source %s): %w", dir, res.Source, err)}
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(dir)...); failed != nil {
+			return nil, failed
+		}
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("building platform module %s (source %s): %w", dir, res.Source, err)}
 	}
 
 	return &renderEnv{kernel: k, platform: p, resolution: res, skew: skew}, nil
@@ -104,4 +111,24 @@ func skewPolicyFor(res platform.Resolution, cfg *config.GlobalConfig) (policy ke
 		return kernel.SkewRefuse, ", skew policy: refuse (config)"
 	}
 	return kernel.SkewWarn, ""
+}
+
+// platformResolveError maps a failed platform resolution to its exit code: a
+// cluster read by its cause (3, 4), a source that is not there 5, a registry
+// failure as every load, and a platform that is broken 2.
+func platformResolveError(ctx context.Context, cfg *config.GlobalConfig, sel platform.ResolveOptions, err error) error {
+	switch {
+	case errors.Is(err, platform.ErrClusterRead):
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+	case errors.Is(err, platform.ErrNoPlatformSource), errors.Is(err, platform.ErrNoClusterPlatform), errors.Is(err, os.ErrNotExist):
+		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: err}
+	}
+	paths := platform.ModulesOf(err)
+	if sel.PlatformFlag != "" {
+		paths = cmdutil.Dependencies(sel.PlatformFlag)
+	}
+	if failed := cmdutil.FetchFailure(ctx, cfg, err, paths...); failed != nil {
+		return failed
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 }

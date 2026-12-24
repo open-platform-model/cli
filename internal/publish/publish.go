@@ -318,3 +318,6 @@ func RegistryHost(registry, modulePath string) string {
 	}
 	return loc.Host
 }
+
+// NeverPublished reports whether the registry listed no version of the path.
+func (p *Plan) NeverPublished() bool { return len(p.publishedVersions) == 0 }

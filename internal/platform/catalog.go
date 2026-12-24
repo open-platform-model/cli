@@ -51,10 +51,7 @@ type versionLister interface {
 func resolveCatalogVersion(ctx context.Context, lister versionLister, registry, modulePath string, prerelease bool) (string, error) {
 	versions, err := lister.ModuleVersions(ctx, modulePath)
 	if err != nil {
-		return "", &publish.ConnectivityError{
-			Op:  fmt.Sprintf("listing published versions of %s (registry %s)", modulePath, registry),
-			Err: err,
-		}
+		return "", publish.ReadFailure(fmt.Sprintf("listing published versions of %s (registry %s)", modulePath, registry), publish.RegistryHost(registry, modulePath), err)
 	}
 
 	selected, highest := selectCatalogVersion(versions, prerelease)

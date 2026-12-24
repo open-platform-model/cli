@@ -395,15 +395,12 @@ func TestModVet_SchemaFetchFailureIsNamed(t *testing.T) {
 	}{
 		{"refused connection", func(*testing.T) string { return cuemodtest.UnreachableRegistry }, "registry unreachable: loading core schema: ", opmexit.ExitConnectivityError, false},
 		{"401", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusUnauthorized) }, "registry refused the credentials (authentication or permission): loading core schema: ", opmexit.ExitPermissionDenied, true},
-		// Known gap, pinned: CUE's registry client reports a 403 answer to
-		// the schema's tag lookup as "not found", so the refusal never
-		// reaches the classification and the fetch reads as a failed
-		// registry operation. The same holds for publish.
-		{"403", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusForbidden) }, "registry operation failed: loading core schema: ", opmexit.ExitConnectivityError, false},
+		// CUE's registry client reports a 403 answer to the schema's tag
+		// lookup as "not found"; a listing tells the refusal apart.
+		{"403", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusForbidden) }, "the registry refused access to opmodel.dev/core", opmexit.ExitPermissionDenied, true},
 		{"503", func(t *testing.T) string { return cuemodtest.StatusRegistry(t, http.StatusServiceUnavailable) }, "registry operation failed: loading core schema: ", opmexit.ExitConnectivityError, false},
 		{"token endpoint answers 401", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusUnauthorized) }, "registry refused the credentials (authentication or permission): loading core schema: ", opmexit.ExitPermissionDenied, true},
-		// The same known gap as the 403 row above, through the token endpoint.
-		{"token endpoint answers 403", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusForbidden) }, "registry operation failed: loading core schema: ", opmexit.ExitConnectivityError, false},
+		{"token endpoint answers 403", func(t *testing.T) string { return cuemodtest.TokenRegistry(t, http.StatusForbidden) }, "the registry refused access to opmodel.dev/core", opmexit.ExitPermissionDenied, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DOCKER_CONFIG", t.TempDir())
@@ -454,5 +451,5 @@ func TestModVet_CoreSchemaLacksIdentityPackage(t *testing.T) {
 func TestNewModuleVetCmd_HelpStatesTheExitCodes(t *testing.T) {
 	long := NewModuleVetCmd(&config.GlobalConfig{}).Long
 	assert.Contains(t, long, "Exit codes: 0 valid, 1 usage error")
-	assert.Contains(t, long, "4 the registry refused the credentials.")
+	assert.Contains(t, long, "4 the registry refused access")
 }

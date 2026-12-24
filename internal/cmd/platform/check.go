@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -58,10 +59,10 @@ severity of the word:
                     provider that implements it, and an unmet demand is
                     refused by the render that demands it
 
-A platform module that does not build exits with the validation error code,
-with one exception: when the registry refuses the credentials while the
-module's imports resolve, the command exits 4 and names the login command
-(opm registry login).
+A platform module that does not build exits with the validation error code.
+A registry that cannot be reached exits 3, and a directory or a pinned
+version that does not exist exits 5. When the registry refuses access,
+the command exits 4 and names the login command (opm registry login).
 
 The platform is resolved as [dir] > --platform > the cluster's Platform,
 read through --kubeconfig/--context. With none of the three the command
@@ -97,7 +98,9 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 	if len(args) > 0 {
 		argDir = args[0]
 	}
-
+	if err := requirePlatformDirs(argDir, platformFlag); err != nil {
+		return err
+	}
 	// The cluster is read only when neither a directory argument nor
 	// --platform names the platform.
 	var cluster platform.ClusterPlatformGetter
@@ -118,13 +121,17 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 		Registry:     cfg.Registry,
 	})
 	if err != nil {
+		if paths := platform.ModulesOf(err); len(paths) > 0 {
+			if failed := cmdutil.FetchFailure(ctx, cfg, err, paths...); failed != nil {
+				return failed
+			}
+		}
 		return checkResolveError(err)
 	}
 
 	p, err := config.BuildPlatformModule(ctx, dir, cfg.Registry)
 	if err != nil {
-		printBuildError(err)
-		return &opmexit.ExitError{Code: buildExitCode(err), Err: err, Printed: true}
+		return buildFailure(ctx, cfg, dir, err)
 	}
 
 	inv, err := p.Contracts()
@@ -147,6 +154,37 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 		}
 	}
 	return nil
+}
+
+// requirePlatformDirs refuses a named platform directory that does not exist.
+func requirePlatformDirs(dirs ...string) error {
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		if err := cmdutil.RequirePath("platform directory", dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildFailure prints the block of a platform module that does not build and
+// returns the exit error. A registry failure behind it gives the code that
+// every command gives for it, and a registry that refuses says so.
+func buildFailure(ctx context.Context, cfg *config.GlobalConfig, dir string, err error) error {
+	code := buildExitCode(err)
+	if code != opmexit.ExitPermissionDenied {
+		var exitErr *opmexit.ExitError
+		if errors.As(cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(dir)...), &exitErr) {
+			if exitErr.Code == opmexit.ExitPermissionDenied {
+				return exitErr
+			}
+			code = exitErr.Code
+		}
+	}
+	printBuildError(err)
+	return &opmexit.ExitError{Code: code, Err: err, Printed: true}
 }
 
 // noPlatformToCheck is the refusal when none of the three sources yields a
@@ -206,12 +244,16 @@ func buildExitCode(err error) int {
 // else (a directory that is not a platform module) is not-found as before.
 func checkResolveError(err error) error {
 	switch {
+	case errors.Is(err, platform.ErrClusterDenied):
+		return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: err}
 	case errors.Is(err, platform.ErrNoPlatformSource), errors.Is(err, platform.ErrNoClusterPlatform):
 		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf("%s (%w)", noPlatformToCheck, err)}
 	case errors.Is(err, platform.ErrClusterRead):
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
-	default:
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+	case errors.Is(err, os.ErrNotExist):
 		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: err}
+	default:
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}
 }
 

@@ -98,10 +98,7 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 	lookup := ref.LookupPath()
 	versions, err := client.ModuleVersions(ctx, lookup)
 	if err != nil {
-		return "", &publish.ConnectivityError{
-			Op:  fmt.Sprintf("listing published versions of %s (registry %s)", lookup, registry),
-			Err: err,
-		}
+		return "", publish.RegistryFailure(fmt.Sprintf("listing published versions of %s (registry %s)", lookup, registry), publish.RegistryHost(registry, lookup), err)
 	}
 
 	unserved := ""
@@ -121,6 +118,7 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 			Evidence:    refEvidence(ref, registry),
 			Consequence: "An exact reference pins one tag; nothing substitutes for it.",
 			Unserved:    unserved,
+			Missing:     true,
 			Action:      fmt.Sprintf("Pick a published version, or float within the major:  %s@%s", ref.Raw[:strings.LastIndex(ref.Raw, "@")], "v"+strings.SplitN(ref.Exact, ".", 2)[0]),
 		}}
 	}
@@ -136,6 +134,7 @@ func ResolveTemplateVersion(ctx context.Context, registry string, ref TemplateRe
 			Consequence: "A template reference resolves inside the path it names; nothing falls\nback elsewhere.",
 			Action:      "List the official templates:  opm module template list",
 			Unserved:    unserved,
+			Missing:     true,
 		}}
 	}
 	return highestStable(versions), nil
@@ -262,10 +261,7 @@ func copyFetched(ctx context.Context, registry, modulePath, version, dest string
 	}
 	loc, err := reg.Fetch(ctx, mv)
 	if err != nil {
-		return nil, &publish.ConnectivityError{
-			Op:  fmt.Sprintf("fetching %s %s (registry %s)", modulePath, version, registry),
-			Err: err,
-		}
+		return nil, publish.RegistryFailure(fmt.Sprintf("fetching %s %s (registry %s)", modulePath, version, registry), publish.RegistryHost(registry, modulePath), err)
 	}
 
 	root := loc.Dir

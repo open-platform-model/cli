@@ -1,7 +1,9 @@
 package cuemodtest
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -129,6 +131,33 @@ func TokenRegistry(t *testing.T, tokenStatus int) string {
 		w.Header().Set("Www-Authenticate", fmt.Sprintf(`Bearer realm=%q,service="registry"`, srv.URL+"/token"))
 		writeStatus(w, r, http.StatusUnauthorized)
 	}))
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://") + "+insecure"
+}
+
+// CorruptBlobs starts a registry in front of the one at mapping that flips one
+// byte of every blob it sends, so that no download matches its digest, and
+// returns its CUE_REGISTRY mapping.
+func CorruptBlobs(t *testing.T, mapping string) string {
+	t.Helper()
+	upstream, err := url.Parse("http://" + strings.TrimSuffix(mapping, "+insecure"))
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	proxy.ModifyResponse = func(r *http.Response) error {
+		if r.Request.Method != http.MethodGet || !strings.Contains(r.Request.URL.Path, "/blobs/") {
+			return nil
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return err
+		}
+		if len(body) > 0 {
+			body[len(body)/2] ^= 0xff
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	srv := httptest.NewServer(proxy)
 	t.Cleanup(srv.Close)
 	return strings.TrimPrefix(srv.URL, "http://") + "+insecure"
 }
