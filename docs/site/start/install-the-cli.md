@@ -178,9 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
-### 1.1.1
+### 1.2.0
 
-No command changes. To build the CLI from source, you need Go 1.27.5 or newer.
+- **A values file can be JSON or YAML.** `-f prod.yaml` and `-f prod.json` work on every command that takes `-f`, also together with CUE files. Older versions accepted such a file on `opm instance` commands and ignored it. If a script of yours passes one, its values count now: run `opm instance diff` before the next apply.
+  - JSON and YAML are plain data, with no imports, references or rules of their own. Use CUE when you need those.
+  - A values file adds values and does not override. When the `values.cue` of the instance sets another value for the same field, the command stops and names both files. Remove the field from `values.cue` to set it from a file.
+  - A field beside `values` in a JSON or YAML file is an error. In a CUE file it is a warning when nothing uses it.
+- **A registry that never answers is an error after one minute.** Older versions waited for ever. The error names the registry.
+- **To build the CLI from source, you need Go 1.27.5 or newer.**
 
 ### 1.1.0
 
