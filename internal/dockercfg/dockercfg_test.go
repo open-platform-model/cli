@@ -191,3 +191,19 @@ func TestUpsert_Refusals(t *testing.T) {
 		})
 	}
 }
+
+// A JSON null where a map belongs is an empty file, not a panic.
+func TestUpsert_NullIsEmpty(t *testing.T) {
+	for _, content := range []string{`null`, `{"auths":null}`, `{"auths":null,"credsStore":"x"}`} {
+		t.Run(content, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+			require.NoError(t, Upsert(path, "registry.example", "u", "s"))
+
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Contains(t, string(data), "registry.example")
+		})
+	}
+}

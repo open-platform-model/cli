@@ -27,6 +27,7 @@ func NewInstanceListCmd(cfg *config.GlobalConfig) *cobra.Command {
 
 	c := &cobra.Command{
 		Use:   "list",
+		Args:  cmdutil.NoArgs,
 		Short: "List deployed instances",
 		Long: `List all deployed OPM instances in a namespace.
 

@@ -189,6 +189,7 @@ No command and no flag is removed. Check these if you publish modules or catalog
 - **`--no-prune` keeps the skipped resources on record,** those that are still the instance's. A later apply without the flag prunes them, and `opm instance delete` removes them. Resources that an older version skipped are not on record: find them by the label `module-instance.opmodel.dev/name`.
 - **The output of apply changed.** It lists each pruned resource, the success line counts them, a dry run says `would create` and `would configure`, and `opm instance delete --dry-run` says `would delete`.
 - **Rights in one namespace are enough to apply.** A user who may not read CustomResourceDefinitions can apply. A denied cluster check before an apply now exits 4, not 2. Run `opm controller install --rbac` again, with your `--user` or `--group`, to update the `opm-cli-user` role.
+- **`module build`, `module vet` and `module apply` use `kubernetes.namespace` of the config file** when you pass no `-n` and set no `OPM_NAMESPACE`. Before, they used `default`. If the file names another namespace than `default` and the app runs in `default`, `module apply` exits with code 2 and writes nothing. Pass `-n default` to update the app that runs, or `-n <namespace>` to install a new one. If the app runs in both, a plain apply now updates the one in the namespace of the config file. If that namespace does not exist yet, add `--create-namespace`.
 - **A controller-managed instance that the controller reports as failed is now `NotReady`.** `opm instance status` exits 2 with the reason, also while the resources of an earlier apply run well, and while the controller has not yet reconciled the latest change. A suspended instance is `NotReady` too.
 - **An instance whose last apply by the CLI did not finish is `NotReady`,** and `status` says so and exits 2. Run the apply again.
 - **An instance that runs nothing is shown.** `status`, `tree` and `events` no longer report it as not found, and `list` shows `Ready (0/0)` instead of `Unknown (0/0)`.
@@ -217,6 +218,9 @@ No command and no flag is removed. Check these if you publish modules or catalog
 
 **Config and scripts**
 
+- **`opm config init` and `opm config vet` use the file you name.** With `--config` or `OPM_CONFIG` set, `init` writes that file (before, it wrote `~/.opm/config.cue`), and `vet` checks it.
+- **A mistyped subcommand fails.** `opm module vett` exits 1 and names the nearest command. Before, it printed help and exited 0.
+- **An argument that no command reads is an error.** `opm config vet ci.cue` and `opm version junk` exit 1. To check a file, use `opm config vet --config ci.cue`.
 - **A registry that never answers is an error after one minute.** Older versions waited for ever. The error names the registry.
 - **To build the CLI from source, you need Go 1.27.5 or newer.**
 

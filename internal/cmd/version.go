@@ -27,6 +27,7 @@ func NewVersionCmd(_ *config.GlobalConfig) *cobra.Command {
 
 	c := &cobra.Command{
 		Use:   "version",
+		Args:  cmdutil.NoArgs,
 		Short: "Show version information",
 		Long: `Show OPM CLI version information.
 

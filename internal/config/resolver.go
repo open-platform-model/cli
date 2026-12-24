@@ -102,7 +102,9 @@ func ResolveConfigPath(opts ResolveConfigPathOptions) (ResolveConfigPathResult, 
 		Shadowed: make(map[Source]string),
 	}
 
-	envValue := os.Getenv("OPM_CONFIG")
+	// A shell leaves a ~ in a quoted value and in --config=~/x as it is.
+	envValue := ExpandTilde(os.Getenv("OPM_CONFIG"))
+	flagValue := ExpandTilde(opts.FlagValue)
 
 	// Get default path
 	paths, err := DefaultPaths()
@@ -113,8 +115,8 @@ func ResolveConfigPath(opts ResolveConfigPathOptions) (ResolveConfigPathResult, 
 
 	// Resolve using precedence: flag > env > default
 	switch {
-	case opts.FlagValue != "":
-		result.ConfigPath = opts.FlagValue
+	case flagValue != "":
+		result.ConfigPath = flagValue
 		result.Source = SourceFlag
 		// Record shadowed values
 		if envValue != "" {

@@ -54,12 +54,14 @@ func TestRootCmd_ConfigInitSkipsConfigLoad(t *testing.T) {
 	}()
 
 	cmd := NewRootCmd()
-	cmd.SetArgs([]string{"config", "init"})
+	cmd.SetArgs([]string{"config", "init", "--force"})
 
+	// OPM_CONFIG names the file init writes, and init does not load it.
 	err := cmd.Execute()
 	assert.NoError(t, err)
-	_, statErr := os.Stat(filepath.Join(tmpHome, ".opm", "config.cue"))
-	assert.NoError(t, statErr)
+	data, readErr := os.ReadFile(badConfig)
+	require.NoError(t, readErr)
+	assert.Contains(t, string(data), "config: {")
 }
 
 func TestRootCmd_ConfigVetSkipsConfigLoad(t *testing.T) {
