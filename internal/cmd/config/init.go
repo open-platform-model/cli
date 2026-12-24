@@ -22,6 +22,7 @@ func NewConfigInitCmd(cfg *config.GlobalConfig) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "init",
 		Short: "Initialize default configuration",
+		Args:  cmdutil.NoArgs,
 		Long: `Initialize the OPM CLI configuration.
 
 Creates the config file: the CLI configuration (registry, kubernetes, log,
@@ -81,7 +82,7 @@ func runConfigInit(configFlag string, force bool) error {
 				Type:     "validation failed",
 				Message:  "configuration already exists",
 				Location: configFile,
-				Hint:     "Use --force to overwrite existing configuration.",
+				Hint:     overwriteHint(configFlag),
 				Cause:    oerrors.ErrValidation,
 			},
 		}
@@ -105,7 +106,11 @@ func runConfigInit(configFlag string, force bool) error {
 
 	// A pre-0019 data-only platform.cue is a stale artifact of an earlier
 	// release; remove it and say so.
-	removedLegacy, err := removeLegacyPlatformFile(config.LegacyPlatformFilePath(configFile))
+	// Beside a named config file a platform.cue is the user's own.
+	removedLegacy, err := "", error(nil)
+	if config.IsDefaultConfigPath(configFile) {
+		removedLegacy, err = removeLegacyPlatformFile(config.LegacyPlatformFilePath(configFile))
+	}
 	if err != nil {
 		return &opmexit.ExitError{
 			Code: opmexit.ExitPermissionDenied,
@@ -122,13 +127,18 @@ func runConfigInit(configFlag string, force bool) error {
 		output.Println(output.FormatNotice("Removed legacy platform file " + removedLegacy + " (no command reads it)"))
 	}
 	output.Println("")
-	if resolved.Source == config.SourceDefault {
-		output.Println("Validate with: opm config vet")
-	} else {
-		output.Println("Validate with: opm config vet --config " + configFile)
-	}
+	output.Println("Validate with: " + config.HintCommand("opm config vet", configFlag))
 
 	return nil
+}
+
+// overwriteHint says how to overwrite the config file that --config named, or
+// the one in use when it named none.
+func overwriteHint(configFlag string) string {
+	if configFlag == "" {
+		return "Use --force to overwrite existing configuration."
+	}
+	return "Run '" + config.HintCommand("opm config init", configFlag) + " --force' to overwrite it."
 }
 
 // removeLegacyPlatformFile deletes the pre-0019 data-only platform file at

@@ -57,7 +57,13 @@ contacted.
 The synthetic instance defaults to "<module>-debug". --name and --namespace
 participate in instance identity (different values produce different instances,
 each with its own ModuleInstance CR). The ModuleInstance CRD must be installed
-first (run 'opm controller install --crds-only'). For persistent deploys, author
+first (run 'opm controller install --crds-only').
+
+The namespace is that of --namespace, else OPM_NAMESPACE, else
+kubernetes.namespace of the config file, else "default". When it comes from
+the config file, the instance is not there and one of the same name is in
+"default", apply refuses with exit code 2 and writes nothing: -n default
+updates the one that runs, -n <namespace> installs a new one. For persistent deploys, author
 an instance.cue file and use 'opm instance apply' instead.
 
 When switching from 'opm module apply' to 'opm instance apply' (or vice versa)
@@ -183,6 +189,7 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Published:       moduleArg.Published,
 		ValuesFiles:     rf.Values,
 		Name:            rf.InstanceName,
+		Namespace:       configNamespace(k8sConfig),
 		PlatformFlag:    rf.Platform,
 		ClusterPlatform: platform.ClusterPlatformGetterFor(k8sClient.Dynamic),
 		SkipUnprovided:  rf.SkipUnprovided,
@@ -190,6 +197,10 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Config:          cfg,
 	})
 	if err != nil {
+		return err
+	}
+
+	if err := refuseSecondCopy(ctx, k8sClient, k8sConfig, result.Instance.Name); err != nil {
 		return err
 	}
 

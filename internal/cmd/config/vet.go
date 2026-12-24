@@ -19,6 +19,12 @@ func NewConfigVetCmd(cfg *config.GlobalConfig) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "vet",
 		Short: "Validate configuration",
+		Args: func(c *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return nil
+			}
+			return fmt.Errorf("%w\n  To check that file:  %s --config %s", cmdutil.NoArgs(c, args), c.CommandPath(), args[0])
+		},
 		Long: `Validate the OPM CLI configuration files.
 
 Checks performed:
@@ -78,7 +84,7 @@ func runConfigVet(_ *cobra.Command, _ []string, cfg *config.GlobalConfig) error 
 				Type:     "not found",
 				Message:  "configuration file not found",
 				Location: configPath,
-				Hint:     "Run 'opm config init' to create default configuration",
+				Hint:     "Run '" + config.HintCommand("opm config init", cfg.Flags.Config) + "' to create default configuration",
 				Cause:    oerrors.ErrNotFound,
 			},
 		}
@@ -90,7 +96,7 @@ func runConfigVet(_ *cobra.Command, _ []string, cfg *config.GlobalConfig) error 
 	var temp config.GlobalConfig
 	err = config.Load(&temp, config.LoaderOptions{
 		RegistryFlag: cfg.Flags.Registry,
-		ConfigFlag:   configPath,
+		ConfigFlag:   cfg.Flags.Config,
 	})
 	if err != nil {
 		// The error from Load already includes hints
@@ -103,8 +109,11 @@ func runConfigVet(_ *cobra.Command, _ []string, cfg *config.GlobalConfig) error 
 
 	// A leftover pre-0019 data file fails loudly; a leftover platform
 	// module directory only warns: no command reads either.
+	// Only the default config file has one: beside a named file, a
+	// platform.cue is the user's own.
 	legacy := config.LegacyPlatformFilePath(configPath)
 	switch _, err := os.Stat(legacy); {
+	case !config.IsDefaultConfigPath(configPath):
 	case err == nil:
 		return &opmexit.ExitError{
 			Code: opmexit.ExitValidationError,

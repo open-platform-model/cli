@@ -97,6 +97,10 @@ func runLogin(c *cobra.Command, cfg *config.GlobalConfig, args []string) error {
 		reportResolution(cfg)
 		var refusal *publish.Refusal
 		tgt, refusal = resolveTarget(cfg.Registry)
+		if refusal != nil && cfg.Registry == "" {
+			refusal.Action = "Configure one:  " + config.HintCommand("opm config init", cfg.Flags.Config) +
+				"\nOr name the host directly:  opm registry login <host>"
+		}
 		if refusal != nil {
 			return refuse(*refusal)
 		}

@@ -6,7 +6,8 @@
 
 - `config init` and `config vet` honour `--config` and `OPM_CONFIG`.
 - An unknown subcommand under any command group exits 1 and names the nearest one. A group alone prints its help.
-- `module build` and `module vet` take `kubernetes.namespace` of the config file.
+- `module build`, `vet` and `apply` take `kubernetes.namespace` of the config file, and apply refuses to make a second copy of an app that runs in `default`.
+- A command that takes no argument refuses one.
 - The terminal is not asked for its colors.
 - A `null` credential file or `auths` map counts as empty.
 

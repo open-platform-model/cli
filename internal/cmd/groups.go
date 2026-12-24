@@ -34,7 +34,8 @@ func refuseUnknownSubcommands(c *cobra.Command) {
 // unknownSubcommand refuses any argument of a command group, naming the
 // nearest subcommand as cobra does for the root.
 func unknownSubcommand(c *cobra.Command, args []string) error {
-	if len(args) == 0 {
+	// "help" prints the group's help, as it did before groups refused words.
+	if len(args) == 0 || args[0] == "help" {
 		return nil
 	}
 	if c.SuggestionsMinimumDistance <= 0 {

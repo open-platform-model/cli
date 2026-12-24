@@ -107,10 +107,10 @@ func useModuleDepsPlatformHelp(c *cobra.Command) {
 	c.Flags().Lookup("platform").Usage = moduleDepsPlatformHelp
 }
 
-// offlineNamespace is the namespace that module build and vet take from the
-// config file: kubernetes.namespace when neither the flag nor OPM_NAMESPACE
-// names one, else "" so that those decide.
-func offlineNamespace(k *config.ResolvedKubernetesConfig) string {
+// configNamespace is the namespace that module build, vet and apply take from
+// the config file: kubernetes.namespace when neither the flag nor
+// OPM_NAMESPACE names one, else "" so that those decide.
+func configNamespace(k *config.ResolvedKubernetesConfig) string {
 	if k.Namespace.Source == config.SourceConfig {
 		return k.Namespace.Value
 	}
@@ -146,7 +146,7 @@ func runModuleBuild(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Published:      moduleArg.Published,
 		ValuesFiles:    rf.Values,
 		Name:           rf.InstanceName,
-		Namespace:      offlineNamespace(k8sConfig),
+		Namespace:      configNamespace(k8sConfig),
 		PlatformFlag:   rf.Platform, // else the module's own deps; never the cluster
 		SkipUnprovided: rf.SkipUnprovided,
 		K8sConfig:      k8sConfig,
