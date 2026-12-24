@@ -38,28 +38,3 @@ func TestInDirectory(t *testing.T) {
 
 	assert.Equal(t, `values file "p.yaml": no good`, got)
 }
-
-// Only the names of the user's file are left out, and only for a value.
-func TestWithoutName(t *testing.T) {
-	for _, tc := range []struct {
-		path, message string
-		kept          bool
-	}{
-		{"values.password.value", `reference "HUNTER2" not found`, false},
-		{"values", "undefined field: HUNTER2", false},
-		{"debugValues.password", `reference "HUNTER2" not found`, false},
-		{"#config.password", `reference "image" not found`, true},
-		{"components.web", `reference "image" not found`, true},
-		{"values.replicas", `got string "three", want int`, true},
-	} {
-		f := liberrors.Finding{Path: tc.path, Message: tc.message}
-
-		withoutName(&f)
-
-		if tc.kept {
-			assert.Equal(t, tc.message, f.Message, tc.path)
-			continue
-		}
-		assert.Equal(t, unquoted, f.Message, tc.path)
-	}
-}

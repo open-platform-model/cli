@@ -135,7 +135,7 @@ func TestE2E_ModuleVet_OpenDebugValues(t *testing.T) {
 	// Assert the standard grouped block names the incomplete field
 	assert.Contains(t, stderr, "values do not satisfy #config: 1 issue")
 	assert.Contains(t, stderr, "values.replicas: missing value, want int")
-	assert.Contains(t, stderr, "> module.cue:")
+	assert.Contains(t, stderr, "> "+filepath.Join(testdataDir, "open-debug-values", "module.cue")+":")
 
 	// Anti-regression: the retired per-input pre-check's wording is gone
 	assert.NotContains(t, stderr, "not concrete")

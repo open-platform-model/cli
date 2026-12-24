@@ -49,12 +49,17 @@ Every command SHALL print an error of the kernel or of CUE as the findings the l
 
 ### Requirement: A finding repeats no unquoted word and points into a module's own file
 
-A finding about a value SHALL NOT repeat a name that CUE read from an unquoted word, which can be a secret. A finding about a module's `debugValues` SHALL point at the field in the module's file, and at no file that does not exist.
+A finding about a value SHALL NOT repeat a name that CUE read from an unquoted word, which can be a secret. A finding about a name that does not exist in `#config` SHALL name it. A finding about a module's `debugValues` SHALL point at the field in the module's file, and at no file that does not exist.
 
 #### Scenario: A secret without quotes
 
 - **WHEN** a values file or `debugValues` holds a secret without quotes
-- **THEN** no output holds it, and the finding says to put text in quotes
+- **THEN** no output holds it, and the finding says to put text in quotes, or to check the name
+
+#### Scenario: A mistake in the schema
+
+- **WHEN** `#config` holds `replicas: itn & >=1`
+- **THEN** `module vet` and `module build` say `reference "itn" not found`
 
 #### Scenario: A refused debug value
 

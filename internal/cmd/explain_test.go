@@ -325,3 +325,23 @@ func TestDebugValuesPointIntoTheModule(t *testing.T) {
 		assert.NotContains(t, printed, "debugValues:", "%v", args)
 	}
 }
+
+// A name that #config gets wrong is the author's to see.
+func TestAMistakeInTheSchemaNamesTheWord(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	registry := cmdutiltest.SecretRegistry(t)
+	dir := cmdutiltest.WriteSecretModule(t)
+	name := filepath.Join(dir, "module.cue")
+	data, err := os.ReadFile(name)
+	require.NoError(t, err)
+	source := strings.Replace(string(data), "replicas: int & >=1 & <=10 | *1", "replicas: itn & >=1", 1)
+	require.NotEqual(t, string(data), source)
+	require.NoError(t, os.WriteFile(name, []byte(source), 0o600))
+
+	for _, args := range [][]string{{"module", "vet", dir}, {"module", "build", dir}} {
+		code, printed := say(t, registry, args...)
+
+		assert.Equal(t, 2, code, "%v: %s", args, printed)
+		assert.Contains(t, printed, `reference "itn" not found`, "%v", args)
+	}
+}
