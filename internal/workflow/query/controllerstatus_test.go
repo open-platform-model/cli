@@ -161,3 +161,18 @@ func TestStatus_AnUnfinishedApplyIsNotReady(t *testing.T) {
 	_, err = statusOf(t, rec, output.FormatTable)
 	require.NoError(t, err)
 }
+
+// The controller's records are judged by its conditions, never as an
+// unfinished apply of the CLI, whatever digests they lack.
+func TestStatus_AControllerOwnedRecordWithoutDigestsIsNotUnfinished(t *testing.T) {
+	for _, owner := range []string{inventory.OwnerController, ""} {
+		rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+		rec.Owner, rec.LastAppliedVersion = owner, "0.2.0"
+		rec.Inventory.Revision = 3
+
+		out, err := statusOf(t, rec, output.FormatTable)
+
+		require.NoError(t, err, "owner %q", owner)
+		assert.NotContains(t, out, "did not finish")
+	}
+}
