@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -142,8 +143,13 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 		"spec": spec,
 	}}
 
-	if in.Values != nil {
-		values, err := jsonNormalizeMap(in.Values)
+	// An empty map is written as no spec.values at all. Server-side apply of
+	// {} over earlier values reaches the API server as null, which the CRD
+	// refuses.
+	var values map[string]any
+	if len(in.Values) > 0 {
+		var err error
+		values, err = jsonNormalizeMap(in.Values)
 		if err != nil {
 			return 0, fmt.Errorf("normalizing spec.values for ModuleInstance %q: %w", in.Name, err)
 		}
@@ -160,8 +166,29 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 	if err != nil {
 		return 0, err
 	}
+	// The same merge stores an empty map nested in the values as null when
+	// the map had keys before. Applying the same document again restores it.
+	if holdsEmptyMap(values) {
+		stored, _, _ := unstructured.NestedFieldNoCopy(applied.Object, "spec", "values") //nolint:errcheck // a missing field differs below
+		if !reflect.DeepEqual(stored, any(values)) {
+			if applied, err = ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace); err != nil {
+				return 0, err
+			}
+		}
+	}
 	output.Debug("applied ModuleInstance spec", "name", in.Name, "namespace", in.Namespace, "owner", in.Owner)
 	return applied.GetGeneration(), nil
+}
+
+// holdsEmptyMap reports whether a map nested in v, at any depth of maps, has
+// no keys.
+func holdsEmptyMap(v map[string]any) bool {
+	for _, child := range v {
+		if m, ok := child.(map[string]any); ok && (len(m) == 0 || holdsEmptyMap(m)) {
+			return true
+		}
+	}
+	return false
 }
 
 // specAnnotations is the one annotations map a spec apply carries: the
@@ -189,10 +216,15 @@ type StatusInput struct {
 	Namespace               string
 	Inventory               Inventory
 	InstanceUUID            string
+	PreviousInstanceUUID    string
 	LastAppliedRenderDigest string
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
+	// ClearDigests writes the three lastApplied digests as "", for a record
+	// that no full apply stands behind. Leaving them out would keep the value
+	// of another field manager, such as the controller.
+	ClearDigests bool
 	// RequiredContracts is the instance's contract demand. An empty list is
 	// written, so that it clears an earlier value; nil omits the field, for a
 	// CRD that does not have it.
@@ -206,10 +238,16 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 		"inventory": inventoryToWire(in.Inventory),
 	}
 	setIfNotEmpty(status, "instanceUUID", in.InstanceUUID)
+	setIfNotEmpty(status, "previousInstanceUUID", in.PreviousInstanceUUID)
 	setIfNotEmpty(status, "lastAppliedRenderDigest", in.LastAppliedRenderDigest)
 	setIfNotEmpty(status, "lastAppliedSourceDigest", in.LastAppliedSourceDigest)
 	setIfNotEmpty(status, "lastAppliedConfigDigest", in.LastAppliedConfigDigest)
 	setIfNotEmpty(status, "lastAppliedAt", in.LastAppliedAt)
+	if in.ClearDigests {
+		status["lastAppliedRenderDigest"] = ""
+		status["lastAppliedSourceDigest"] = ""
+		status["lastAppliedConfigDigest"] = ""
+	}
 	if in.RequiredContracts != nil {
 		contracts := make([]any, 0, len(in.RequiredContracts))
 		for _, fqn := range in.RequiredContracts {
@@ -279,6 +317,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),
 		ModuleVersion:           nestedString(obj.Object, "spec", "module", "version"),
 		InstanceUUID:            nestedString(obj.Object, "status", "instanceUUID"),
+		PreviousInstanceUUID:    nestedString(obj.Object, "status", "previousInstanceUUID"),
 		LastAppliedRenderDigest: nestedString(obj.Object, "status", "lastAppliedRenderDigest"),
 		LastAppliedSourceDigest: nestedString(obj.Object, "status", "lastAppliedSourceDigest"),
 		LastAppliedConfigDigest: nestedString(obj.Object, "status", "lastAppliedConfigDigest"),
@@ -305,6 +344,11 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {
 		rec.DataPolicy = dataPolicy
+	}
+
+	//nolint:errcheck // best-effort read; a wrong-typed status.requiredContracts reads as none
+	if contracts, ok, _ := unstructured.NestedStringSlice(obj.Object, "status", "requiredContracts"); ok {
+		rec.RequiredContracts = contracts
 	}
 
 	//nolint:errcheck // best-effort read; a wrong-typed status.inventory yields empty inventory

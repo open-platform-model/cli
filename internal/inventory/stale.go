@@ -127,8 +127,14 @@ type LeftBehind struct {
 // as failed, with the discovery error. When any failed, the error is a
 // *PruneError naming the entries that are still in the cluster.
 func PruneStaleResources(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string) (leftBehind []LeftBehind, err error) {
-	_, leftBehind, err = runPrune(ctx, client, stale, instanceUUID, false)
+	_, leftBehind, err = PruneStale(ctx, client, stale, instanceUUID)
 	return leftBehind, err
+}
+
+// PruneStale is PruneStaleResources that also returns the entries it deleted,
+// which leaves out one that was gone already.
+func PruneStale(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string, also ...string) (deleted []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
+	return runPrune(ctx, client, stale, instanceUUID, false, also...)
 }
 
 // PreviewPruneStaleResources is PruneStaleResources without the deletes: it
@@ -137,13 +143,13 @@ func PruneStaleResources(ctx context.Context, client *kubernetes.Client, stale [
 // plan's order; an entry that is already gone is in neither result. The
 // error is the one a prune returns for the reads that failed: a *PruneError
 // naming the entries it could not judge.
-func PreviewPruneStaleResources(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string) (wouldPrune []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
-	return runPrune(ctx, client, stale, instanceUUID, true)
+func PreviewPruneStaleResources(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string, also ...string) (wouldPrune []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
+	return runPrune(ctx, client, stale, instanceUUID, true, also...)
 }
 
 // runPrune drives the prune's deletion plan; dryRun performs its reads and
 // sends no delete. deleted are the entries whose delete the plan named.
-func runPrune(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string, dryRun bool) (deleted []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
+func runPrune(ctx context.Context, client *kubernetes.Client, stale []k8sinventory.Entry, instanceUUID string, dryRun bool, also ...string) (deleted []k8sinventory.Entry, leftBehind []LeftBehind, err error) {
 	if len(stale) == 0 {
 		return nil, nil, nil
 	}
@@ -153,6 +159,7 @@ func runPrune(ctx context.Context, client *kubernetes.Client, stale []k8sinvento
 	_, err = kubernetes.RunDeletion(ctx, client, plan, kubernetes.DeletionOptions{
 		DryRun:                 dryRun,
 		StopOnDiscoveryFailure: true,
+		AlsoOwner:              firstOf(also),
 		OnStep: func(step kubernetes.StepResult) {
 			entry := step.Entry
 			switch {

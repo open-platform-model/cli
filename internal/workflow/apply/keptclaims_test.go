@@ -174,8 +174,8 @@ func TestExecute_ForcedEmptyRenderKeepsClaims(t *testing.T) {
 	assert.Equal(t, []string{"data"}, entryNames(entries))
 }
 
-// --no-prune is unchanged: nothing is deleted, nothing is listed as kept, and
-// the record holds the current entries only.
+// With --no-prune nothing is deleted, no claim is listed as kept, and the
+// record keeps every stale entry that is still in the cluster.
 func TestExecute_NoPruneListsNoKeptClaims(t *testing.T) {
 	withReleasedCLIVersion(t)
 	logBuf := captureLog(t)
@@ -189,7 +189,7 @@ func TestExecute_NoPruneListsNoKeptClaims(t *testing.T) {
 	assert.Empty(t, cluster.deletes())
 	assert.Empty(t, logLine(logBuf.String(), output.StatusKept))
 	entries, _ := cluster.writtenInventory(t)
-	assert.Equal(t, []string{"keep"}, entryNames(entries))
+	assert.Equal(t, []string{"keep", "gone", "data"}, entryNames(entries))
 }
 
 // The dry-run preview lists a stale claim as kept, or as would prune with

@@ -20,8 +20,9 @@ import (
 // test the text of an error, as "<path from the repo root>: <function>", each
 // with the typed cause that is missing. None of them is a registry fetch or
 // a dependency resolution failure: those are decided from the library's
-// typed errors (enhancement 0021). A fourth entry needs the same kind of reason.
+// typed errors (enhancement 0021). A fifth entry needs the same kind of reason.
 var textMatchAllowed = map[string]string{
+	"internal/workflow/apply/applyerrors.go: immutableField":       "the API server gives a change to a fixed field no reason or cause type of its own; only the cause's message says it",
 	"internal/cuemod/tidy.go: classify":                            "cmd/cue prints CUE's internal modload.ErrModuleNotTidy; no public type reaches it",
 	"pkg/errors/grouped_errors.go: groupCUEErrors":                 "CUE's disjunction summary line has no type; the filter only drops a display line",
 	"internal/workflow/render/validation.go: printValidationError": "the library's DuplicateIdentitiesError exposes its header and rows only as one message; the type decides, the cut lays it out",
@@ -65,6 +66,19 @@ func mentions(expr ast.Expr, tainted map[string]bool) bool {
 			if tainted[x.Name] {
 				found = true
 			}
+		}
+		return !found
+	})
+	return found
+}
+
+// readsStatusCauses reports whether fn walks the causes of an API status.
+// The Message of such a cause is the text of the server's error.
+func readsStatusCauses(fn *ast.FuncDecl) bool {
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Causes" {
+			found = true
 		}
 		return !found
 	})
@@ -124,6 +138,18 @@ func predicateOver(call *ast.CallExpr, holdsText func(ast.Expr) bool) bool {
 	return false
 }
 
+// mentionsMessage reports whether expr reads a field named Message.
+func mentionsMessage(expr ast.Expr) bool {
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Message" {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // errorTextMatches reports every place in fn that tests an error's text: a
 // strings or regexp predicate over an error text or a variable holding one,
 // a comparison of an Error() call, and a switch over one. The text may be
@@ -141,7 +167,8 @@ func errorTextMatches(fset *token.FileSet, fn *ast.FuncDecl) []token.Position {
 	tainted := errorTextVars(fn)
 	// An argument holds the text when the text is anywhere inside it, so a
 	// lower-cased or trimmed text counts: strings.ToLower(err.Error()).
-	holdsText := func(expr ast.Expr) bool { return mentions(expr, tainted) }
+	causes := readsStatusCauses(fn)
+	holdsText := func(expr ast.Expr) bool { return mentions(expr, tainted) || causes && mentionsMessage(expr) }
 	var found []token.Position
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -252,6 +279,8 @@ func TestErrorTextMatches_Detects(t *testing.T) {
 		{"predicate on a lower-cased text", `return strings.Contains(strings.ToLower(err.Error()), "x")`, true},
 		{"predicate on a lower-cased variable", `msg := err.Error(); return strings.HasSuffix(strings.TrimSpace(msg), "x")`, true},
 		{"switch over a trimmed text", `switch strings.TrimSpace(err.Error()) { case "x": return true }; return false`, true},
+		{"predicate on the message of a status cause", `for _, c := range d.Causes { if strings.Contains(c.Message, "x") { return true } }; return false`, true},
+		{"a Message field where no status cause is read", `return strings.Contains(c.Message, "x")`, false},
 		{"typed check", `return errors.Is(err, errX)`, false},
 		// Known limits: the guard reads syntax, not types.
 		{"limit: a formatted error is not seen", `msg := fmt.Sprint(err); return strings.Contains(msg, "x")`, false},

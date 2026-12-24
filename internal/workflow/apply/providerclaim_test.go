@@ -315,7 +315,13 @@ func TestProviderClaim_ARecordedRegistrationThatDoesNotServeIsPruned(t *testing.
 				assert.NotContains(t, cluster.writes(), claimDeleted)
 			}
 			assert.NotContains(t, cluster.writes(), claimPatched)
-			requireNoClaimRecorded(t, cluster)
+			if c.pruned {
+				requireNoClaimRecorded(t, cluster)
+				return
+			}
+			// Skipped by --no-prune, it stays recorded for a later prune.
+			entries, _ := cluster.writtenInventory(t)
+			assert.Contains(t, entryNames(entries), claimName)
 		})
 	}
 }
