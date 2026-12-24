@@ -1268,6 +1268,15 @@ With `--dry-run`, and in a run in which a tracked resource failed, `--wait` SHAL
 - **WHEN** running `opm instance delete --wait` for a controller-managed instance
 - **THEN** the command SHALL behave as without `--wait`: it deletes the `ModuleInstance` and waits, bounded by `--timeout`, for it to be gone
 
+### Requirement: A delete claims only what it checked
+
+`opm instance delete` without `--wait` SHALL say that the cluster accepted the delete and that a resource with a finalizer stays. Only a delete that waited SHALL say that all resources have been deleted.
+
+#### Scenario: No wait
+
+- **WHEN** a CLI-owned instance is deleted without `--wait`
+- **THEN** the output does not say that all resources have been deleted
+
 ## Non-Functional Requirements
 
 | ID | Requirement |

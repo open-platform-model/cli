@@ -996,3 +996,12 @@ The wait for the controller SHALL be bounded by `--timeout` (default 5m). On a t
 
 - **WHEN** `--remove-finalizers` is given and reading the controller Deployment fails with Forbidden
 - **THEN** the command SHALL exit 4 and change nothing
+
+### Requirement: Uninstall says what stays
+
+A successful `opm controller uninstall` SHALL say that the CustomResourceDefinitions, the Platform and the instances stay, that their status no longer changes, and how to list them.
+
+#### Scenario: After uninstall
+
+- **WHEN** the uninstall succeeds
+- **THEN** the output names the Platform and `kubectl get platform,moduleinstance -A`

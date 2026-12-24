@@ -488,3 +488,12 @@ A version SHALL be `MAJOR.MINOR.PATCH` with an optional pre-release, with no bui
 
 - **WHEN** `version set 1.0.0` runs on a module path ending `@v0`
 - **THEN** the command refuses and writes nothing
+
+### Requirement: A dry run does not say that it pushes
+
+The verdict of `publish --dry-run` SHALL say that it is a dry run, which version a publish would push, and that nothing was pushed.
+
+#### Scenario: Dry run GO
+
+- **WHEN** a dry run passes every gate
+- **THEN** the verdict reads `GO (dry run)` and says nothing was pushed
