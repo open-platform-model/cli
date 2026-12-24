@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-
-	opmerrors "github.com/open-platform-model/cli/pkg/errors"
 )
 
 // Color palette — named constants for all ANSI 256 colors used in the CLI.
@@ -342,54 +340,6 @@ func FormatReadyRatio(ready, total int) string {
 	default:
 		return lipgloss.NewStyle().Foreground(colorRed).Render(s)
 	}
-}
-
-// FormatGroupedErrors renders a slice of GroupedError values as a colored,
-// human-readable string for terminal output.
-//
-// Output format:
-//
-//	<message>                     ← bold error message
-//	  <file>:<line>:<col> -> <path>  ← yellow loc, arrow, then path
-//	  <file>:<line>:<col> -> <path>  ← additional locations (e.g. conflict)
-//
-// Errors with multiple locations (CUE value conflicts) appear as a single
-// message block with one line per contributing source position, making
-// cross-file conflicts immediately readable without a separate section.
-func FormatGroupedErrors(groups []opmerrors.GroupedError) string {
-	styleLoc := lipgloss.NewStyle().Foreground(ColorYellow)
-	styleMsg := lipgloss.NewStyle().Bold(true)
-
-	var sb strings.Builder
-
-	for gi, g := range groups {
-		if gi > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(styleMsg.Render(g.Message))
-		sb.WriteByte('\n')
-		pathPrinted := false
-		for _, loc := range g.Locations {
-			if !pathPrinted && loc.Path != "" {
-				sb.WriteString("  ")
-				sb.WriteString(loc.Path)
-				sb.WriteByte('\n')
-				pathPrinted = true
-			}
-			if loc.Line > 0 {
-				locStr := styleLoc.Render(fmt.Sprintf("%s:%d:%d", loc.File, loc.Line, loc.Column))
-				sb.WriteString("    ")
-				sb.WriteString(styleDim.Render("> "))
-				sb.WriteString(locStr)
-				sb.WriteByte('\n')
-			}
-		}
-		if !pathPrinted && len(g.Locations) == 0 {
-			sb.WriteString("  values\n")
-		}
-	}
-
-	return sb.String()
 }
 
 // FormatRestartCount renders a restart count suffix with churn-severity color.

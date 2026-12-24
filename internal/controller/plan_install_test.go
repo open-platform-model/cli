@@ -155,8 +155,11 @@ func TestPlanInstall_RefusalsWriteNothing(t *testing.T) {
 			name:    "recorded value the target rejects",
 			cluster: []*unstructured.Unstructured{controllerRecord("cli", map[string]any{"bogus": true})},
 			render:  &fakeRender{err: validation},
-			want:    []string{"values.bogus", "--reset-values"},
+			want:    []string{"--reset-values"},
 			check: func(t *testing.T, err error) {
+				var recorded *RecordedValuesError
+				require.ErrorAs(t, err, &recorded)
+				assert.Contains(t, recorded.Unwrap().Error(), "values.bogus")
 				var exitErr *opmexit.ExitError
 				require.ErrorAs(t, err, &exitErr)
 				assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)

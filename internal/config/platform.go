@@ -96,7 +96,7 @@ func platformBuildError(dir, registry string, err error) error {
 		Message:  err.Error(),
 		Location: dir,
 		Hint:     platformBuildHint(dir, registry, err),
-		Cause:    fmt.Errorf("%w: %w", class, err),
+		Cause:    &classedError{class: class, err: err},
 	}
 }
 
@@ -155,3 +155,12 @@ func fileHasImports(f *ast.File) bool {
 	}
 	return false
 }
+
+// classedError is a platform build failure that also matches the sentinel of
+// its class. The sentinel is not a second branch of the chain, so it is never
+// read as a second problem.
+type classedError struct{ class, err error }
+
+func (e *classedError) Error() string        { return e.class.Error() + ": " + e.err.Error() }
+func (e *classedError) Unwrap() error        { return e.err }
+func (e *classedError) Is(target error) bool { return target == e.class }

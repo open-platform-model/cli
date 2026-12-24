@@ -38,7 +38,7 @@ The CLI SHALL render instances exclusively through `github.com/open-platform-mod
 #### Scenario: Typed render causes keep their exit codes
 
 - **WHEN** a render fails with unresolved demands or unmatched components
-- **THEN** the command exits as a validation failure with the kernel's message; a transform error or an over-subscribed provider contract exits the same way, with the diagnostics printed beside the refusal
+- **THEN** the command exits as a validation failure and prints the findings; a transform error or an over-subscribed provider contract exits the same way
 
 ### Requirement: The CLI carries no matching, execution or finalization of its own and imports no opm-controller package
 
@@ -428,16 +428,11 @@ The rendered objects of the three templates, of the podinfo fixture and of the m
 - **WHEN** the record of the comparison in the change is read
 - **THEN** it names the two builds of the cli, the five modules, one sha256 for the rendered objects of each module before and after, and each line that differs, for the trial and for the built branch, and every such line holds the module's own version
 
-### Requirement: A module that lists no core at the major of the kernel fails as a validation failure with the library message
+### Requirement: A module that lists no core at the major of the kernel fails as a validation failure
 
-When the kernel refuses to make the synthetic instance of a module because the dependency list of the module holds no `opmodel.dev/core` at the major of the kernel, every command that renders a module SHALL fail as a validation failure and SHALL print the library's message on one error line under the header `render failed`, in place of the grouped form of the load failure. The CLI SHALL find the refusal by the type of the error.
+Every command that renders such a module SHALL exit 2 and print one finding under `render failed` that names the module and the core path of the kernel, and the core paths the module lists.
 
-#### Scenario: A module with no core dependency is refused with the library message
+#### Scenario: A module with no core dependency
 
-- **WHEN** a command that renders a module runs on a module directory whose dependency list holds no `opmodel.dev/core` entry
-- **THEN** the command fails with the validation exit code 2, prints one error line that starts with `render failed:` and holds the library's message, which names the module path and the core package of the kernel, and prints no manifest
-
-#### Scenario: The message names the core paths that the module lists
-
-- **WHEN** the kernel's refusal names `opmodel.dev/core@v2` as the core path that the module lists, and its load failure carries a source position
-- **THEN** the printed line holds the library's message whole, with that path, and the output holds no count of issues and no grouped block of messages and positions
+- **WHEN** a render runs on a module that lists no `opmodel.dev/core`
+- **THEN** it exits 2, the finding names the module and core, and no manifest is printed

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/open-platform-model/cli/internal/config"
 )
 
@@ -110,7 +112,7 @@ func resolveInstanceArgFromFile(ctx context.Context, arg string, cfg *config.Glo
 		if modErr := ModulePackageError(ctx, k, dir, "", err); modErr != nil {
 			return InstanceArg{}, modErr
 		}
-		return InstanceArg{}, fmt.Errorf("loading instance %q: %w", arg, err)
+		return InstanceArg{}, findings.Wrap(fmt.Sprintf("loading instance %q", arg), err)
 	}
 
 	return InstanceArg{Name: inst.Metadata.Name, Namespace: inst.Metadata.Namespace}, nil

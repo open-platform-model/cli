@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"github.com/spf13/cobra"
@@ -124,7 +126,7 @@ func selectExpression(root cue.Value, expression string) (cue.Value, error) {
 	}
 	p := cue.ParsePath(expression)
 	if err := p.Err(); err != nil {
-		return cue.Value{}, fmt.Errorf("invalid expression %q: %w", expression, err)
+		return cue.Value{}, findings.Wrap(fmt.Sprintf("invalid expression %q", expression), err)
 	}
 	v := root.LookupPath(p)
 	if !v.Exists() {

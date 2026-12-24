@@ -8,7 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/findings"
 )
 
 // Run executes the root command with args and returns the process exit code.
@@ -44,10 +46,23 @@ func exitCode(err error, stderr io.Writer) int {
 	var exitErr *opmexit.ExitError
 	if errors.As(err, &exitErr) {
 		if !exitErr.Printed {
-			fmt.Fprintln(stderr, err)
+			fmt.Fprintln(stderr, message(err, exitErr.Code))
 		}
 		return exitErr.Code
 	}
-	fmt.Fprintln(stderr, err)
+	fmt.Fprintln(stderr, message(err, opmexit.ExitGeneralError))
 	return opmexit.ExitGeneralError
+}
+
+// message is what an error that nothing printed yet says. An error of the
+// kernel or of CUE says its findings, never its text, which can quote a
+// secret. A registry failure keeps the words the command gave it.
+func message(err error, code int) string {
+	var explained *findings.ExplainedError
+	var noRegistry *config.NoRegistryError
+	verdict := code == opmexit.ExitValidationError || code == opmexit.ExitGeneralError
+	if !verdict || errors.As(err, &explained) || errors.As(err, &noRegistry) || !findings.FromKernel(err) {
+		return err.Error()
+	}
+	return findings.New("the command failed", err, nil).Error()
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
@@ -75,7 +77,7 @@ func resolvePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.Globa
 		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(dir)...); failed != nil {
 			return nil, failed
 		}
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("building platform module %s (source %s): %w", dir, res.Source, err)}
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: findings.Wrap(fmt.Sprintf("building platform module %s (source %s)", dir, res.Source), err)}
 	}
 
 	return &renderEnv{kernel: k, platform: p, resolution: res, skew: skew}, nil

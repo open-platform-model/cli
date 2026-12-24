@@ -164,15 +164,6 @@ Transformers with incomparable predicates over a shared contract (a differing re
 - **WHEN** several enabled transformers require the same catalog-fulfilled contract and each adds a required label value or trait the others lack
 - **THEN** the report shows them as implementations, states the platform is discriminated, and the command exits 0
 
-### Requirement: A platform that does not build fails with the grouped CUE diagnostics and the validation error code
-
-If the resolved platform does not build, `opm platform check` SHALL report the build failure with the CLI's grouped CUE diagnostics and exit with the validation error code, rather than reporting an empty inventory.
-
-#### Scenario: A broken platform module reports the build error
-
-- **WHEN** the platform module's registry entry names a catalog it cannot resolve
-- **THEN** the command prints the build diagnostic and exits with the validation error code, and prints no contract report
-
 ### Requirement: A registry that refuses the credentials fails with the permission error code 4 and the registry login hint
 
 When the platform does not build because the registry refused the credentials, `opm platform check` SHALL exit with the permission error code 4 in place of the validation error code, and SHALL print the registry's answer and the `opm registry login` hint in place of the grouped CUE diagnostics. The hint SHALL name the registry host when every dependency the platform declares routes to one host, and SHALL be the bare command otherwise.
@@ -232,3 +223,12 @@ If the platform module pins a core release older than the first one that derives
 
 - **WHEN** the resolved platform pins `opmodel.dev/core@v1` at `v1.1.0`, which derives no contract inventory
 - **THEN** the command fails with the validation error code, naming `#contracts`, the core release `1.2.0`, the platform directory, and `cue mod get opmodel.dev/core@<version>` with the release the kernel was verified against as the command to run in it, and prints no report
+
+### Requirement: A platform that does not build fails with its findings and the validation error code
+
+If the resolved platform does not build, `opm platform check` SHALL print the findings of the failure and exit with the validation error code, rather than reporting an empty inventory.
+
+#### Scenario: A broken platform module reports the build error
+
+- **WHEN** the platform module's registry entry names a catalog it cannot resolve
+- **THEN** the command prints the findings, exits non-zero and prints no contract report

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -162,7 +164,7 @@ type fakeRender struct {
 	values kernel.Source
 }
 
-func (f *fakeRender) render(_ context.Context, res *modref.Resolution, values kernel.Source) (*workflowrender.Result, error) {
+func (f *fakeRender) render(_ context.Context, res *modref.Resolution, values kernel.Source, _ findings.Relocate) (*workflowrender.Result, error) {
 	f.calls++
 	f.values = values
 	if f.err != nil {
