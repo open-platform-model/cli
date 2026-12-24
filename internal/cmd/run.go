@@ -16,6 +16,9 @@ import (
 func Run(args []string, stderr io.Writer) int {
 	rootCmd := NewRootCmd()
 	rootCmd.SetArgs(args)
+	// Cobra adds "completion" only as it runs; it is a group like the others.
+	rootCmd.InitDefaultCompletionCmd(args...)
+	refuseUnknownSubcommands(rootCmd)
 
 	return exitCode(rootCmd.Execute(), stderr)
 }

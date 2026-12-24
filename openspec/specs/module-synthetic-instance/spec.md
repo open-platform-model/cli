@@ -43,7 +43,7 @@ The synthesis SHALL produce a `metadata.name` and `metadata.namespace` for the s
 #### Scenario: Default namespace
 
 - **WHEN** the user does not pass `--namespace`
-- **THEN** the synthetic `metadata.namespace` SHALL be `"default"`
+- **THEN** the synthetic `metadata.namespace` SHALL be `"default"`, unless `OPM_NAMESPACE` or, for `module build` and `module vet`, the config file names another
 
 #### Scenario: Flag overrides
 
@@ -142,3 +142,12 @@ On `opm module build` and `opm module apply`, `--instance-name` SHALL be accepte
 
 - **WHEN** `opm module build` or `opm module apply` is run with both `--name a` and `--instance-name b`
 - **THEN** the command SHALL fail with a usage error before the module is loaded
+
+### Requirement: module build and vet take the configured namespace
+
+For `opm module build` and `opm module vet` the synthetic `metadata.namespace` SHALL be the value of `--namespace`, else of `OPM_NAMESPACE`, else `kubernetes.namespace` of the config file, else `"default"`.
+
+#### Scenario: The config file names a namespace
+
+- **WHEN** neither the flag nor the environment names one and the config file sets `kubernetes.namespace`
+- **THEN** `module build` renders into that namespace

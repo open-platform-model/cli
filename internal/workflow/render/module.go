@@ -45,7 +45,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	}
 
 	namespace := opts.K8sConfig.Namespace.Value
-	output.Debug("rendering from module", "module", opts.moduleLabel(), "namespace", namespace)
+	output.Debug("rendering from module", "module", opts.moduleLabel())
 
 	k := config.NewKernel(opts.Config.Registry)
 
@@ -65,6 +65,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
 
 	output.Info(fmt.Sprintf("Building synthetic instance %q for module %q", synthName, modName))
+	output.Debug("synthesizing the instance", "namespace", synthNamespace)
 
 	inst, err := k.SynthesizeInstance(ctx, kernel.InstanceInput{
 		Module:    mod,

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/log"
 )
 
@@ -21,11 +22,25 @@ type LogConfig struct {
 
 // Logger is the global logger instance.
 // Initialized with default options; call SetupLogging to configure.
-var logger = log.NewWithOptions(os.Stderr, log.Options{
+var logger = newLogger(os.Stderr, log.Options{
 	ReportTimestamp: true,
 	ReportCaller:    false,
 	TimeFormat:      "15:04:05",
 })
+
+// unprobed hides from charmbracelet/log that its writer is a terminal.
+type unprobed struct{ io.Writer }
+
+// newLogger builds a logger on w that asks the terminal nothing. Given a
+// terminal, charmbracelet/log queries its foreground and background colors
+// and waits up to ten seconds for a terminal that does not answer, although
+// no style here reads either. The color profile is still the one of w: it
+// comes from the environment (TERM, NO_COLOR, CI) alone.
+func newLogger(w io.Writer, opts log.Options) *log.Logger {
+	l := log.NewWithOptions(unprobed{w}, opts)
+	l.SetColorProfile(lipgloss.NewRenderer(w).ColorProfile())
+	return l
+}
 
 // SetupLogging configures the global logger based on the provided config.
 func SetupLogging(cfg LogConfig) {
@@ -43,7 +58,7 @@ func SetupLogging(cfg LogConfig) {
 		showTimestamps = true
 	}
 
-	logger = log.NewWithOptions(os.Stderr, log.Options{
+	logger = newLogger(os.Stderr, log.Options{
 		Level:           level,
 		ReportTimestamp: showTimestamps,
 		ReportCaller:    cfg.Verbose,
@@ -124,7 +139,7 @@ func BoolPtr(b bool) *bool {
 // SetLogWriter redirects the logger output to the specified writer.
 // Preserves the current log level. Intended for testing.
 func SetLogWriter(w io.Writer) {
-	logger = log.NewWithOptions(w, log.Options{
+	logger = newLogger(w, log.Options{
 		Level:           logger.GetLevel(),
 		ReportTimestamp: false,
 		ReportCaller:    false,

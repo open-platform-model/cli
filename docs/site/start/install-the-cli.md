@@ -178,6 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.2.0
+
+Check these if a script or a config file of yours matches.
+
+- **`opm config init` and `opm config vet` use the file you name.** With `--config` or `OPM_CONFIG` set, `init` writes that file (before, it wrote `~/.opm/config.cue`), and `vet` checks it.
+- **A mistyped subcommand fails.** `opm module vett` exits 1 and names the nearest command. Before, it printed help and exited 0.
+- **`module build` and `module vet` use `kubernetes.namespace` of the config file** when you pass no `-n` and set no `OPM_NAMESPACE`. `opm module apply` still uses `default` unless you pass `-n` or set `OPM_NAMESPACE`.
+
 ### 1.1.1
 
 No command changes. To build the CLI from source, you need Go 1.27.5 or newer.

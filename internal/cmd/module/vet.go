@@ -205,6 +205,7 @@ func renderVetModule(ctx context.Context, cfg *config.GlobalConfig, modulePath s
 		ModulePath:     modulePath,
 		ValuesFiles:    rf.Values,
 		Name:           rf.InstanceName,
+		Namespace:      offlineNamespace(k8sConfig),
 		PlatformFlag:   rf.Platform, // else the module's own deps; never the cluster
 		SkipUnprovided: rf.SkipUnprovided,
 		K8sConfig:      k8sConfig,
