@@ -35,14 +35,14 @@ func TestAssertDerives(t *testing.T) {
 	const newPath = "example.com/modules/renamed@v1"
 
 	t.Run("metadata matching the new identity passes", func(t *testing.T) {
-		dir := derivesTree(t, newPath, InitialVersion)
+		dir := derivesTree(t, newPath, "1.0.0")
 		require.NoError(t, assertDerives(ctx, kernel.New(), dir, newPath))
 	})
 
 	cases := []struct {
 		name, modulePath, version, field, derive string
 	}{
-		{"wrong modulePath refuses on modulePath", "example.com/modules/app@v1", InitialVersion, "modulePath", "id.ModulePath"},
+		{"wrong modulePath refuses on modulePath", "example.com/modules/app@v1", "1.0.0", "modulePath", "id.ModulePath"},
 		{"wrong version refuses on version", newPath, "1.2.0", "version", "id.Version"},
 		{"both wrong refuses on modulePath", "example.com/modules/app@v1", "1.2.0", "modulePath", "id.ModulePath"},
 	}
