@@ -37,8 +37,8 @@ const (
 	// controller has stamped: it was uninstalled, or it runs outside the
 	// cluster or under another name.
 	ControllerNotFound
-	// ControllerAbsent is certainly none: neither Deployment, and no
-	// controller ever stamped the Platform, when that can be read.
+	// ControllerAbsent is certainly none: neither Deployment, and there is no
+	// Platform or no controller ever stamped it.
 	ControllerAbsent
 )
 
@@ -58,8 +58,13 @@ func FindController(ctx context.Context, client *kubernetes.Client) ControllerPr
 		}
 	}
 	plat, err := client.Dynamic.Resource(PlatformGVR).Get(ctx, PlatformSingletonName, metav1.GetOptions{})
-	if err != nil {
+	// Only "there is none" says anything; a read that is denied or fails
+	// leaves the question open.
+	if apierrors.IsNotFound(err) {
 		return ControllerAbsent
+	}
+	if err != nil {
+		return ControllerAssumed
 	}
 	version, _, err := unstructured.NestedString(plat.Object, "status", "controllerVersion")
 	if err == nil && version == "" {

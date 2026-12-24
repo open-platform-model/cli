@@ -40,6 +40,14 @@ func TestFindController(t *testing.T) {
 		return client
 	}
 
+	unavailable := func(client *kubernetes.Client, resource string) *kubernetes.Client {
+		client.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", resource,
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewServiceUnavailable("the server is busy")
+			})
+		return client
+	}
+
 	for _, tc := range []struct {
 		name   string
 		client *kubernetes.Client
@@ -47,7 +55,8 @@ func TestFindController(t *testing.T) {
 	}{
 		{"nothing there", newDynamicClient(), ControllerAbsent},
 		{"a Platform that no controller stamped", newDynamicClient(platform("")), ControllerAbsent},
-		{"a Platform that may not be read", forbid(newDynamicClient(), "platforms"), ControllerAbsent},
+		{"a Platform that may not be read", forbid(newDynamicClient(), "platforms"), ControllerAssumed},
+		{"a Platform read that fails", unavailable(newDynamicClient(), "platforms"), ControllerAssumed},
 		{"the Deployment", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 1)), ControllerAssumed},
 		{"the Deployment, scaled to none", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 0)), ControllerAssumed},
 		{"the earlier Deployment", newDynamicClient(deployment(EarlierControllerNamespace, EarlierControllerDeployment, 1)), ControllerAssumed},
