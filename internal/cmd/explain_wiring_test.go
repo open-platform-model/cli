@@ -167,3 +167,32 @@ func TestInstanceInitOfABrokenModulePrintsFindings(t *testing.T) {
 
 	assertFindings(t, code, printed)
 }
+
+// A value that holds the words of a corrupt download is a refused value.
+func TestFetchFailure_AValueWithTheWordsOfACorruptDownload(t *testing.T) {
+	err := cuecontext.New().CompileString("a: \"digest mismatch\"\na: \"b\"\n").Validate()
+	require.Error(t, err)
+
+	assert.NoError(t, cmdutil.FetchFailure(t.Context(), &config.GlobalConfig{Registry: "example.com"}, err))
+}
+
+// A failure that no command prints itself keeps what it was about.
+func TestAFailureKeepsItsContext(t *testing.T) {
+	cuemodtest.ColdCache(t)
+
+	t.Run("module tidy with a broken cue.mod", func(t *testing.T) {
+		dir := files(t, map[string]string{"cue.mod/module.cue": "module: \"example.com/x@v0\"\nlanguage: {\n"})
+
+		code, printed := say(t, fakeRegistry(t), "module", "tidy", dir)
+
+		assert.NotEqual(t, 0, code, printed)
+		assert.Contains(t, printed, "tidying "+dir)
+	})
+
+	t.Run("module eval with a broken expression", func(t *testing.T) {
+		code, printed := say(t, fakeRegistry(t), "module", "eval", goodModule(t), "-e", "a b(")
+
+		assert.Equal(t, 2, code, printed)
+		assert.Contains(t, printed, `invalid expression "a b("`)
+	})
+}

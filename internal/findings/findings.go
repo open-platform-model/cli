@@ -105,6 +105,7 @@ func (e *ExplainedError) Block() string {
 		if e.relocate != nil {
 			e.relocate(&f)
 		}
+		withoutName(&f)
 		var b strings.Builder
 		b.WriteString(inDirectory(wd, f.String()))
 		for _, p := range oneEachLine(f.Positions) {

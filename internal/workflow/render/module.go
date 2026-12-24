@@ -58,9 +58,13 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	}
 	mod := src.module
 
+	// Without values of the caller's, the findings are about the module's
+	// debugValues, and point into the module.
+	relocate := RelocateFor(mod, src.valuesOrigin, len(opts.Values)+len(opts.ValuesFiles) > 0, opts.Relocate)
+
 	values, err := moduleValues(k, src, opts)
 	if err != nil {
-		return nil, inputFailure(err, opts.Relocate)
+		return nil, inputFailure(err, relocate)
 	}
 
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
@@ -78,7 +82,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		if failed := cmdutil.FetchFailure(ctx, opts.Config, err, opts.fetched()...); failed != nil {
 			return nil, failed
 		}
-		printValidationError(err, opts.Relocate)
+		printValidationError(err, relocate)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 

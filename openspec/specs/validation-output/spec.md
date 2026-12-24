@@ -47,6 +47,20 @@ Every command SHALL print an error of the kernel or of CUE as the findings the l
 - **WHEN** a values file gives `replicas: "three"` for an integer
 - **THEN** every command prints `values.replicas: got string "three", want int` with that file and line
 
+### Requirement: A finding repeats no unquoted word and points into a module's own file
+
+A finding about a value SHALL NOT repeat a name that CUE read from an unquoted word, which can be a secret. A finding about a module's `debugValues` SHALL point at the field in the module's file, and at no file that does not exist.
+
+#### Scenario: A secret without quotes
+
+- **WHEN** a values file or `debugValues` holds a secret without quotes
+- **THEN** no output holds it, and the finding says to put text in quotes
+
+#### Scenario: A refused debug value
+
+- **WHEN** `module vet`, `build` or `apply` refuses a value of `debugValues`
+- **THEN** the finding names the line of the field in `module.cue`
+
 ### Requirement: A value of controller install is named where it was set
 
 For `opm controller install`, a finding about a value SHALL point at the `-f` file and line that set it, or name the recorded values of the controller instance when they did.

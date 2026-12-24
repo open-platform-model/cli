@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	"cuelang.org/go/cue"
@@ -175,7 +177,8 @@ func runVetModuleOnly(ctx context.Context, cfg *config.GlobalConfig, modulePath 
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 
-	if err := validateVetValues(k, mod, modName, sources, len(rf.Values) > 0); err != nil {
+	relocate := render.RelocateFor(mod, modulePath, len(rf.Values) > 0, nil)
+	if err := validateVetValues(k, mod, modName, sources, len(rf.Values) > 0, relocate); err != nil {
 		return err
 	}
 
@@ -243,7 +246,7 @@ func renderVetModule(ctx context.Context, cfg *config.GlobalConfig, modulePath s
 // here as it does in build; an incomplete merge is a #config violation at
 // its position, printed as the grouped block and returned framed with the
 // module name.
-func validateVetValues(k *kernel.Kernel, mod *module.Module, modName string, sources []kernel.Source, hasValuesFiles bool) error {
+func validateVetValues(k *kernel.Kernel, mod *module.Module, modName string, sources []kernel.Source, hasValuesFiles bool, relocate findings.Relocate) error {
 	configSchema := mod.ConfigSchema()
 	if hasValuesFiles && !configSchema.Exists() {
 		return &opmexit.ExitError{
@@ -253,7 +256,7 @@ func validateVetValues(k *kernel.Kernel, mod *module.Module, modName string, sou
 	}
 	if cfgErr := k.ValidateConfigDetailed(configSchema, sources); cfgErr != nil {
 		err := fmt.Errorf("module %q: values do not satisfy #config: %w", modName, cfgErr)
-		cmdutil.PrintValidationError("values do not satisfy #config", err)
+		cmdutil.PrintRelocated("values do not satisfy #config", err, relocate)
 		return &opmexit.ExitError{
 			Code:    opmexit.ExitValidationError,
 			Err:     err,

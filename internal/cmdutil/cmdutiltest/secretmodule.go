@@ -113,9 +113,28 @@ func SecretRegistry(t *testing.T) string {
 	t.Cleanup(reg.Close)
 	mapping := "example.com=" + reg.Host() + "+insecure,opmodel.dev=ghcr.io/open-platform-model,registry.cue.works"
 	if _, err := config.NewKernel(mapping).SchemaCache().Get(); err != nil {
-		t.Skipf("core schema unavailable (registry or cache): %v", err)
+		unavailable(t, err)
 	}
 	return mapping
+}
+
+// unavailable skips the test on a machine without the network. In CI it fails
+// it: a run there must not pass without having checked that no secret is
+// printed.
+func unavailable(t skipper, err error) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatalf("core schema unavailable (registry or cache): %v", err)
+		return
+	}
+	t.Skipf("core schema unavailable (registry or cache): %v", err)
+}
+
+// skipper is what unavailable needs of a test.
+type skipper interface {
+	Helper()
+	Fatalf(format string, args ...any)
+	Skipf(format string, args ...any)
 }
 
 // WriteSecretModule writes the secret module into a directory and returns it.

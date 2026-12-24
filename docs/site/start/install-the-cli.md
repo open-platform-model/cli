@@ -213,7 +213,7 @@ Also new:
 Error texts changed. Check any script that reads the text of an error.
 
 - **A refused value, a module or a platform that does not load, and a failed render print findings.** After a header with the count, each problem is one sentence that starts with the field, such as `values.replicas: got string "three", want int`, then your file and line, then at most one place in a module. The CUE message, its internal paths and its long list of positions are gone.
-- **A value of a secret field is never printed,** with `--verbose` too.
+- **A value of a field that the module marks as secret is not printed,** with `--verbose` too. A word without quotes is no longer quoted back: the finding says to put text in quotes.
 - **The line about `values.cue` moved into the finding:** a `-f` file that conflicts says "one values file adds to another and cannot override it".
 - **A refused demand of a component** reads `components.db: needs the trait ...`, not `unresolved trait demand`.
 - **`opm controller install` names the file and line of a refused value,** or says that it is a recorded value.

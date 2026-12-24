@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -208,6 +209,9 @@ func TestEverydayMistakes(t *testing.T) {
 				assert.Contains(t, printed, "> f.cue:1:", "%s names the user's file, from the working directory", name)
 				assert.Equal(t, 1, strings.Count(printed, "> f.cue:1:"), "%s shows the line once: %s", name, printed)
 				assert.LessOrEqual(t, strings.Count(printed, "> example.com/modules/e@v0.1.0 "), 1, "%s shows one place in a module", name)
+				if tc.name == "wrong type" && strings.HasPrefix(name, "instance") {
+					assert.Contains(t, printed, "> example.com/modules/e@v0.1.0 module.cue:", "%s names the place in the module", name)
+				}
 			}
 		})
 	}
@@ -247,4 +251,77 @@ func TestEverydayMistakes(t *testing.T) {
 			assertNoSecret(t, printed)
 		}
 	})
+}
+
+// A secret written without quotes is read by CUE as a name, and no command
+// prints that name.
+func TestNoSecretWrittenWithoutQuotes(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	registry := cmdutiltest.SecretRegistry(t)
+	module := cmdutiltest.WriteSecretModule(t)
+	good := cmdutiltest.WriteSecretInstance(t, goodValues)
+
+	// The names of the cases hold no marker: they become folder names.
+	for name, written := range map[string]string{
+		"a word": secretWord, "a selector": "abc." + secretWord, "a field of a group": "{}." + secretWord, "words with a dash": "a-" + secretWord,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := cmdutiltest.WriteSecretInstance(t, `host: "a", password: value: `+written)
+			file := filepath.Join(t.TempDir(), "f.cue")
+			require.NoError(t, os.WriteFile(file, []byte("values: password: value: "+written+"\n"), 0o600))
+			debug := cmdutiltest.WriteSecretModule(t)
+			name := filepath.Join(debug, "module.cue")
+			data, err := os.ReadFile(name)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(name, []byte(strings.Replace(string(data), `password: value: "debug"`, "password: value: "+written, 1)), 0o600))
+
+			runs := [][]string{
+				{"instance", "vet", dir}, {"instance", "build", dir}, {"instance", "status", dir},
+				{"instance", "vet", good, "-f", file}, {"instance", "build", good, "-f", file},
+				{"module", "vet", module, "-f", file}, {"module", "build", module, "-f", file},
+				{"module", "vet", debug}, {"module", "build", debug}, {"module", "eval", debug},
+				{"module", "publish", debug, "--dry-run"},
+			}
+			for _, args := range runs {
+				code, printed := say(t, registry, append(args, "-v")...)
+				if args[1] == "eval" && code == 0 {
+					continue // eval prints the module it was asked for
+				}
+				if args[1] != "eval" && args[1] != "publish" {
+					assert.Contains(t, printed, "issue", "%v: %s", args, printed)
+				}
+				assert.NotContains(t, printed, secretWord, "%v", args)
+			}
+		})
+	}
+}
+
+// A mistake in a module's debugValues points at the field in module.cue, not at
+// a file that does not exist.
+func TestDebugValuesPointIntoTheModule(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	registry := cmdutiltest.SecretRegistry(t)
+	dir := cmdutiltest.WriteSecretModule(t)
+	name := filepath.Join(dir, "module.cue")
+	data, err := os.ReadFile(name)
+	require.NoError(t, err)
+	source := strings.Replace(string(data), "replicas: 1\n\tmode:", "replicas: 50\n\tmode:", 1)
+	require.NotEqual(t, string(data), source)
+	require.NoError(t, os.WriteFile(name, []byte(source), 0o600))
+	before, _, found := strings.Cut(source, "replicas: 50")
+	require.True(t, found)
+	line := 1 + strings.Count(before, "\n")
+	t.Chdir(dir)
+
+	for _, args := range [][]string{
+		{"module", "vet"}, {"module", "build"},
+		{"module", "apply", "--kubeconfig", kubeconfig(t, "https://127.0.0.1:1")},
+	} {
+		code, printed := say(t, registry, args...)
+
+		assert.Equal(t, 2, code, "%v: %s", args, printed)
+		assert.Contains(t, printed, "values.replicas: 50 is out of bounds", "%v", args)
+		assert.Contains(t, printed, fmt.Sprintf("> module.cue:%d:", line), "%v", args)
+		assert.NotContains(t, printed, "debugValues:", "%v", args)
+	}
 }

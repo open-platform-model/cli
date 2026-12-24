@@ -48,15 +48,15 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 	if errors.As(err, &exitErr) {
 		return exitErr
 	}
-	if cuemod.IsCorruptDownload(err) {
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s\n  %w", corruptDownload, err)}
-	}
-
 	// A refused or ill-typed value is no registry failure, whatever its text
 	// says, and its text is not printed.
 	if valueFailure(err) {
 		return nil
 	}
+	if cuemod.IsCorruptDownload(err) {
+		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s\n  %w", corruptDownload, err)}
+	}
+
 	// Only a module that the error names is asked about: a refusal of another
 	// one says nothing about this failure.
 	named := namedIn(err, modules)

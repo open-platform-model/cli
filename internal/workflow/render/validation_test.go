@@ -282,3 +282,31 @@ func TestRefusalHint(t *testing.T) {
 	assert.Contains(t, unprovidedHint, "--platform <dir>")
 	assert.Contains(t, unprovidedHint, "--skip-unprovided")
 }
+
+// With --verbose a render refusal also says why each candidate did not match.
+func TestPrintValidationError_VerboseNamesTheCandidates(t *testing.T) {
+	renderErr := &kernel.RenderError{
+		Err: &liberrors.UnmatchedComponentsError{},
+		Diagnostics: kernel.RenderDiagnostics{Unmatched: []liberrors.UnmatchedComponent{{
+			Component: "worker",
+			Candidates: []liberrors.CandidateVerdict{
+				{Transformer: "opmodel.dev/catalogs/opm@v4#Deployment", MissingLabels: []string{"workload.opmodel.dev/type=stateless"}},
+			},
+		}}},
+	}
+	output.SetupLogging(output.LogConfig{Verbose: true})
+	t.Cleanup(func() { output.SetupLogging(output.LogConfig{}) })
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = stderr })
+
+	printValidationError(renderErr)
+
+	os.Stderr = stderr
+	require.NoError(t, w.Close())
+	printed, err := io.ReadAll(r)
+	require.NoError(t, err)
+	assert.Contains(t, string(printed), `component "worker": candidate "opmodel.dev/catalogs/opm@v4#Deployment" did not match: missing labels`)
+}

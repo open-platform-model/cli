@@ -277,7 +277,7 @@ func contractsError(dir string, res platform.Resolution, err error) error {
 			Message:  wrapped.Error(),
 			Location: dir,
 			Hint:     platform.CoreRepinHint(dir),
-			Cause:    err,
+			Cause:    wrapped,
 		}
 	}
 	return wrapped

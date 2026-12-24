@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/cuemod"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -96,7 +98,7 @@ func tidyError(kind publish.Kind, dir string, explicitPath bool, err error) erro
 	}
 	return &opmexit.ExitError{
 		Code: opmexit.ExitGeneralError,
-		Err:  fmt.Errorf("tidying %s: %w", absOrSelf(dir), err),
+		Err:  findings.Wrap("tidying "+absOrSelf(dir), err),
 	}
 }
 
