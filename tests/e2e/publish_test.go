@@ -105,7 +105,7 @@ func TestE2E_ModulePublish_DryRunGO(t *testing.T) {
 	assert.Contains(t, stdout, "declaredPath    example.com/modules/demo@v1")
 	assert.Contains(t, stdout, "registryRepo    example.com/modules/demo")
 	assert.Contains(t, stdout, "tag             v1.2.0")
-	assert.Contains(t, stdout, "GO — pushing example.com/modules/demo:v1.2.0")
+	assert.Contains(t, stdout, "GO (dry run): a publish would push example.com/modules/demo:v1.2.0")
 }
 
 func TestE2E_ModulePublish_DryRunRefused(t *testing.T) {

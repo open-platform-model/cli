@@ -99,7 +99,7 @@ func TestRenderFromInstanceFile_RefusesPackageUnderNoModuleRoot(t *testing.T) {
 		var exitErr *opmexit.ExitError
 		require.True(t, errors.As(err, &exitErr), "platform %q", platformFlag)
 		assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
-		assert.Contains(t, err.Error(), "instance package "+dir+" is under no CUE module")
+		assert.Contains(t, err.Error(), dir+" holds no instance package")
 	}
 }
 

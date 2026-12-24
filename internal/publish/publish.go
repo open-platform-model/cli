@@ -149,6 +149,9 @@ type Replacement struct {
 // as data. Every field is derived from the artifact or supplied deliberately;
 // nothing is invented.
 type Plan struct {
+	// DryRun words the verdict of a run that pushes nothing.
+	DryRun bool
+
 	Kind Kind
 	Dir  string
 

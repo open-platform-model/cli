@@ -103,6 +103,7 @@ func RunPublish(cmd *cobra.Command, cfg *config.GlobalConfig, kind publish.Kind,
 	// the connectivity error would bury the problems the author can fix
 	// right now.
 	if plan != nil {
+		plan.DryRun = flags.DryRun
 		fmt.Fprint(cmd.OutOrStdout(), plan.Render())
 		if len(plan.LeftOut) > 0 {
 			output.Warn("symbolic links are not uploaded", "paths", strings.Join(plan.LeftOutPaths(), ", "))

@@ -51,6 +51,11 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	src, err := acquireModule(ctx, k, opts)
 	if err != nil {
+		if opts.Published == nil {
+			if rootErr := cmdutil.RequireModuleRoot(opts.ModulePath); rootErr != nil {
+				return nil, rootErr
+			}
+		}
 		printValidationError(err)
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}

@@ -196,7 +196,11 @@ func instanceContext(arg string) (dir, moduleRoot string, err error) {
 // CUE module: without its own cue.mod it can import neither its module nor
 // core, and it has no dependency pins to render against.
 func errNoModuleRoot(instanceDir string) error {
-	return fmt.Errorf("instance package %s is under no CUE module (no cue.mod/module.cue at or above it): an instance package imports its module through its own cue.mod", instanceDir)
+	abs, err := filepath.Abs(instanceDir)
+	if err != nil {
+		abs = instanceDir
+	}
+	return fmt.Errorf("%s holds no instance package: no cue.mod/module.cue at or above it\n  Create one:  opm instance init <instance-name> <module-path>", abs)
 }
 
 // instanceDepsOf reads what an instance-deps platform is generated from: the

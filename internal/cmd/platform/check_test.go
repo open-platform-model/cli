@@ -465,7 +465,7 @@ func runCheck(t *testing.T, dir string) (report, diagnostics string, err error) 
 // through.
 func runCheckAgainst(t *testing.T, registry, dir string) (report, diagnostics string, err error) {
 	t.Helper()
-	cmd := NewPlatformCheckCmd(&config.GlobalConfig{Registry: registry})
+	cmd := NewPlatformCheckCmd(&config.GlobalConfig{Registry: registry, Flags: config.GlobalFlags{Verbose: true}})
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{dir})

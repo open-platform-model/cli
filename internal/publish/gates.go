@@ -194,7 +194,7 @@ func noCueModRefusal(opts Options, absDir string) Refusal {
 	}
 	return Refusal{
 		Headline:    fmt.Sprintf("no cue.mod/module.cue under %s — this is not a CUE module", absDir),
-		Consequence: "Publish reads the module path from cue.mod and refuses to invent one.",
+		Consequence: "The module path is read from cue.mod, and none is made up.",
 		//nolint:misspell // "Initialise" is the drafted message's spelling (0011 06-operational.md, msg 3) — the messages are normative
 		Action: fmt.Sprintf("Initialise it:  opm mod init %s", modPath),
 	}

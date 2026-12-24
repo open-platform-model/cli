@@ -22,6 +22,10 @@ type Report struct {
 	// different platform.
 	Resolution Resolution
 
+	// Detailed lists every defined contract with what implements it, also the
+	// ones nothing is wrong with.
+	Detailed bool
+
 	// Defined maps each contract FQN an enabled catalog lists to that
 	// catalog's registry key (the inventory's definedBy, read off the
 	// build — never parsed out of the FQN).
@@ -125,6 +129,9 @@ func (r Report) Render() string {
 		return strings.TrimRight(b.String(), "\n")
 	}
 
+	// The verdict first: it is the answer, the sections below are its reasons.
+	b.WriteString("\n" + r.verdicts())
+
 	fmt.Fprintf(&b, "\ndefined contracts: %d\n", len(r.Defined))
 	// Under a collision the catalogs do define contracts, more than once;
 	// the colliding section's note explains why none is listed here.
@@ -132,7 +139,8 @@ func (r Report) Render() string {
 		b.WriteString("  The enabled catalogs define no contracts. The provider counts below come\n" +
 			"  from the enabled transformers' own requirements.\n")
 	}
-	for _, fqn := range sortedKeys(r.Defined) {
+	b.WriteString(r.listNote())
+	for _, fqn := range r.listed() {
 		fmt.Fprintf(&b, "  %s\n", fqn)
 		fmt.Fprintf(&b, "    defined by      %s\n", r.Defined[fqn])
 		fmt.Fprintf(&b, "    implemented by  %s\n", joinOrNothing(r.RequiredBy[fqn]))
@@ -186,10 +194,30 @@ func (r Report) Render() string {
 		}
 	}
 
-	b.WriteString("\n" + verdictLine("fulfilled", r.fulfilled, len(r.Unfulfilled), "contract", "unfulfilled"))
-	b.WriteString(r.routableLine())
-	b.WriteString(verdictLine("discriminated", r.discriminated, len(r.Comparable), "pair", "comparable"))
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// verdicts is the three verdict lines.
+func (r Report) verdicts() string {
+	return verdictLine("fulfilled", r.fulfilled, len(r.Unfulfilled), "contract", "unfulfilled") +
+		r.routableLine() +
+		verdictLine("discriminated", r.discriminated, len(r.Comparable), "pair", "comparable")
+}
+
+// listNote says how to see the contracts the report does not list.
+func (r Report) listNote() string {
+	if len(r.Defined) == 0 || r.Detailed {
+		return ""
+	}
+	return "  (list them all with --verbose)\n"
+}
+
+// listed is the defined contracts the report lists one by one.
+func (r Report) listed() []string {
+	if !r.Detailed {
+		return nil
+	}
+	return sortedKeys(r.Defined)
 }
 
 // verdictLine words one of the inventory's three booleans, naming the list

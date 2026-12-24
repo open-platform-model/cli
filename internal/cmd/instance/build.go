@@ -66,6 +66,7 @@ Examples:
   opm instance build ./jellyfin_instance.cue --offline`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
+			cmdutil.WarnOutDirIgnored(c, splitFlag)
 			return runInstanceBuild(args[0], cfg, &rff, clusterLookup{k8s: kf, offline: offline}, namespace, outputFlag, splitFlag, outDirFlag)
 		},
 	}

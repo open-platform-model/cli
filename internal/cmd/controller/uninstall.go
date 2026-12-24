@@ -114,5 +114,11 @@ func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, opts
 	}
 
 	output.Println(output.FormatCheckmark(fmt.Sprintf("opm-controller uninstalled (%d resource(s) deleted, %d left behind)", result.Deleted, result.LeftBehind)))
+	output.Details(uninstallLeaves)
 	return nil
 }
+
+// uninstallLeaves says what an uninstall does not remove, so that nobody reads
+// the Platform's last status as a running controller.
+const uninstallLeaves = "The CustomResourceDefinitions, your Platform and your instances stay. With no controller, their status\n" +
+	"no longer changes. See them with:  kubectl get platform,moduleinstance -A"

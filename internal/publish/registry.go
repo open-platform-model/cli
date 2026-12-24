@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/modregistry"
@@ -54,7 +55,7 @@ func gateAlreadyPublished(ctx context.Context, p *Plan, opts Options) error {
 		p.refuse(Refusal{
 			Headline:    fmt.Sprintf("%s already holds %s", p.DeclaredPath, p.Tag),
 			Consequence: "A published tag names fixed bytes permanently. Publishing cannot replace\nit, and this command will not silently do nothing.",
-			Action:      fmt.Sprintf("Bump and retry:  opm %s version set %s", p.Kind, nextPatch(p.Tag)),
+			Action:      fmt.Sprintf("Bump and retry:  opm %s version set %s%s", p.Kind, nextPatch(p.Tag), dirArgument(opts.Dir)),
 		})
 		return nil
 	}
@@ -107,4 +108,16 @@ func nextPatch(tag string) string {
 		return "<next-version>"
 	}
 	return fmt.Sprintf("%d.%d.%d", major, minor, patch+1)
+}
+
+// dirArgument is the directory to add to a command of a hint, "" for the
+// current one.
+func dirArgument(dir string) string {
+	if dir == "" || dir == "." {
+		return ""
+	}
+	if strings.ContainsAny(dir, " \t'\"$\\") {
+		return " '" + strings.ReplaceAll(dir, "'", `'\''`) + "'"
+	}
+	return " " + dir
 }

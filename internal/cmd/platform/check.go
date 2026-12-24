@@ -133,6 +133,7 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 	}
 
 	report := platform.NewReport(res, inv)
+	report.Detailed = cfg.Flags.Verbose
 	output.Println(report.Render())
 	// Every count is named, whichever refusal fired: they have different
 	// fixes (disable all but one entry defining a key; disable a competing
@@ -206,7 +207,10 @@ func buildExitCode(err error) int {
 // else (a directory that is not a platform module) is not-found as before.
 func checkResolveError(err error) error {
 	switch {
-	case errors.Is(err, platform.ErrNoPlatformSource), errors.Is(err, platform.ErrNoClusterPlatform):
+	case errors.Is(err, platform.ErrNoPlatformSource):
+		// Its message names the same three sources; once is enough.
+		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: errors.New(noPlatformToCheck)}
+	case errors.Is(err, platform.ErrNoClusterPlatform):
 		return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf("%s (%w)", noPlatformToCheck, err)}
 	case errors.Is(err, platform.ErrClusterRead):
 		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
