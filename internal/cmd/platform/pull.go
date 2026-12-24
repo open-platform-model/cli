@@ -50,10 +50,11 @@ Exit codes:
 
   0   the module was written
   1   <dir> is not empty and --force was not given; nothing was written
-  2   the recorded registry does not generate -- an unpublished pin, or a
-      cluster Platform predating the scalar-version subscription shape
-  3   the cluster could not be reached
-  5   no readable Platform CR: there is no cluster package to pull
+  2   the recorded registry does not generate, for example a cluster
+      Platform predating the scalar-version subscription shape
+  3   the cluster could not be reached, or the registry
+  4   the cluster or the registry refused access
+  5   no readable Platform CR, or a pinned version that is not published
 
 Examples:
   # Pull the cluster's platform module next to a repository

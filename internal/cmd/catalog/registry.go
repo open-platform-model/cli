@@ -56,6 +56,7 @@ comparison publish enforces.
 ` + AidSentence + `
 
 Exit codes: 0 clean, 2 findings, 3 registry unreachable, 5 not published.
+A registry that refuses access exits 4.
 A lookup that fails with no registry configured exits 2 and says so.
 
 Examples:

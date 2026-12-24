@@ -59,10 +59,10 @@ severity of the word:
                     provider that implements it, and an unmet demand is
                     refused by the render that demands it
 
-A platform module that does not build exits with the validation error code,
-with one exception: when the registry refuses the credentials while the
-module's imports resolve, the command exits 4 and names the login command
-(opm registry login).
+A platform module that does not build exits with the validation error code.
+A registry that cannot be reached exits 3, and a directory or a pinned
+version that does not exist exits 5. When the registry refuses access,
+the command exits 4 and names the login command (opm registry login).
 
 The platform is resolved as [dir] > --platform > the cluster's Platform,
 read through --kubeconfig/--context. With none of the three the command

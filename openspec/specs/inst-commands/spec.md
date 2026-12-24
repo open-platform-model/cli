@@ -179,14 +179,6 @@ A path (an `instance.cue` file, or a directory holding one) SHALL be acquired th
 - **WHEN** `opm instance status ./jellyfin -n staging` is run and the package declares `metadata.namespace: "media"`
 - **THEN** the CLI SHALL look up the instance in the `staging` namespace
 
-### Requirement: A path identifier whose package is not a valid instance is refused with exit code 1
-A path whose package is not a valid instance (wrong kind, no concrete `metadata.name` or `metadata.namespace`, build failure) SHALL be refused with exit code 1 and an error naming the path. (Requirement: Instance cluster-query commands take one instance identifier, detected as a path, a UUID or a name from its shape)
-
-#### Scenario: path that is not a valid instance is refused
-
-- **WHEN** `opm instance status ./jellyfin` is run and the package's `metadata.namespace` is not concrete, or its `kind` is not `ModuleInstance`
-- **THEN** the CLI SHALL exit with code 1 and an error naming the path and the refusal
-
 ### Requirement: Instance render commands accept a `--platform <dir>` flag that names the highest-precedence platform source
 Render commands (`vet`, `build`, `apply`, `diff`) SHALL accept a `--platform <dir>` flag naming a platform module directory, the highest-precedence platform source (see the `platform-resolution` capability), through the shared `cmdutil.InstanceFileFlags` set alongside `-f`/`--values`. The flag help SHALL say it overrides the cluster Platform and the instance's own deps.
 
@@ -342,3 +334,11 @@ When the read of the ModuleInstance fails with an error other than NotFound, `op
 
 - **WHEN** the module renders nothing and the instance tracks resources
 - **THEN** each SHALL be listed as orphaned
+
+### Requirement: A path identifier whose package is not a valid instance is refused as broken input
+A path whose package is not a valid instance (wrong kind, no concrete `metadata.name` or `metadata.namespace`, build failure) SHALL be refused with exit code 2 and an error naming the path, and a path that does not exist SHALL exit 5. (Requirement: Instance cluster-query commands take one instance identifier, detected as a path, a UUID or a name from its shape)
+
+#### Scenario: path that is not a valid instance is refused
+
+- **WHEN** `opm instance status ./jellyfin` is run and the package's `metadata.namespace` is not concrete, or its `kind` is not `ModuleInstance`
+- **THEN** the CLI SHALL exit with code 2 and an error naming the path and the refusal

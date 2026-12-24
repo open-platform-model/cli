@@ -54,7 +54,9 @@ it would create or edit, and asks before writing. It never invents
 identity: the module path and version always come from the tree or from
 your arguments.
 
-Exit codes: 0 scaffolded or repaired, 2 refused, 3 registry unreachable.
+Exit codes: 0 scaffolded or repaired, 2 refused, 3 registry unreachable or
+failing, 4 the registry refused access, 5 a template or version that is not
+published.
 
 Examples:
   # Scaffold from the default template (standard)

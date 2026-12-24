@@ -204,18 +204,9 @@ Any other failure answer is one that is none of those of requirement "A failed r
 - **THEN** the command exits 3 and the message says "registry operation failed" with the registry's own error text
 - **AND** the message does not contain "unreachable"
 
-### Requirement: A 403 answer to the already-published lookup is not a failure
-
-Publish SHALL exit 0 on success, 2 on any refusal, 4 when a registry refuses the credentials (a 401 or 403 answer), 3 when a registry operation fails in any other way (the core-schema fetch, the already-published lookup, or the push), and 1 on unexpected failure. A 403 answer to the already-published lookup is not such a failure: the registry client reads it as "this module is not published", so the lookup passes and the push is where a refusal shows.
-
-#### Scenario: A forbidden lookup reads as not published
-
-- **WHEN** the registry answers the already-published lookup with 403
-- **THEN** the lookup reports no published version and no error
-
 ### Requirement: A refusing token endpoint is a refused credential
 
-A registry that hands out bearer tokens and whose token endpoint refuses the caller SHALL be a refused credential like any other: a 401 from the token endpoint on the lookup or the core-schema fetch, and a 401 or 403 from it on the push. A 403 from the token endpoint on the lookup or the core-schema fetch reaches the cli as "not found", as a 403 answer to the tag lookup does: the lookup passes, and the core-schema fetch reads "registry operation failed", exit 3.
+A registry that hands out bearer tokens and whose token endpoint refuses the caller SHALL be a refused credential like any other: a 401 from the token endpoint on the lookup or the core-schema fetch, and a 401 or 403 from it on the push. A 403 from the token endpoint on the lookup or the core-schema fetch SHALL exit 4 too.
 
 #### Scenario: A refusing token endpoint is not called unreachable
 
@@ -488,3 +479,12 @@ A version SHALL be `MAJOR.MINOR.PATCH` with an optional pre-release, with no bui
 
 - **WHEN** `version set 1.0.0` runs on a module path ending `@v0`
 - **THEN** the command refuses and writes nothing
+
+### Requirement: A 403 answer to the already-published lookup is a refused credential
+
+Publish SHALL exit 0 on success, 2 on any refusal, 4 when a registry refuses the caller (a 401 or 403 answer), 3 when a registry operation fails in any other way, 5 for a directory that does not exist, and 1 on unexpected failure. A 403 answer to the already-published lookup SHALL exit 4 before any push, on a dry run too.
+
+#### Scenario: A forbidden lookup is refused
+
+- **WHEN** the registry answers the already-published lookup with 403
+- **THEN** the command exits 4, names `opm registry login <host>` and pushes nothing

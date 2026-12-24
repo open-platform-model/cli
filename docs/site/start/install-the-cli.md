@@ -178,6 +178,29 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.3.0
+
+No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.
+
+| Failure | Code now | Before |
+| --- | --- | --- |
+| A module or values file that does not parse or load (`module vet`, `module eval`) | 2 | 1 |
+| An instance path whose package does not load (`instance status`, `tree`, `events`, `delete`) | 2 | 1 |
+| A `--platform` directory that is not a platform module (`module vet`, `build`, `apply`, `platform check`) | 2 | 1, or 5 in `platform check` |
+| A file or directory that does not exist, `-f` files included | 5 | 1 or 2 |
+| A module or version that is not published (`module build`, `module apply`, `module init`, `instance init`, `controller install --version`) | 5 | 2 |
+| A registry that answers 401 or 403 | 4 | 1, 2 or 3 |
+| A registry that cannot be reached or fails (`tidy`, `instance init`) | 3 | 1 |
+| The cluster cannot be reached (`apply`, `diff`, `module apply`, `status`) | 3 | 1 or 2 |
+| The cluster denies the read (`platform check`, `platform pull`) | 4 | 5 |
+
+Also new:
+
+- A registry that refuses a module is no longer reported as "has no published versions". The message names the login command. Some registries refuse a path that does not exist, so check the path too.
+- `module vet`, `module eval` and `publish` name the file and line of a syntax error.
+- Refusals name an instance by namespace and name, not by its UUID.
+- `apply` of a controller-managed instance exits 2 at once when no controller is installed. The spec is still written. `status` says that no controller is running.
+
 ### 1.2.0
 
 No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.

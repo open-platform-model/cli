@@ -76,7 +76,8 @@ validate the values; run 'opm instance vet <dir>/instance.cue' next.
 Missing arguments are prompted for on a terminal, in the order instance name,
 module path, namespace.
 
-Exit codes: 0 written, 2 refused, 3 registry unreachable.
+Exit codes: 0 written, 2 refused, 3 registry unreachable or failing, 4 the
+registry refused access, 5 a module or version that is not published.
 
 Examples:
   # Deploy cert_manager into its own namespace

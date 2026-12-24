@@ -32,7 +32,7 @@ Tidy SHALL resolve modules through the registry mapping the CLI resolves for eve
 #### Scenario: Unreachable registry
 
 - **WHEN** a dependency must be fetched and the registry that serves it cannot be reached
-- **THEN** the command exits 1 with the resolver's error text, and no file is written
+- **THEN** the command exits 3 with the resolver's error text, and no file is written. A registry that refuses the caller exits 4, and a directory that does not exist exits 5
 
 ### Requirement: `opm module tidy` and `opm catalog tidy` rewrite the dependency block of `cue.mod/module.cue` to the exact content `cue mod tidy` produces
 
