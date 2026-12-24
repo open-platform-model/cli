@@ -48,10 +48,11 @@ func newApplyCluster(objs ...*unstructured.Unstructured) *applyCluster {
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR: "ModuleInstanceList",
-			inventory.PlatformGVR:       "PlatformList",
-			crdGVR:                      "CustomResourceDefinitionList",
-			configMapGVR:                "ConfigMapList",
+			inventory.ModuleInstanceGVR:          "ModuleInstanceList",
+			inventory.PlatformGVR:                "PlatformList",
+			inventory.TransformerRegistrationGVR: "TransformerRegistrationList",
+			crdGVR:                               "CustomResourceDefinitionList",
+			configMapGVR:                         "ConfigMapList",
 		}, runtimeObjs...)
 	// The plain tracker cannot serve server-side apply.
 	dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {

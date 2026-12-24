@@ -193,6 +193,10 @@ type StatusInput struct {
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
+	// RequiredContracts is the instance's contract demand. An empty list is
+	// written, so that it clears an earlier value; nil omits the field, for a
+	// CRD that does not have it.
+	RequiredContracts []string
 }
 
 // ApplyStatus server-side-applies the CLI-owned status subset on the status
@@ -206,6 +210,13 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 	setIfNotEmpty(status, "lastAppliedSourceDigest", in.LastAppliedSourceDigest)
 	setIfNotEmpty(status, "lastAppliedConfigDigest", in.LastAppliedConfigDigest)
 	setIfNotEmpty(status, "lastAppliedAt", in.LastAppliedAt)
+	if in.RequiredContracts != nil {
+		contracts := make([]any, 0, len(in.RequiredContracts))
+		for _, fqn := range in.RequiredContracts {
+			contracts = append(contracts, fqn)
+		}
+		status["requiredContracts"] = contracts
+	}
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": APIVersionModuleInstance,
