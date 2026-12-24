@@ -13,6 +13,8 @@ import (
 	"cuelang.org/go/mod/module"
 	"golang.org/x/mod/semver"
 
+	"github.com/open-platform-model/library/opm/helper/registryhttp"
+
 	"github.com/open-platform-model/cli/internal/cuemod"
 )
 
@@ -215,7 +217,7 @@ func checkDeclaredIdentity(report *CheckReport, root cue.Value) {
 // answer, or none, is a *ConnectivityError; a failure that asks no registry
 // (the registry mapping does not build) is a plain error.
 func fetchPublishedTree(ctx context.Context, registry, repo, version string) (string, error) {
-	reg, err := modconfig.NewRegistry(&modconfig.Config{Env: registryEnv(registry)})
+	reg, err := modconfig.NewRegistry(&modconfig.Config{Env: registryEnv(registry), Transport: registryhttp.Transport()})
 	if err != nil {
 		return "", fmt.Errorf("building module registry resolver: %w", err)
 	}

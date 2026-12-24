@@ -302,6 +302,11 @@ Install SHALL take values for the controller module from `-f/--values` files, la
 - **WHEN** the record holds a registry mapping and a replica count, and install runs with a file setting only the replica count
 - **THEN** the render carries the new replica count and the recorded registry mapping
 
+#### Scenario: A values file with no known extension is CUE
+
+- **WHEN** `opm controller install -f <(echo 'values: replicas: 2')` runs
+- **THEN** the file is read as CUE and the render carries 2 replicas
+
 ### Requirement: Recorded controller values survive reinstall
 
 Re-running install, for the same or another module version, SHALL keep every recorded value the run does not change.

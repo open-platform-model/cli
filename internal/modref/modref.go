@@ -15,6 +15,8 @@ import (
 	"cuelang.org/go/mod/module"
 	"golang.org/x/mod/semver"
 
+	"github.com/open-platform-model/library/opm/helper/registryhttp"
+
 	"github.com/open-platform-model/cli/internal/publish"
 )
 
@@ -29,7 +31,7 @@ type Source interface {
 // NewSource builds a Source over the CLI's registry mapping. Module files it
 // reads land in CUE's own module cache.
 func NewSource(registry string) (Source, error) {
-	src, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry})
+	src, err := modconfig.NewRegistry(&modconfig.Config{CUERegistry: registry, Transport: registryhttp.Transport()})
 	if err != nil {
 		return nil, fmt.Errorf("resolving registry configuration: %w", err)
 	}

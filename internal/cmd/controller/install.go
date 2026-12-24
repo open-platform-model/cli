@@ -133,7 +133,7 @@ Examples:
 	c.Flags().StringVar(&userFlag, "user", "", "Bind the opm-cli-user ClusterRole to this user (requires --rbac)")
 	c.Flags().StringVar(&groupFlag, "group", "", "Bind the opm-cli-user ClusterRole to this group (requires --rbac)")
 	c.Flags().StringVar(&versionFlag, "version", "", "Controller module version to install: X.Y.Z pins, vN floats (default: the version this CLI pins)")
-	c.Flags().StringArrayVarP(&valuesFlag, "values", "f", nil, "Values file layered over the controller instance's recorded values (repeatable)")
+	c.Flags().StringArrayVarP(&valuesFlag, "values", "f", nil, "Values file in CUE, JSON or YAML, layered over the controller instance's recorded values (repeatable)")
 	c.Flags().BoolVar(&resetValuesFlag, "reset-values", false, "Ignore the controller instance's recorded values and start from the module's defaults")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", defaultControllerInstallTimeout, "How long to wait, in total, for terminating objects to clear, the CRDs to be served and the controller to roll out")
 	c.Flags().BoolVar(&catalogPrereleaseFlag, "catalog-prerelease", false, "Subscribe the cluster Platform to the newest catalog prerelease instead of the newest release")
@@ -246,6 +246,7 @@ func runControllerInstall(ctx context.Context, cfg *config.GlobalConfig, kf *cmd
 		Client:     k8sClient,
 		Render:     moduleRenderer(cfg, k8sConfig),
 		CLIVersion: version.Version,
+		Registry:   cfg.Registry,
 	}
 	opts := ctrllib.PlanOptions{
 		ValuesFiles: flags.values,

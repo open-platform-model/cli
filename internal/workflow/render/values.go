@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"cuelang.org/go/cue"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/open-platform-model/library/opm/module"
 
 	"github.com/open-platform-model/cli/internal/cueprint"
+	"github.com/open-platform-model/cli/internal/output"
 )
 
 // ResolveModuleValues resolves the values sources of a module the
@@ -52,7 +54,7 @@ func DebugValuesSource(k *kernel.Kernel, mod *module.Module, origin string) (ker
 	return k.LoadSourceFromBytes(origin, data)
 }
 
-// loadValuesSources loads every -f/--values file as a kernel values source,
+// loadValuesSources loads every -f/--values file (CUE, JSON or YAML) as a kernel values source,
 // in declaration order (stack order for layering): each source's Origin is
 // the file's absolute path, so a conflict or a schema violation is attributed
 // to the file the user wrote. An empty list yields nil (no sources: the
@@ -70,4 +72,18 @@ func loadValuesSources(k *kernel.Kernel, valuesFiles []string) ([]kernel.Source,
 		sources = append(sources, src)
 	}
 	return sources, nil
+}
+
+// WarnIgnoredFields warns about the fields beside a top-level `values` field
+// of a CUE values file that nothing applies or refers to. Such a file is
+// accepted, because a field there can be a helper. A file that does not
+// evaluate gives no warning: the render reports it.
+func WarnIgnoredFields(k *kernel.Kernel, sources ...kernel.Source) {
+	for _, src := range sources {
+		fields, err := k.IgnoredSourceFields(src)
+		if err != nil || len(fields) == 0 {
+			continue
+		}
+		output.Warn(fmt.Sprintf("%s: %s beside `values` has no effect; move it under `values` or remove it", src.Origin, strings.Join(fields, ", ")))
+	}
 }
