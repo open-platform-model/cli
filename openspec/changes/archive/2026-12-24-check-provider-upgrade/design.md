@@ -22,6 +22,24 @@ The controller judges a claim after the CLI or the controller installed it. The 
 **Decision**: no verdict, exit 4, naming `opm registry login`.
 **Rationale**: the login of the user says nothing about the login of the controller.
 
+### What could be lost comes first
+
+**Context**: the registry, the login or the platform build can fail, also when the verdict could not stop the apply.
+**Decision**: a missing verdict is an error only when the stored claim serves the platform and instances require its `provides`; otherwise one warning.
+**Rationale**: an outage must not stop a first install.
+
+### A claim the render drops
+
+**Context**: the finalizer keeps a deleted claim, and the old catalog with it, while the new software is applied.
+**Decision**: refuse, from the recorded inventory, when instances require what the claim provides.
+**Rationale**: it is the same loss as a dropped contract, and needs no registry.
+
+### The provider's own instance
+
+**Context**: its recorded demand is one apply behind its render.
+**Decision**: it counts only for a contract that the recorded demand and the new render both hold.
+**Rationale**: the same rule as the controller.
+
 ### Which platform judges
 
 **Context**: a render can use `--platform <dir>`.
@@ -54,9 +72,10 @@ Instances that need the provider must be removed or moved first, as for the remo
 | Refused and instances would lose a contract | 2, nothing written |
 | Refused and no instance loses a contract | warning, apply goes on |
 | A cluster read fails for another reason than not found or forbidden | by the API error |
-| The registry does not answer | 3, nothing written |
-| The registry refuses the credentials | 4, nothing written |
-| The platform cannot be generated or judged | 1, nothing written |
+| The registry does not answer, instances at risk | 3, nothing written |
+| The registry refuses the credentials, instances at risk | 4, nothing written |
+| The platform cannot be generated or judged, instances at risk | 1, nothing written |
+| No verdict and nothing to lose | warning, apply goes on |
 
 ## Risks
 

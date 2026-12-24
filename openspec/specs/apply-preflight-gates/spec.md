@@ -190,9 +190,27 @@ When the rendered claim leaves out a contract of the stored claim that an instan
 - **WHEN** the rendered claim drops a contract that an instance requires
 - **THEN** apply SHALL exit 2, name the contract and the instance, and write nothing
 
+### Requirement: A render that drops a recorded claim is refused
+
+When the recorded inventory holds a `TransformerRegistration` that the render no longer holds, the stored claim is accepted and active, and instances require a contract of its `provides`, the CLI SHALL refuse the apply with exit code 2 and write nothing, also with `--no-prune`, without a catalog fetch.
+
+#### Scenario: Provider module no longer renders its claim
+
+- **WHEN** an apply renders no claim, the recorded one serves the platform and another instance requires its contract
+- **THEN** apply SHALL exit 2, name the contract and the instance, and write nothing
+
+### Requirement: The provider's own instance counts for what it still requires
+
+The applied instance SHALL count as losing a contract only when both its recorded `status.requiredContracts` and its new render hold the contract.
+
+#### Scenario: The provider stops requiring its own contract
+
+- **WHEN** only the applied instance has recorded the lost contract and its new render no longer requires it
+- **THEN** apply SHALL go on
+
 ### Requirement: The provider upgrade gate runs only where a controller recorded a platform
 
-The CLI SHALL skip the gate when the cluster has no `Platform`, its status records no registry, or the cluster has no `TransformerRegistration` CRD. A render without a claim SHALL cost no cluster read and no catalog fetch for this gate.
+The CLI SHALL skip the gate when the cluster has no `Platform`, its status records no registry, or the cluster has no `TransformerRegistration` CRD. An apply whose render holds no claim and whose recorded inventory holds none SHALL cost no cluster read and no catalog fetch for this gate.
 
 #### Scenario: No controller
 
@@ -201,21 +219,26 @@ The CLI SHALL skip the gate when the cluster has no `Platform`, its status recor
 
 #### Scenario: No claim in the render
 
-- **WHEN** the render holds no `TransformerRegistration`
+- **WHEN** the render and the recorded inventory hold no `TransformerRegistration`
 - **THEN** the gate SHALL read nothing
 
 ### Requirement: The provider upgrade gate fails or warns when it cannot judge
 
-When no verdict can be reached, because a cluster read fails, the registry does not answer or refuses the credentials, or the platform cannot be generated or read, the CLI SHALL fail and write nothing. When RBAC forbids reading the `Platform`, listing claims, or listing `ModuleInstances` of all namespaces where the answer depends on it, the CLI SHALL warn, name the missing right and go on.
+When no verdict can be reached (the registry does not answer or refuses the credentials, or the platform cannot be generated or read) and instances would be at risk, the CLI SHALL fail and write nothing; when nothing can be lost, it SHALL warn once and go on. A failed cluster read SHALL fail. When RBAC forbids reading the `Platform`, listing claims, or listing `ModuleInstances` where the answer depends on it, the CLI SHALL warn, name the missing right and go on.
+
+#### Scenario: No verdict and nothing to lose
+
+- **WHEN** the catalog cannot be fetched and the stored claim does not serve the platform, or no instance requires its `provides`
+- **THEN** apply SHALL warn that the check could not be made and that the controller checks the registration after the apply, and go on
 
 #### Scenario: Registry does not answer
 
-- **WHEN** the catalog cannot be fetched because of a transient registry failure
+- **WHEN** instances are at risk and the catalog cannot be fetched because of a transient registry failure
 - **THEN** apply SHALL exit 3 and write nothing
 
 #### Scenario: Registry refuses the credentials
 
-- **WHEN** the registry answers 401 or 403 for the catalog
+- **WHEN** instances are at risk and the registry answers 401 or 403 for the catalog
 - **THEN** apply SHALL exit 4, name the registry and `opm registry login <host>`, and write nothing
 
 #### Scenario: Instances cannot be listed
