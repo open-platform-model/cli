@@ -655,7 +655,7 @@ func TestFormatTreeTable_Colored_ContainsKeyElements(t *testing.T) {
 	out := formatTreeTable(result, true)
 
 	assert.Contains(t, out, "my-app")
-	assert.Contains(t, out, "example.com/app@1.0.0")
+	assert.Contains(t, out, "example.com/app, version 1.0.0")
 	assert.Contains(t, out, "server")
 	assert.Contains(t, out, "database")
 	assert.Contains(t, out, "Deployment/web")

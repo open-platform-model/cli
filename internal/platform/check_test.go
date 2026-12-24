@@ -298,7 +298,10 @@ func TestReportRender(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NewReport(flagRes(), tt.inv).Render()
+			report := NewReport(flagRes(), tt.inv)
+			// The full list, as --verbose prints it.
+			report.Detailed = true
+			got := report.Render()
 			for _, want := range tt.present {
 				assert.Contains(t, got, want)
 			}
@@ -543,4 +546,23 @@ func TestDiscriminatedIsTheOtherGate(t *testing.T) {
 	clean := NewReport(flagRes(), cleanInv())
 	assert.True(t, clean.Routable())
 	assert.True(t, clean.Discriminated())
+}
+
+// The verdict comes first. A contract that nothing implements is counted in
+// one line, and one that is demanded from a provider is listed.
+func TestReportRender_VerdictFirstWithoutTheFineContracts(t *testing.T) {
+	got := NewReport(flagRes(), &libplatform.ContractInventory{
+		DefinedBy:     map[string]string{"a/fine@v1": "a@v1", "a/backup@v1": "a@v1"},
+		RequiredBy:    map[string][]string{"a/fine@v1": {}, "a/backup@v1": {}},
+		Unfulfilled:   []string{"a/backup@v1"},
+		Routable:      true,
+		Discriminated: true,
+	}).Render()
+
+	assert.Less(t, strings.Index(got, "fulfilled: no"), strings.Index(got, "defined contracts: 2"))
+	assert.Less(t, strings.Index(got, "discriminated: yes"), strings.Index(got, "unfulfilled contracts: 1"))
+	assert.Contains(t, got, "implemented by nothing on this platform: 1 (see them with --verbose)")
+	assert.Contains(t, got, "a/backup@v1")
+	assert.NotContains(t, got, "a/fine@v1")
+	assert.NotContains(t, got, "implemented by  nothing")
 }

@@ -3,6 +3,8 @@ package cmdutil
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -40,6 +42,12 @@ func RunVersionSet(kind publish.Kind, version string, pathArgs []string) error {
 	// The pre-read only supplies the message's old value; whether anything
 	// was written is the writer's own verdict, so the no-op decision has one
 	// home (cueedit's byte comparison) instead of a second copy here.
+	if _, err := os.Stat(filepath.Join(dir, "identity", "identity.cue")); errors.Is(err, os.ErrNotExist) {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"%s is not a %s: it has no identity/identity.cue\n  Pass the %s directory:  opm %s version set %s <dir>",
+			absOrSelf(dir), kind, kind, kind, version)}
+	}
+
 	current, _, err := cueedit.ReadIdentityVersion(dir)
 	if err != nil {
 		return versionSetError(kind, err)

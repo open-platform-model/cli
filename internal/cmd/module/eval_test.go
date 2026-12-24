@@ -212,7 +212,7 @@ func TestModEval_RejectsInstancePackage(t *testing.T) {
 func TestModEval_NotAModule(t *testing.T) {
 	_, err := runEval(t, t.TempDir())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "loading module from")
+	assert.Contains(t, err.Error(), "is not a module")
 
 	var exitErr *opmexit.ExitError
 	require.True(t, errors.As(err, &exitErr))

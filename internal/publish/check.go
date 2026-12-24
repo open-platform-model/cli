@@ -91,13 +91,16 @@ func RegistryCheck(ctx context.Context, opts CheckOptions) (*CheckReport, error)
 	}
 	repo, version, ok := strings.Cut(opts.Coordinate, "@")
 	if !ok || repo == "" || version == "" {
-		return nil, fmt.Errorf("registry check: %q is not a <path@version> coordinate", opts.Coordinate)
+		return nil, fmt.Errorf("%q names no version; write <path>@<version>, for example opmodel.dev/catalogs/opm@4.4.4", opts.Coordinate)
 	}
 	if !strings.HasPrefix(version, "v") {
 		version = "v" + version
 	}
-	if !semver.IsValid(version) {
-		return nil, fmt.Errorf("registry check: %q is not a semantic version", version)
+	// semver reads "v1" and "v1.2" as shorthands; a published build has all
+	// three numbers.
+	if !semver.IsValid(version) || semver.Canonical(version)+semver.Build(version) != version {
+		return nil, fmt.Errorf("registry check: %q is not one published version; write %s@X.Y.Z, for example %s@1.2.0",
+			strings.TrimPrefix(version, "v"), repo, repo)
 	}
 	report := &CheckReport{Repo: repo, Version: version}
 	lopts := Options{Context: opts.Context, Registry: opts.Registry}
