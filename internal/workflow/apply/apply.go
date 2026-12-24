@@ -162,7 +162,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return unreadableRecordError(name, namespace, err, nothingChanged)
 		}
 		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
-			return previewThinEditor(req, rec)
+			return previewThinEditor(ctx, req, rec)
 		}
 	}
 
@@ -352,7 +352,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	var previewErr error
 	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
-		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
+		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
@@ -370,7 +370,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				// Judged with the identity the record holds, the one that
 				// applied the stale objects; the write below is what moves
 				// the record to the render's identity.
-				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
+				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, namespace, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
 				if err != nil {
 					partial := partialApply{
 						req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
@@ -478,7 +478,7 @@ func recordedIdentity(rec *inventory.Record) string {
 // prune, the code of that failure (4 denied, 3 unavailable). The error result
 // is for a failure that names no entries, where the caller must stop before
 // the write so that no entry is dropped unseen.
-func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (notPruned []k8sinventory.Entry, pruned, exitCode int, err error) {
+func pruneStale(ctx context.Context, client *kubernetes.Client, namespace string, prunable []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (notPruned []k8sinventory.Entry, pruned, exitCode int, err error) {
 	exitCode = opmexit.ExitGeneralError
 	deleted, leftBehind, err := inventory.PruneStale(ctx, client, prunable, instanceUUID, also...)
 	for _, e := range deleted {
@@ -487,9 +487,10 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sin
 	pruned = len(deleted)
 	// Not the instance's any more: reported, left in the cluster, and out
 	// of the record, since the caller records only what it returns here.
+	namer := inventory.NewOwnerNamer(client, namespace)
 	for i := range leftBehind {
 		lb := &leftBehind[i]
-		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", lb.Reason)
+		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
 	}
 	if err == nil {
 		return nil, pruned, exitCode, nil
@@ -523,7 +524,7 @@ const statusPruneFailed = "prune failed"
 // An entry the preview could not read is listed as "cannot check" with the
 // error. The real prune fails on it, so the returned error carries the code
 // the real apply would exit with (see pruneStale); it is already printed.
-func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (int, error) {
+func previewPrune(ctx context.Context, client *kubernetes.Client, namespace string, prunable, protected []k8sinventory.Entry, instanceUUID string, instanceLog *log.Logger, also ...string) (int, error) {
 	wouldPrune, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, prunable, instanceUUID, also...)
 	if len(wouldPrune) > 0 {
 		instanceLog.Info(fmt.Sprintf("would prune %d stale resource(s)", len(wouldPrune)))
@@ -531,13 +532,14 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, prot
 			instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
 		}
 	}
+	namer := inventory.NewOwnerNamer(client, namespace)
 	for i := range leftBehind {
 		lb := &leftBehind[i]
 		status := output.StatusWouldKeep
 		if lb.Skip == ownership.SkipAdoptedElsewhere {
 			status = output.StatusWouldLetGo
 		}
-		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, status), "reason", lb.Reason)
+		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, status), "reason", namer.Name(ctx, lb.Reason))
 	}
 	if len(protected) > 0 {
 		instanceLog.Info(fmt.Sprintf("would leave %d resource(s) behind", len(protected)))
@@ -877,6 +879,7 @@ func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force
 // stopped before any change.
 func RunOwnershipGuard(ctx context.Context, k8sClient *kubernetes.Client, in inventory.GuardInput, firstApply, nothingChanged bool) (inventory.GuardResult, error) {
 	guard, err := inventory.Guard(ctx, k8sClient, in)
+	nameOwners(ctx, k8sClient, in, &guard, err)
 	if err == nil {
 		return guard, nil
 	}
@@ -922,6 +925,7 @@ const dryRunChangedNothing = "the dry run changed nothing"
 // RunOwnershipGuard.
 func previewOwnershipGuard(ctx context.Context, k8sClient *kubernetes.Client, in inventory.GuardInput, firstApply bool, instanceLog *log.Logger) (inventory.GuardResult, error) {
 	guard, err := inventory.Guard(ctx, k8sClient, in)
+	nameOwners(ctx, k8sClient, in, &guard, err)
 	if err == nil {
 		return guard, nil
 	}
@@ -1079,4 +1083,16 @@ func valuesDigest(values map[string]any) string {
 	}
 	sum := sha256.Sum256(b)
 	return fmt.Sprintf("sha256:%x", sum)
+}
+
+// nameOwners names the instances that the guard's messages give by UUID.
+func nameOwners(ctx context.Context, client *kubernetes.Client, in inventory.GuardInput, guard *inventory.GuardResult, err error) {
+	namespace := ""
+	for _, e := range in.Entries {
+		if e.Namespace != "" {
+			namespace = e.Namespace
+			break
+		}
+	}
+	inventory.NewOwnerNamer(client, namespace).Guard(ctx, guard, err)
 }

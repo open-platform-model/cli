@@ -20,11 +20,11 @@ const (
 	// ControllerInstanceName and ControllerNamespace are the coordinates of the
 	// ModuleInstance that deploys the controller when it is installed as a module.
 	ControllerInstanceName = "opm-controller"
-	ControllerNamespace    = "opm-system"
+	ControllerNamespace    = inventory.ControllerNamespace
 
 	// ControllerDeploymentName is the controller's Deployment, in
 	// ControllerNamespace.
-	ControllerDeploymentName = "opm-controller-manager"
+	ControllerDeploymentName = inventory.ControllerDeploymentName
 
 	// ControllerAPIGroup is the API group the controller's CRDs serve.
 	ControllerAPIGroup = inventory.GroupOpmodel

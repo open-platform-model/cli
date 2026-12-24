@@ -75,6 +75,10 @@ func ResolveInventory(
 		return nil, nil, nil, nil, err
 	}
 
+	// An instance addressed by its UUID is named from here on: the selector
+	// takes the name of the record, so that output and logs say it.
+	rsf.InstanceName = inv.Name
+
 	live, missing, unreadable, discoverErr := inventory.DiscoverResourcesFromInventory(ctx, client, inv)
 	if discoverErr != nil {
 		instanceLog.Error("discovering resources from inventory", "error", discoverErr)
@@ -132,6 +136,13 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 
 func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts kubernetes.StatusOptions, logName string) error {
 	instanceLog := output.InstanceLogger(logName)
+	if opts.Controller != nil {
+		presence := inventory.FindController(ctx, client)
+		opts.Controller.NotRunning = presence == inventory.ControllerAbsent
+		if presence == inventory.ControllerNotFound {
+			instanceLog.Warn(kubernetes.NoControllerDeployment)
+		}
+	}
 
 	result, err := kubernetes.GetInstanceStatus(ctx, client, opts)
 	if err != nil {
