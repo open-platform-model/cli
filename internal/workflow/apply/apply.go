@@ -487,9 +487,10 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, prunable []k8sin
 	pruned = len(deleted)
 	// Not the instance's any more: reported, left in the cluster, and out
 	// of the record, since the caller records only what it returns here.
+	namer := inventory.NewOwnerNamer(client, "")
 	for i := range leftBehind {
 		lb := &leftBehind[i]
-		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", lb.Reason)
+		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
 	}
 	if err == nil {
 		return nil, pruned, exitCode, nil
@@ -531,13 +532,14 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, prunable, prot
 			instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
 		}
 	}
+	namer := inventory.NewOwnerNamer(client, "")
 	for i := range leftBehind {
 		lb := &leftBehind[i]
 		status := output.StatusWouldKeep
 		if lb.Skip == ownership.SkipAdoptedElsewhere {
 			status = output.StatusWouldLetGo
 		}
-		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, status), "reason", lb.Reason)
+		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, status), "reason", namer.Name(ctx, lb.Reason))
 	}
 	if len(protected) > 0 {
 		instanceLog.Info(fmt.Sprintf("would leave %d resource(s) behind", len(protected)))
@@ -877,6 +879,7 @@ func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force
 // stopped before any change.
 func RunOwnershipGuard(ctx context.Context, k8sClient *kubernetes.Client, in inventory.GuardInput, firstApply, nothingChanged bool) (inventory.GuardResult, error) {
 	guard, err := inventory.Guard(ctx, k8sClient, in)
+	nameOwners(ctx, k8sClient, in, &guard, err)
 	if err == nil {
 		return guard, nil
 	}
@@ -922,6 +925,7 @@ const dryRunChangedNothing = "the dry run changed nothing"
 // RunOwnershipGuard.
 func previewOwnershipGuard(ctx context.Context, k8sClient *kubernetes.Client, in inventory.GuardInput, firstApply bool, instanceLog *log.Logger) (inventory.GuardResult, error) {
 	guard, err := inventory.Guard(ctx, k8sClient, in)
+	nameOwners(ctx, k8sClient, in, &guard, err)
 	if err == nil {
 		return guard, nil
 	}
@@ -1079,4 +1083,16 @@ func valuesDigest(values map[string]any) string {
 	}
 	sum := sha256.Sum256(b)
 	return fmt.Sprintf("sha256:%x", sum)
+}
+
+// nameOwners names the instances that the guard's messages give by UUID.
+func nameOwners(ctx context.Context, client *kubernetes.Client, in inventory.GuardInput, guard *inventory.GuardResult, err error) {
+	namespace := ""
+	for _, e := range in.Entries {
+		if e.Namespace != "" {
+			namespace = e.Namespace
+			break
+		}
+	}
+	inventory.NewOwnerNamer(client, namespace).Guard(ctx, guard, err)
 }

@@ -75,6 +75,10 @@ func ResolveInventory(
 		return nil, nil, nil, nil, err
 	}
 
+	// An instance addressed by its UUID is named from here on: the selector
+	// takes the name of the record, so that output and logs say it.
+	rsf.InstanceName = inv.Name
+
 	live, missing, unreadable, discoverErr := inventory.DiscoverResourcesFromInventory(ctx, client, inv)
 	if discoverErr != nil {
 		instanceLog.Error("discovering resources from inventory", "error", discoverErr)
