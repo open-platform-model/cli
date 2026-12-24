@@ -22,7 +22,7 @@ Output and refusals SHALL name an instance by its namespace and name, also when 
 
 ### Requirement: A controller-managed instance with certainly no controller is said so
 
-No controller is certain only when neither the controller's Deployment nor the earlier install's exists, and no controller has stamped the Platform, where that can be read. Then `apply` SHALL write the spec and exit 2 at once, and `status` SHALL say so (`notRunning`). When neither Deployment exists but the Platform names a `controllerVersion`, both SHALL warn once that no controller Deployment was found and go on. Otherwise both SHALL behave as without this check.
+No controller is certain only when neither the controller's Deployment nor the earlier install's exists, and the Platform is not found, or was read and names no controller. Then `apply` SHALL write the spec and exit 2 at once, and `status` SHALL say so (`notRunning`). When neither Deployment exists but the Platform names a `controllerVersion`, both SHALL warn once that no controller Deployment was found and go on. Otherwise both SHALL behave as without this check.
 
 #### Scenario: Apply without a controller
 
