@@ -11,6 +11,12 @@ vars:
   BUILD_DIR: bin
   CLUSTER_NAME: opm-dev
   K8S_NODE_IMAGE: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
+  # The second Kubernetes version that CI tests the cluster jobs on. kind has
+  # published no kindest/node image of it yet, so cluster:image:next builds one
+  # from the official release files. This is the one place that pins it. Switch
+  # to the published image, pinned by digest, when kind ships it.
+  K8S_NEXT_VERSION: v1.38.0
+  K8S_NEXT_NODE_IMAGE: "opm-kindest-node:{{.K8S_NEXT_VERSION}}"
   REGISTRY_CONTAINER: '{{.REGISTRY_CONTAINER | default "opm-registry"}}'
   # Canonical mapping (workspace references/registry.md): both opmodel.dev/* and
   # testing.opmodel.dev/* read from GHCR. The testing domain carries this repo's
@@ -193,6 +199,20 @@ tasks:
         msg: "kind is not installed. Install it: https://kind.sigs.k8s.io/docs/user/quick-start/#installation"
     cmds:
       - kind create cluster --name {{.CLUSTER_NAME}} --config hack/kind-config.yaml --image {{.K8S_NODE_IMAGE}}
+
+  cluster:image:next:
+    desc: Build the kind node image of the second tested Kubernetes version (needs docker)
+    preconditions:
+      - sh: command -v kind
+        msg: "kind is not installed. Install it: https://kind.sigs.k8s.io/docs/user/quick-start/#installation"
+    cmds:
+      - kind build node-image {{.K8S_NEXT_VERSION}} --image {{.K8S_NEXT_NODE_IMAGE}}
+
+  cluster:create:next:
+    desc: Create the kind dev cluster on the second tested Kubernetes version
+    deps: [cluster:image:next]
+    cmds:
+      - kind create cluster --name {{.CLUSTER_NAME}} --config hack/kind-config.yaml --image {{.K8S_NEXT_NODE_IMAGE}}
 
   cluster:delete:
     desc: Delete the local kind cluster

@@ -281,8 +281,19 @@ jobs:
         run: go run tests/integration/render-parity/main.go
 
   integration:
-    name: Integration Tests
+    # Two runs, one for each tested Kubernetes version. The first keeps the
+    # name of the check as it was.
+    name: Integration Tests${{ matrix.check_suffix }}
     runs-on: ubuntu-latest
+    strategy:
+      # A failure on one version never cancels the run of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - check_suffix: ''
+            next_kubernetes: false
+          - check_suffix: ' (Kubernetes 1.38)'
+            next_kubernetes: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,8 +308,17 @@ jobs:
           echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  ./kind" | sha256sum -c -
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        if: matrix.next_kubernetes
+        with:
+          version: 3.x
       - name: Create kind cluster
+        if: ${{ !matrix.next_kubernetes }}
         run: kind create cluster --name opm-dev --config hack/kind-config.yaml --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Create kind cluster on the second Kubernetes version
+        # Builds the node image first; Taskfile.yml pins the version.
+        if: matrix.next_kubernetes
+        run: task cluster:create:next
       - name: Install ModuleInstance CRDs
         # The CLI records inventory in the ModuleInstance CR, so the CRD is a
         # hard prerequisite for every apply-path integration program.
