@@ -182,6 +182,10 @@ To upgrade, install the new version over the old one. These versions need a look
 
 No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.
 
+**Controller**
+
+- **`opm controller install` now installs controller 1.1.0.** Read its [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first: a delete of a provider that is in use now waits, and an instance with a missing ServiceAccount is no longer `Ready`. This CLI also works with controller 1.0.6, but there `--force-provider` cannot remove a provider that other instances use.
+
 **Apply and status**
 
 - **A failed apply is now recorded.** When the cluster refuses a resource, or SIGINT or SIGTERM stops an apply, the instance records what was applied, so `opm instance status`, `list` and `delete` see it. Nothing is pruned until an apply succeeds in full.
