@@ -176,6 +176,13 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.0.5
+
+Nothing to do, unless one of your modules embeds a data file.
+
+- **A module can [embed a data file](/docs/authoring/embed-a-data-file/).** Older versions stopped the render of such a module with an `@embed` error. When a controller installs the module, the controller must be 1.0.5 too.
+- **An error now shows its whole reason.** The CLI printed only the first part of some CUE errors, for example `@embed` without the name of the missing file. Check a script that compares the exact text of an error.
+
 ### 1.0.4
 
 This version fixes known vulnerabilities in the standard library of Go, which every older version contains. Upgrade soon if you reach the internet through a proxy whose own address starts with `https://`: the proxy could read a request that should be private ([GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049)). No command changes. To build the CLI from source, you need Go 1.26.12 or newer.
