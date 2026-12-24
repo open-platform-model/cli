@@ -86,7 +86,11 @@ func TestExecute_PartialApplyRecordsTheUnionAndPrunesNothing(t *testing.T) {
 	require.True(t, written)
 	assert.ElementsMatch(t, []string{"keep", "stale", "new"}, entryNames(entries))
 	status := cluster.writtenDocument(t, "status")["status"].(map[string]any)
-	assert.NotContains(t, status, "lastAppliedRenderDigest", "no render was applied in full, so no digest claims it")
+	// Written empty, so that another field manager's value does not stay.
+	for _, key := range []string{"lastAppliedRenderDigest", "lastAppliedSourceDigest", "lastAppliedConfigDigest"} {
+		assert.Equal(t, "", status[key], key)
+		assert.Contains(t, status, key)
+	}
 	assert.Equal(t, "2026-01-02T03:04:05Z", status["lastAppliedAt"], "the time of the last full apply stays")
 	assert.Equal(t, "uuid-1", status["instanceUUID"])
 	assert.Equal(t, "uuid-old", status["previousInstanceUUID"], "objects may still carry the earlier identity")

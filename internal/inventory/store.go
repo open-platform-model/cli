@@ -221,6 +221,10 @@ type StatusInput struct {
 	LastAppliedSourceDigest string
 	LastAppliedConfigDigest string
 	LastAppliedAt           string
+	// ClearDigests writes the three lastApplied digests as "", for a record
+	// that no full apply stands behind. Leaving them out would keep the value
+	// of another field manager, such as the controller.
+	ClearDigests bool
 	// RequiredContracts is the instance's contract demand. An empty list is
 	// written, so that it clears an earlier value; nil omits the field, for a
 	// CRD that does not have it.
@@ -239,6 +243,11 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 	setIfNotEmpty(status, "lastAppliedSourceDigest", in.LastAppliedSourceDigest)
 	setIfNotEmpty(status, "lastAppliedConfigDigest", in.LastAppliedConfigDigest)
 	setIfNotEmpty(status, "lastAppliedAt", in.LastAppliedAt)
+	if in.ClearDigests {
+		status["lastAppliedRenderDigest"] = ""
+		status["lastAppliedSourceDigest"] = ""
+		status["lastAppliedConfigDigest"] = ""
+	}
 	if in.RequiredContracts != nil {
 		contracts := make([]any, 0, len(in.RequiredContracts))
 		for _, fqn := range in.RequiredContracts {

@@ -50,21 +50,41 @@ func GateCRDFieldFloor(ctx context.Context, client *kubernetes.Client) error {
 	return err
 }
 
+// CRDFields says which of the fields beyond the floor the installed
+// ModuleInstance CRD has. An apply leaves out the ones it lacks.
+type CRDFields struct {
+	RequiredContracts    bool // status.requiredContracts
+	PreviousInstanceUUID bool // status.previousInstanceUUID
+}
+
 // ReadCRDFieldFloor is GateCRDFieldFloor that also reports, from the same
 // read, whether the CRD has status.requiredContracts. That field is not part
 // of the floor: an apply to a CRD without it leaves it out.
 func ReadCRDFieldFloor(ctx context.Context, client *kubernetes.Client) (recordsContracts bool, err error) {
+	fields, err := ReadCRDFields(ctx, client)
+	return fields.RequiredContracts, err
+}
+
+// ReadCRDFields checks the field floor of the installed ModuleInstance CRD and
+// reports the further fields its schema has. A CRD that cannot be checked
+// reads as having them.
+func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, error) {
 	crd, err := readModuleInstanceCRD(ctx, client)
 	if err != nil {
-		return false, fmt.Errorf("reading ModuleInstance CRD: %w", err)
+		return CRDFields{}, fmt.Errorf("reading ModuleInstance CRD: %w", err)
 	}
 	if crd == nil {
-		return true, nil
+		return CRDFields{RequiredContracts: true, PreviousInstanceUUID: true}, nil
 	}
 	if err := CheckCRDFieldFloor(crd); err != nil {
-		return false, err
+		return CRDFields{}, err
 	}
-	return ModuleInstanceCRDHasField(crd, "status", "requiredContracts")
+	var fields CRDFields
+	if fields.RequiredContracts, err = ModuleInstanceCRDHasField(crd, "status", "requiredContracts"); err != nil {
+		return CRDFields{}, err
+	}
+	fields.PreviousInstanceUUID, err = ModuleInstanceCRDHasField(crd, "status", "previousInstanceUUID")
+	return fields, err
 }
 
 // CRDFieldFloor names the fields the CLI requires of the ModuleInstance

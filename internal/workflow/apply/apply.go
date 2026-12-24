@@ -100,6 +100,9 @@ type Request struct {
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
+	// omitPreviousIdentity is set when the installed ModuleInstance CRD has
+	// no status.previousInstanceUUID.
+	omitPreviousIdentity bool
 }
 
 func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orchestration for apply flow spans gates, apply, prune, and CR spec+status writes
@@ -134,7 +137,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// Pre-apply gates 1-3 (cluster probes). Skipped entirely on dry-run — they
 	// exist to protect writes, and a dry-run writes nothing (enhancement 0006).
 	if !dryRun {
-		recordsContracts, err := runClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling)
+		fields, err := runClusterGates(ctx, req.K8sClient, req.Options.SkipControllerCeiling)
 		if err != nil {
 			// Not Printed: the gates return bare errors without logging, so
 			// claiming otherwise makes a missing CRD exit silently.
@@ -144,7 +147,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			}
 			return &opmexit.ExitError{Code: code, Err: err}
 		}
-		req.omitRequiredContracts = !recordsContracts
+		req.omitRequiredContracts = !fields.RequiredContracts
+		req.omitPreviousIdentity = !fields.PreviousInstanceUUID
 	}
 
 	// Ownership has to be resolved on dry-run too: with no record the resolver
@@ -603,21 +607,21 @@ func RunClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling
 	return err
 }
 
-// runClusterGates is RunClusterGates that also reports whether the
-// ModuleInstance CRD has status.requiredContracts, from the field floor's read.
-func runClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) (recordsContracts bool, err error) {
+// runClusterGates is RunClusterGates that also reports the
+// fields of the ModuleInstance CRD, from the field floor's read.
+func runClusterGates(ctx context.Context, client *kubernetes.Client, skipCeiling bool) (fields inventory.CRDFields, err error) {
 	if err := inventory.GateCRDPresent(ctx, client); err != nil {
-		return false, err
+		return inventory.CRDFields{}, err
 	}
-	recordsContracts, err = inventory.ReadCRDFieldFloor(ctx, client)
+	fields, err = inventory.ReadCRDFields(ctx, client)
 	if err != nil {
-		return false, err
+		return inventory.CRDFields{}, err
 	}
 	if skipCeiling {
 		output.Debug("controller-version ceiling skipped: the controller's own install checks its target instead")
-		return recordsContracts, nil
+		return fields, nil
 	}
-	return recordsContracts, inventory.GateControllerVersionCeiling(ctx, client, version.Version)
+	return fields, inventory.GateControllerVersionCeiling(ctx, client, version.Version)
 }
 
 // namespaceToCreate reports whether --create-namespace has a namespace to
@@ -776,6 +780,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		statusInput.LastAppliedRenderDigest = ""
 		statusInput.LastAppliedSourceDigest = ""
 		statusInput.LastAppliedConfigDigest = ""
+		statusInput.ClearDigests = true
 		statusInput.LastAppliedAt = ""
 		if prevRecord != nil {
 			statusInput.LastAppliedAt = prevRecord.LastAppliedAt
@@ -786,18 +791,18 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 	}
 
 	if partial || beyondRender(currentEntries, sent) {
-		statusInput.PreviousInstanceUUID = unsettledIdentity(prevRecord, statusInput.InstanceUUID)
+		switch other := unsettledIdentity(prevRecord, statusInput.InstanceUUID); {
+		case other == "":
+		case req.omitPreviousIdentity:
+			// The CRD has no status.previousInstanceUUID: the record keeps
+			// the earlier identity alone.
+			statusInput.InstanceUUID = other
+		default:
+			statusInput.PreviousInstanceUUID = other
+		}
 	}
 
-	err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput)
-	if err != nil && statusInput.PreviousInstanceUUID != "" {
-		// A ModuleInstance CRD without status.previousInstanceUUID refuses
-		// the field: the record then keeps the earlier identity alone.
-		instanceLog.Warn("could not record both identities of the instance; recording the earlier one", "error", err)
-		statusInput.InstanceUUID, statusInput.PreviousInstanceUUID = statusInput.PreviousInstanceUUID, ""
-		err = inventory.ApplyStatus(ctx, req.K8sClient, statusInput)
-	}
-	if err != nil {
+	if err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput); err != nil {
 		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
