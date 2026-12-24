@@ -33,7 +33,7 @@ A publish SHALL refuse an upload that holds a file named `.env`, `.envrc`, `.env
 
 ### Requirement: A publish refuses the symbolic links it loads through and judges the uploaded files
 
-A publish SHALL refuse a symbolic link, naming it, when the artifact loads something through it: the link is or leads to a file that an embed attribute names, or it is a `.cue` file or a directory with CUE files in a package that is loaded. Every other link SHALL be left out of the upload, listed in the plan and warned about. A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+A publish SHALL refuse a symbolic link, naming it, when the artifact loads something through it: the link is or leads to a file that an embed attribute names, or it is a `.cue` file or a directory with CUE files in a package that is loaded. Every other link SHALL be left out of the upload, listed in the plan and warned about.
 
 #### Scenario: A link the module loads through is refused
 
@@ -49,6 +49,15 @@ A publish SHALL refuse a symbolic link, naming it, when the artifact loads somet
 
 - **WHEN** the module imports a package from a nested module, which the upload leaves out
 - **THEN** publish refuses before any push
+
+### Requirement: A publish judges the uploaded files
+
+A directory argument that is itself a link SHALL be followed. The module's loader verdict SHALL be given on the files of the upload, and the bytes pushed SHALL be the bytes judged.
+
+#### Scenario: The argument is a link
+
+- **WHEN** the directory argument is itself a symbolic link
+- **THEN** publish follows it and does not refuse the link
 
 ### Requirement: The packages that count as loaded
 
