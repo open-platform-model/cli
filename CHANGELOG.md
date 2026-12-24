@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.0](https://github.com/open-platform-model/cli/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* **delete:** refuse to delete a provider that is in use ([#517](https://github.com/open-platform-model/cli/issues/517)) ([2b50d33](https://github.com/open-platform-model/cli/commit/2b50d33b9e8f96fd9c360e2ece883b59ea15058c))
+* **publish:** list the files and check what is uploaded ([#513](https://github.com/open-platform-model/cli/issues/513)) ([b714fc1](https://github.com/open-platform-model/cli/commit/b714fc1a63f01f0a9c5d3040b04b8fab288d5dc3))
+* **render:** take JSON and YAML values files ([#511](https://github.com/open-platform-model/cli/issues/511)) ([a446bd4](https://github.com/open-platform-model/cli/commit/a446bd44edb440c367b0fdf0e9ed5f7dc3968206))
+* **status:** show what the controller reports ([#516](https://github.com/open-platform-model/cli/issues/516)) ([0f72285](https://github.com/open-platform-model/cli/commit/0f72285fdc9aabdf8bd410cb79a7dd2870cd3c40))
+
+
+### Bug Fixes
+
+* **apply:** record what a failed apply applied ([#512](https://github.com/open-platform-model/cli/issues/512)) ([1eaca6d](https://github.com/open-platform-model/cli/commit/1eaca6d11556e2f402db432e7142f5a9a8092c5e))
+* **config:** use the file and the namespace that are set ([#514](https://github.com/open-platform-model/cli/issues/514)) ([b797542](https://github.com/open-platform-model/cli/commit/b797542e1052fe056b2a9c1e4663c10853034897))
+* **deps:** bump library to v1.2.0 ([#510](https://github.com/open-platform-model/cli/issues/510)) ([05f6136](https://github.com/open-platform-model/cli/commit/05f6136afd8c5ff39585d813bc4430ebe99c5b6b))
+* **deps:** bump opm-controller to v1.1.0 and opm-controller module to v1.1.0 ([#518](https://github.com/open-platform-model/cli/issues/518)) ([35c4033](https://github.com/open-platform-model/cli/commit/35c403363a118e359a9ea5d998346cb12b691977))
+* **deps:** require go 1.27.5 and bump kubernetes to v0.38.0 ([#499](https://github.com/open-platform-model/cli/issues/499)) ([28f53ba](https://github.com/open-platform-model/cli/commit/28f53ba699b20fd048e2db9a135c9bd176885307))
+* **scaffold:** start a module that works ([#515](https://github.com/open-platform-model/cli/issues/515)) ([9f9b29e](https://github.com/open-platform-model/cli/commit/9f9b29ec56c0b9775df70c77b28c601af4042687))
+
 ## [1.1.0](https://github.com/open-platform-model/cli/compare/v1.0.5...v1.1.0) (2026-12-24)
 
 
