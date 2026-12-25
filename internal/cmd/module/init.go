@@ -264,7 +264,9 @@ func runScaffold(c *cobra.Command, cfg *config.GlobalConfig, newPath, templateRe
 	if err := scaffold.ValidateNewModulePath(newPath); err != nil {
 		return cmdutil.ValidationError(err.Error(), "Example:  opm mod init example.com/modules/my_app@v0")
 	}
-	if _, err := os.Stat(targetDir); err == nil {
+	// Lstat of the cleaned name: a dangling link is something that exists,
+	// and a trailing slash would follow a link.
+	if _, err := os.Lstat(filepath.Clean(targetDir)); err == nil {
 		return cmdutil.ValidationError(fmt.Sprintf("directory already exists: %s", targetDir),
 			"Choose another directory (--dir), or run inside a module tree to repair it.")
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/cueedit"
+	"github.com/open-platform-model/cli/internal/fsatomic"
 	"github.com/open-platform-model/cli/internal/publish"
 )
 
@@ -161,7 +162,7 @@ func planCueMod(p *RepairPlan, cueModPath string, cueModErr error, target string
 				if err := os.MkdirAll(filepath.Join(dir, "cue.mod"), 0o755); err != nil {
 					return err
 				}
-				return os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644) //nolint:gosec // G306: repaired source files are project files, not secrets
+				return fsatomic.CreateNew(filepath.Join(dir, file), []byte(content), 0o644)
 			},
 		})
 		return nil
@@ -236,7 +237,7 @@ func planIdentity(ctx context.Context, k *kernel.Kernel, p *RepairPlan, idPath s
 			if err := os.MkdirAll(filepath.Join(dir, "identity"), 0o755); err != nil {
 				return err
 			}
-			return os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644) //nolint:gosec // G306: repaired source files are project files, not secrets
+			return fsatomic.CreateNew(filepath.Join(dir, file), []byte(content), 0o644)
 		},
 	})
 	return nil

@@ -81,7 +81,8 @@ Examples:
 	useModuleDepsPlatformHelp(c)
 	c.Flags().StringVar(&versionFlag, "version", "", versionFlagHelp)
 	c.Flags().StringVarP(&outputFlag, "output", "o", "yaml", "Output format: yaml, json")
-	c.Flags().BoolVar(&splitFlag, "split", false, "Write separate files per resource")
+	c.Flags().BoolVar(&splitFlag, "split", false,
+		"Write one file per resource; replaces only a file that opm wrote for the same object")
 	c.Flags().StringVar(&outDirFlag, "out-dir", "./manifests", "Directory for split output")
 
 	return c

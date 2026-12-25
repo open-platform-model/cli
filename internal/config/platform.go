@@ -33,8 +33,8 @@ func PlatformCacheDir(configPath string) string {
 
 // LegacyPlatformFilePath returns the path the pre-0019 data-only platform
 // file lived at: platform.cue beside the config file. It exists for
-// migration checks only (`opm config vet` fails on it, `opm config init`
-// removes it); nothing reads the file.
+// migration notices only (`opm config vet` and `opm config init` name it);
+// nothing reads or removes the file.
 func LegacyPlatformFilePath(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "platform.cue")
 }
