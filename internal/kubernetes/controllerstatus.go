@@ -13,9 +13,22 @@ const waitingForController = "waiting for the controller to reconcile the latest
 // differs from what it applied.
 const conditionDrifted = "Drifted"
 
-// UnfinishedApply is what status says of an instance whose last apply by the
-// CLI did not finish.
-const UnfinishedApply = "the last apply did not finish; run 'opm instance apply' again"
+// The controller's own instance, which `opm controller install` applies.
+const (
+	ControllerNamespace    = "opm-system"
+	ControllerInstanceName = "opm-controller"
+)
+
+// UnfinishedApply is what status says of the instance whose last apply by the
+// CLI did not finish: the command to run again is the controller install for
+// the controller's own instance.
+func UnfinishedApply(namespace, name string) string {
+	command := "opm instance apply"
+	if namespace == ControllerNamespace && name == ControllerInstanceName {
+		command = "opm controller install"
+	}
+	return "the last apply did not finish; run '" + command + "' again"
+}
 
 // ControllerStatus is what the controller reports about an instance it
 // manages: its verdict on the present spec and the module version it applied.

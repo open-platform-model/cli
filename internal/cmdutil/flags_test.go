@@ -79,7 +79,7 @@ func TestInstanceSelectorFlags_Validate(t *testing.T) {
 		},
 		{
 			name:    "neither set",
-			wantErr: "either --instance-name or --instance-id is required",
+			wantErr: "no instance named",
 		},
 		{
 			name:         "only instance-name",

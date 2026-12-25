@@ -235,7 +235,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	currentEntries := CurrentInventoryEntries(resources)
 	staleSet := ComputeStaleInventorySet(prevEntries, currentEntries)
 
-	if err := GuardEmptyRender(len(result.Resources), prevEntries, req.Options.Force, instanceLog); err != nil {
+	if err := GuardEmptyRender(len(result.Resources), prevEntries, req.Options.Force, req.Options.NoPrune, instanceLog); err != nil {
 		return err
 	}
 	if len(result.Resources) == 0 && len(prevEntries) == 0 {
@@ -1073,12 +1073,16 @@ func ComputeStaleInventorySet(prevEntries, currentEntries []k8sinventory.Entry) 
 	return k8sinventory.StaleSet(prevEntries, currentEntries)
 }
 
-func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force bool, instanceLog *log.Logger) error {
+func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force, noPrune bool, instanceLog *log.Logger) error {
 	if resourceCount != 0 {
 		return nil
 	}
 	if len(prevEntries) > 0 && !force {
-		return fmt.Errorf("render produced 0 resources but previous inventory has %d entries — this would prune all resources; use --force to proceed or --no-prune to skip pruning", len(prevEntries))
+		way := "use --force to prune them all"
+		if noPrune {
+			way = "use --force with --no-prune to proceed and keep them in the cluster"
+		}
+		return fmt.Errorf("render produced 0 resources but previous inventory has %d entries: %s", len(prevEntries), way)
 	}
 	if len(prevEntries) == 0 {
 		instanceLog.Info("no resources to apply")

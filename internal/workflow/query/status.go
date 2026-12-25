@@ -189,7 +189,7 @@ func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts ku
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: not ready: %s", opts.InstanceName, c.Summary()), Printed: true}
 	}
 	if result.LastApplyUnfinished {
-		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %s", opts.InstanceName, kubernetes.UnfinishedApply), Printed: true}
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %s", opts.InstanceName, kubernetes.UnfinishedApply(opts.Namespace, opts.InstanceName)), Printed: true}
 	}
 	if !health.IsHealthy(result.AggregateStatus) {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %d resource(s) not ready", opts.InstanceName, result.Summary.NotReady), Printed: true}
