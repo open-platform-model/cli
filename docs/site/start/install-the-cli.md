@@ -178,6 +178,27 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.5.0
+
+**`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.
+
+**`apply` refuses a version that would start an app on an empty disk.** When a `StatefulSet` of the new version would mount another volume claim than the one that holds its data, `opm instance apply`, `opm module apply` and their dry runs stop with exit code 2 and write nothing, and `opm instance diff` exits 2 after the differences. No flag lifts this. The message names both claims and what to do. Check before you move to a catalog that changes how a claim is made.
+
+**`opm instance delete` can wait after a change of owner.** For an instance that you set to `spec.owner: cli`, it waits until the controller has seen the change, then deletes. When the controller took the instance over and does not answer within `--timeout`, it deletes nothing: repair the controller, or scale it to zero, and run it again. When you may not read the controller's `Deployment` on a cluster without a controller, the delete can take 10 seconds longer.
+
+Check scripts that read the output of `opm`:
+
+- The `AGE` column of `opm instance list` is now `APPLIED`. It was always the time since the last apply. The fields of `-o json` and `-o yaml` did not change.
+- With `-o json` or `-o yaml`, `instance list` with no instance prints `[]`, and so does `instance build` or `module build` that renders nothing. Before, the list printed a sentence and the build printed nothing.
+- An apply that you interrupt near its end now exits 1 and says `interrupted`. Before, it could exit 0.
+- `opm instance diff` can now exit 2, for the disk refusal above.
+
+**Other changes:**
+
+- `opm instance events --watch` also shows the events of pods that start after the command.
+- An app that a `ModulePackage` installs is named as such, and `instance list` says which apps it does not list. `instance status` names the objects that drifted.
+- A provider can be deleted when the only instance that asks for its contract was applied without it.
+
 ### 1.4.0
 
 **`opm controller install` now installs controller 1.3.0.** Read its [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first: a finished task that changed is replaced, keys and fields that a module no longer renders are removed, and a second owner of an instance is refused.
