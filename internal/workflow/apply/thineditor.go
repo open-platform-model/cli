@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -32,12 +34,13 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — editing its spec and waiting for the controller",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
-	if req.Options.DeleteData {
-		req.Log.Warn(DeleteDataControllerManagedNote)
-	}
+	warnThinEditorFlags(req, name)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
+		return err
+	}
+	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
 
@@ -100,12 +103,13 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — previewing the spec edit",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
-	if req.Options.DeleteData {
-		req.Log.Warn(DeleteDataControllerManagedNote)
-	}
+	warnThinEditorFlags(req, name)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
+		return err
+	}
+	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
 
@@ -113,6 +117,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
 		modulePath, moduleVersion)))
+	previewControllerRemoval(req, rec)
 	presence, warning := inventory.FindController(ctx, req.K8sClient)
 	if presence == inventory.ControllerAbsent {
 		warning = kubernetes.NoController
@@ -152,3 +157,76 @@ func resolveThinEditRef(req Request, name, namespace string) (path, version stri
 	}
 	return modulePath, moduleVersion, nil
 }
+
+// warnThinEditorFlags names each flag of this apply that does not change what
+// the controller does.
+func warnThinEditorFlags(req Request, name string) {
+	if req.Options.DeleteData {
+		req.Log.Warn(DeleteDataControllerManagedNote)
+	}
+	if req.Options.Platform != "" {
+		req.Log.Warn(fmt.Sprintf(
+			"--platform changes only what this command renders: the opm-controller renders instance %q with the Platform of the cluster", name))
+	}
+}
+
+// guardThinEdit refuses an edit of a controller-managed instance that would
+// do what the flags forbid, or remove everything without --force. Under
+// spec.prune the controller removes what the module no longer renders, so
+// --no-prune cannot be kept, and a render of nothing removes the instance's
+// objects as an apply of the CLI would.
+func guardThinEdit(req Request, rec *inventory.Record) error {
+	if !rec.Prune {
+		return nil
+	}
+	if req.Options.NoPrune {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"--no-prune has no effect on instance %q: the opm-controller manages it, and spec.prune of its ModuleInstance says to remove what the module no longer renders\n"+
+				"Leave the flag out, or set spec.prune to false to keep those objects",
+			req.Result.Instance.Name)}
+	}
+	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
+		return fmt.Errorf(
+			"render produced 0 resources but previous inventory has %d entries \u2014 the controller would prune all resources; use --force to proceed", tracked)
+	}
+	return nil
+}
+
+// previewControllerRemoval lists what the controller would do with the objects
+// the module no longer renders, by the spec of the instance.
+func previewControllerRemoval(req Request, rec *inventory.Record) {
+	sent := CurrentInventoryEntries(req.Result.Resources)
+	stale := ComputeStaleInventorySet(rec.Inventory.Entries, sent)
+	if len(stale) == 0 {
+		return
+	}
+	if !rec.Prune {
+		req.Log.Info(fmt.Sprintf("spec.prune is not set: the controller would keep %d resource(s) the module no longer renders", len(stale)))
+		return
+	}
+	prunable, protected := inventory.SplitProtected(stale)
+	var claims []k8sinventory.Entry
+	if rec.DataPolicy != dataPolicyDelete {
+		prunable, claims = inventory.SplitDataClaims(prunable)
+	}
+	if len(prunable) > 0 {
+		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s)", len(prunable)))
+		for _, e := range prunable {
+			req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
+		}
+	}
+	if len(claims) > 0 {
+		req.Log.Info(fmt.Sprintf("spec.dataPolicy is not Delete: the controller would keep %d PersistentVolumeClaim(s); a controller without spec.dataPolicy removes them", len(claims)))
+		for _, e := range claims {
+			req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept))
+		}
+	}
+	if len(protected) > 0 {
+		req.Log.Info(fmt.Sprintf("the controller would leave %d resource(s) behind", len(protected)))
+		logLeftBehind(protected, req.Log)
+	}
+}
+
+// dataPolicyDelete is the value of spec.dataPolicy that lets the controller
+// remove PersistentVolumeClaims.
+const dataPolicyDelete = "Delete"

@@ -42,7 +42,10 @@ type Options struct {
 	// PersistentVolumeClaims like any other stale resource. When false, a
 	// stale claim is kept in the cluster and in the written inventory. It has
 	// no effect on a controller-managed instance, which only gets a warning.
-	DeleteData             bool
+	DeleteData bool
+	// Platform is the command's --platform, which the render used. A
+	// controller-managed instance only gets a warning.
+	Platform               string
 	SuccessUpToDateMessage string
 	SuccessAppliedMessage  string
 
@@ -155,6 +158,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// resource applies that a controller-owned instance would never receive.
 	// --dry-run is server-side, so the client is connected and this read is safe.
 	nothingChanged := !req.Options.AfterCallerWrites
+
+	// A ModulePackage with the same identity already installs this instance.
+	// A missing namespace holds no package.
+	if !createNamespace {
+		if err := refuseSecondOwner(ctx, req, nothingChanged); err != nil {
+			return err
+		}
+	}
+
 	if dryRun && instanceID != "" && !createNamespace {
 		rec, err := inventory.GetRecord(ctx, req.K8sClient, name, namespace)
 		if err != nil {
@@ -184,10 +196,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	if prevRecord != nil && prevRecord.Terminating {
-		stopped := "apply stopped"
-		if nothingChanged {
-			stopped += " before any change"
-		}
+		stopped := stoppedLine(nothingChanged)
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"%s\n%s. Run the command again when the ModuleInstance is gone", beingDeleted(name, namespace), stopped)}
 	}
@@ -710,10 +719,7 @@ func LoadPreviousInventory(ctx context.Context, k8sClient *kubernetes.Client, na
 // write, the namespace create included, so it is false only when the caller
 // wrote before the apply (Options.AfterCallerWrites).
 func unreadableRecordError(name, namespace string, cause error, nothingChanged bool) error {
-	stopped := "apply stopped"
-	if nothingChanged {
-		stopped += " before any change"
-	}
+	stopped := stoppedLine(nothingChanged)
 	return &opmexit.ExitError{
 		Code: cmdutil.ExitCodeFromK8sError(cause),
 		Err: fmt.Errorf("cannot read the ModuleInstance record %q in namespace %q: %w\n"+
@@ -721,6 +727,14 @@ func unreadableRecordError(name, namespace string, cause error, nothingChanged b
 			"Check that you can read moduleinstances.%s in that namespace, then run the command again",
 			name, namespace, cause, stopped, inventory.GroupOpmodel),
 	}
+}
+
+// stoppedLine says that the apply stopped, and whether it had written.
+func stoppedLine(nothingChanged bool) string {
+	if nothingChanged {
+		return "apply stopped before any change"
+	}
+	return "apply stopped"
 }
 
 // recordBackoff spaces the attempts to write a record that another command

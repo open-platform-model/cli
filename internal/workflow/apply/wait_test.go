@@ -117,10 +117,10 @@ func TestWaitForHealthy(t *testing.T) {
 // reads NotFound.
 func waitExecuteRequest(persist bool, opts Options) Request {
 	listKinds := map[schema.GroupVersionResource]string{
-		inventory.ModuleInstanceGVR: "ModuleInstanceList",
-		inventory.PlatformGVR:       "PlatformList",
-		crdGVR:                      "CustomResourceDefinitionList",
-		configMapGVR:                "ConfigMapList",
+		inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+		inventory.PlatformGVR: "PlatformList",
+		crdGVR:                "CustomResourceDefinitionList",
+		configMapGVR:          "ConfigMapList",
 	}
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, makeModuleInstanceCRD(true, true))
 	fake.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {

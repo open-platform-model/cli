@@ -31,7 +31,7 @@ import (
 func clientWithFailingStatusWrite(onSpecPatch func([]byte)) *kubernetes.Client {
 	scheme := runtime.NewScheme()
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme,
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"})
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"})
 
 	fake.PrependReactor("patch", inventory.ResourceModuleInstances, func(action k8stesting.Action) (bool, runtime.Object, error) {
 		patch, ok := action.(k8stesting.PatchAction)
@@ -149,7 +149,7 @@ func TestWriteRecord_RecordsSkippedContracts(t *testing.T) {
 func clientCapturingStatusWrite(onStatusPatch func([]byte)) *kubernetes.Client {
 	scheme := runtime.NewScheme()
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme,
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"})
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"})
 	fake.PrependReactor("patch", inventory.ResourceModuleInstances, func(action k8stesting.Action) (bool, runtime.Object, error) {
 		patch, ok := action.(k8stesting.PatchAction)
 		if !ok {

@@ -47,7 +47,9 @@ func controllerOwnedRecord() *inventory.Record {
 		Name:      "podinfo",
 		Namespace: "demo",
 		Owner:     inventory.OwnerController,
-		Inventory: inventory.Inventory{Entries: []k8sinventory.Entry{{Kind: "Deployment", Name: "podinfo", Namespace: "demo"}}},
+		// The controller has taken the instance over.
+		Finalizers: []string{inventory.CleanupFinalizer},
+		Inventory:  inventory.Inventory{Entries: []k8sinventory.Entry{{Kind: "Deployment", Name: "podinfo", Namespace: "demo"}}},
 	}
 }
 
