@@ -129,9 +129,9 @@ func TestConfigVet_LeftoverPlatformDirWarns(t *testing.T) {
 	assert.Len(t, entries, 1, "the directory is not built or written")
 }
 
-func TestConfigVet_LegacyPlatformFileFails(t *testing.T) {
-	// A pre-0019 data-only platform.cue fails naming the file, with the
-	// --force migration hint; the config checks still pass first.
+func TestConfigVet_LegacyPlatformFileIsANotice(t *testing.T) {
+	// A data-only platform.cue of an earlier release is read by no command:
+	// vet names it and passes.
 	tmpHome := setTempHome(t)
 	os.Unsetenv("OPM_CONFIG")
 	os.Unsetenv("OPM_REGISTRY")
@@ -145,10 +145,8 @@ type: "kubernetes"
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 
-	err := cmd.Execute()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), filepath.Join(tmpHome, ".opm", "platform.cue"))
-	assert.Contains(t, err.Error(), "opm config init --force")
+	require.NoError(t, cmd.Execute())
+	assert.FileExists(t, filepath.Join(tmpHome, ".opm", "platform.cue"))
 }
 
 func TestConfigVet_StaleProvidersBlock(t *testing.T) {

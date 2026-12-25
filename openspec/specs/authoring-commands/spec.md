@@ -63,3 +63,12 @@ Every identity file the CLI itself emits (scaffold, repair, official templates) 
 #### Scenario: Emitted identity files
 - **WHEN** the CLI emits an identity file (scaffold, repair, official templates)
 - **THEN** it SHALL use the plain-literal form, and no CLI code path SHALL introduce a default arm into an identity `Version`
+
+### Requirement: version set edits a linked file where it is
+
+When the file that `version set` rewrites is a symbolic link, the command SHALL rewrite the file behind the link, keep its mode and keep the link.
+
+#### Scenario: A linked identity file
+
+- **WHEN** `identity/identity.cue` is a link and `opm module version set` changes the version
+- **THEN** the link SHALL remain and its target SHALL hold the new version

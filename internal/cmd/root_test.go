@@ -12,7 +12,7 @@ import (
 func TestRootCmd_VersionSkipsConfigLoad(t *testing.T) {
 	tmpDir := t.TempDir()
 	badConfig := filepath.Join(tmpDir, "bad-config.cue")
-	require.NoError(t, os.WriteFile(badConfig, []byte("this is not valid CUE !!!"), 0o600))
+	require.NoError(t, os.WriteFile(badConfig, []byte("package config\n\nthis is not valid CUE !!!"), 0o600))
 
 	origConfig := os.Getenv("OPM_CONFIG")
 	require.NoError(t, os.Setenv("OPM_CONFIG", badConfig))
@@ -34,7 +34,7 @@ func TestRootCmd_VersionSkipsConfigLoad(t *testing.T) {
 func TestRootCmd_ConfigInitSkipsConfigLoad(t *testing.T) {
 	tmpHome := t.TempDir()
 	badConfig := filepath.Join(tmpHome, "bad-config.cue")
-	require.NoError(t, os.WriteFile(badConfig, []byte("this is not valid CUE !!!"), 0o600))
+	require.NoError(t, os.WriteFile(badConfig, []byte("package config\n\nthis is not valid CUE !!!"), 0o600))
 
 	origConfig := os.Getenv("OPM_CONFIG")
 	origHome := os.Getenv("HOME")
@@ -72,7 +72,7 @@ func TestRootCmd_ConfigVetSkipsConfigLoad(t *testing.T) {
 language: version: "v0.15.0"
 `), 0o600))
 	badConfig := filepath.Join(opmDir, "config.cue")
-	require.NoError(t, os.WriteFile(badConfig, []byte("this is not valid CUE !!!"), 0o600))
+	require.NoError(t, os.WriteFile(badConfig, []byte("package config\n\nthis is not valid CUE !!!"), 0o600))
 
 	origConfig := os.Getenv("OPM_CONFIG")
 	origHome := os.Getenv("HOME")
