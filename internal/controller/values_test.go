@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -120,4 +122,17 @@ func TestMergeValues(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, decoded(t, v))
 	})
+}
+
+// A -f file that does not load is named, and what is wrong in it is a finding.
+func TestMergeValues_AFileThatDoesNotLoadIsNamed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "v.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("a: [1\n"), 0o600))
+
+	_, err := MergeValues(ValuesInput{Files: []string{file}})
+
+	var explained *findings.ExplainedError
+	require.ErrorAs(t, err, &explained)
+	assert.Contains(t, explained.Header, "does not load")
+	assert.Contains(t, explained.Header, "v.yaml")
 }

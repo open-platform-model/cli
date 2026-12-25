@@ -21,6 +21,8 @@ Never merge `main` into `v1`.
   library defect to fix upstream, never a CLI-side fork. Reason: structure belongs to the library,
   presentation to the frontend. The cli holds no built platform value and no matching or transformer
   execution; one `Kernel.Render` call renders.
+- Print an error of the kernel or of CUE through `internal/findings/`, never its text: it can
+  quote a secret value.
 - No local Kubernetes object, label, order, inventory or health package. These are the library's
   `opm/k8s/object`, `opm/k8s/labels` (import as `opmlabels`), `opm/k8s/inventory` (import as
   `k8sinventory`) and `opm/k8s/health` (import as `health`). A `depguard` rule in `.golangci.yml`
@@ -29,7 +31,7 @@ Never merge `main` into `v1`.
 - Read no error text. Read a registry fetch or dependency answer from the library's typed errors
   (`liberrors.Classify`, `*FetchError`, `*ResolutionError`), and a CUE failure from its error path
   (the error-path helper in `internal/config/`). A refusal test in `pkg/errors/` refuses a new text match in non-test code and lists the
-  three that stay, each with the typed cause that is missing. It reads syntax, not types: it misses a
+  ones that stay, each with the typed cause that is missing. It reads syntax, not types: it misses a
   message built by formatting the error (`fmt.Sprint(err)`) or passed on as a string. Pass the error,
   never its text.
 - One deletion function in `internal/kubernetes/` deletes the objects of an instance, following the
@@ -66,6 +68,7 @@ internal/cueedit/          surgical authoring-file rewrites (Version, ModulePath
 internal/cueprint/         prints exported CUE syntax so that it parses again (the quoted label `try`)
 internal/cuemod/           in-process `cue mod tidy [--check]`; `cuemodtest/` is a hermetic registry harness
 internal/dockercfg/        read-modify-write of the docker credential file (`registry login`)
+internal/findings/         prints a kernel or CUE error as findings
 internal/exit/             exit codes: 0 ok, 1 general, 2 validation, 3 connectivity, 4 permission, 5 not found
 internal/instinit/         the `opm instance init` package generator
 internal/inventory/        instance inventory records, ownership, discovery and prune gates

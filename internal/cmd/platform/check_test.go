@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -725,7 +727,7 @@ type: "kubernetes"
 	require.ErrorAs(t, err, &exitErr)
 	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 	assert.Contains(t, diagnostics, "platform module does not build", "the failure is framed before the diagnostic")
-	assert.Contains(t, diagnostics, "conflicting values 42 and string")
+	assert.Contains(t, diagnostics, "name: two different values: an int and a string")
 	assert.Contains(t, diagnostics, "platform.cue:6:17", "the grouped diagnostic names the source position")
 	assert.Contains(t, err.Error(), "metadata.name")
 	assert.Empty(t, report, "an empty inventory is never reported in place of a build failure")
@@ -755,8 +757,7 @@ type: "kubernetes"
 	var exitErr *opmexit.ExitError
 	require.ErrorAs(t, err, &exitErr)
 	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
-	assert.Contains(t, err.Error(), "#contracts")
-	assert.Contains(t, err.Error(), "1.2.0")
+	assert.Contains(t, err.Error(), "use v1.2.0 or later")
 	assert.Contains(t, err.Error(), dir)
 	assertCoreTooOld(t, err, dir, "#contracts", "1.2.0")
 	assert.Empty(t, report)
@@ -888,4 +889,16 @@ func TestPlatformCheck_DisabledSecondMajorIsNotACollision(t *testing.T) {
 		return rest
 	}
 	assert.Equal(t, body(want), body(report))
+}
+
+// The re-pin hint of a platform with a too old core stays with the failure to
+// the end: Run prints an error that carries its own findings as it is.
+func TestContractsError_KeepsTheHintAndTheDirectory(t *testing.T) {
+	err := contractsError("/work/p", platform.Resolution{Source: platform.SourceFlagDir},
+		&liberrors.PlatformCoreTooOldError{Platform: "p", Field: "providedBy", Since: "2.0.0-alpha.12"})
+
+	var explained *findings.ExplainedError
+	require.ErrorAs(t, err, &explained, "so that the command does not replace its words")
+	assert.Contains(t, err.Error(), "/work/p")
+	assert.Contains(t, err.Error(), platform.CoreRepinHint("/work/p"))
 }

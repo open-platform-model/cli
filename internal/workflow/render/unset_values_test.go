@@ -82,8 +82,8 @@ func assertUnsetValuesNamed(t *testing.T, err error, log, findings string) {
 	require.ErrorAs(t, err, &exitErr)
 	assert.Equal(t, opmexit.ExitValidationError, exitErr.Code)
 	assert.Contains(t, log, "render failed: 2 issues")
-	assert.Contains(t, findings, "incomplete value string\n  values.note\n")
-	assert.Contains(t, findings, "incomplete value int\n  values.other\n")
+	assert.Contains(t, findings, "values.note: missing value, want string\n")
+	assert.Contains(t, findings, "values.other: missing value, want int\n")
 	assert.NotContains(t, findings, "components", "the place that reads the value is not a finding")
 	assert.NotContains(t, findings, "values.replicas", "a defaulted value is not a finding")
 }

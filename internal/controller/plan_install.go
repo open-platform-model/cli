@@ -7,6 +7,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"golang.org/x/mod/semver"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,7 +38,7 @@ type ModuleRegistry interface {
 // RenderFunc renders a resolved controller module version as the instance
 // ControllerInstanceName in ControllerNamespace, from the one values source given,
 // against the module's own dependency pins (never the cluster Platform).
-type RenderFunc func(ctx context.Context, module *modref.Resolution, values kernel.Source) (*workflowrender.Result, error)
+type RenderFunc func(ctx context.Context, module *modref.Resolution, values kernel.Source, relocate findings.Relocate) (*workflowrender.Result, error)
 
 // InstallEnv is what install works through.
 type InstallEnv struct {
@@ -124,9 +126,11 @@ func (e *OwnedRecordError) Error() string {
 // controller's instance, naming --reset-values.
 type RecordedValuesError struct{ Err error }
 
+// Error says only that the recorded values took part: the render has already
+// printed what is wrong, and the text of its error can quote a secret.
 func (e *RecordedValuesError) Error() string {
-	return fmt.Sprintf("%v (the values recorded on %s/%s took part; pass --reset-values to start from the module's defaults)",
-		e.Err, ControllerNamespace, ControllerInstanceName)
+	return fmt.Sprintf("the values recorded on %s/%s took part; pass --reset-values to start from the module's defaults",
+		ControllerNamespace, ControllerInstanceName)
 }
 
 func (e *RecordedValuesError) Unwrap() error { return e.Err }
@@ -383,7 +387,7 @@ func renderWithValues(ctx context.Context, env InstallEnv, res *modref.Resolutio
 		return nil, nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}
 
-	result, err := env.Render(ctx, res, values.Source)
+	result, err := env.Render(ctx, res, values.Source, values.Relocate)
 	if err != nil {
 		var exitErr *opmexit.ExitError
 		if values.FromRecord && errors.As(err, &exitErr) && exitErr.Code == opmexit.ExitValidationError {

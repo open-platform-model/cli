@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/open-platform-model/cli/internal/findings"
+
 	"cuelang.org/go/cue"
 	"cuelang.org/go/mod/modconfig"
 	"cuelang.org/go/mod/module"
@@ -116,7 +118,7 @@ func RegistryCheck(ctx context.Context, opts CheckOptions) (*CheckReport, error)
 
 	root, _, _, refusal := loadPackage(lopts, extractDir, ".")
 	if refusal != nil {
-		return nil, fmt.Errorf("the published build's root package does not load: %w", refusal.Err)
+		return nil, findings.Wrap("the published build's root package does not load", refusal.Err)
 	}
 	checkDeclaredKind(report, root)
 	checkDeclaredIdentity(report, root)

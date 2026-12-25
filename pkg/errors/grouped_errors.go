@@ -16,6 +16,10 @@ import (
 // The kernel's values validation returns exactly such a tree.
 //
 // Returns nil if no CUE error information can be extracted.
+//
+// Deprecated: the cli no longer uses it. It quotes the values that CUE's
+// messages hold, secrets among them. Use errors.Explain of
+// github.com/open-platform-model/library/opm/errors.
 func GroupedErrorsFromError(err error) []GroupedError {
 	if err == nil {
 		return nil
