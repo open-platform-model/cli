@@ -31,6 +31,8 @@ import (
 //     objects, which belong to no instance and stay outside the guard.
 //   - internal/controller/uninstall.go: the finalizer removal on a
 //     ModuleInstance record during uninstall.
+//   - internal/workflow/apply/keptidentity.go:relabelOne: the identity label
+//     of an object the record keeps, after the delete verdict allowed it.
 var allowedApplySites = []string{
 	"internal/controller/install.go:Install",
 	"internal/controller/uninstall.go:removeOneCleanupFinalizer",
@@ -41,6 +43,7 @@ var allowedApplySites = []string{
 	"internal/kubernetes/apply.go:applyOne",
 	"internal/kubernetes/apply.go:applyStage",
 	"internal/workflow/apply/apply.go:Execute",
+	"internal/workflow/apply/keptidentity.go:relabelOne",
 }
 
 // TestApplyCallSites fails when a PATCH, an apply or an update is sent, or

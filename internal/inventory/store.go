@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -465,18 +466,44 @@ func setIfNotEmpty(m map[string]any, key, value string) {
 	}
 }
 
-// jsonNormalizeMap round-trips a map through JSON so every value is an
-// unstructured-safe type (string, bool, float64, nil, map[string]any, []any).
-// The unstructured converter panics on Go integer types that a CUE decode can
-// produce; JSON normalization eliminates them.
+// jsonNormalizeMap is in with every value of a type unstructured objects
+// hold: the converter panics on the other Go integer types. No number is
+// rounded; one that fits neither int64 nor float64 is refused.
 func jsonNormalizeMap(in map[string]any) (map[string]any, error) {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
 	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil {
+	if err := dec.Decode(&out); err != nil {
 		return nil, err
 	}
+	for key, value := range out {
+		out[key] = exactNumbers(value)
+	}
 	return out, nil
+}
+
+// exactNumbers replaces every json.Number below v: a whole number inside
+// int64 by that number, any other by its float64.
+func exactNumbers(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k := range t {
+			t[k] = exactNumbers(t[k])
+		}
+	case []any:
+		for i := range t {
+			t[i] = exactNumbers(t[i])
+		}
+	case json.Number:
+		if n, err := t.Int64(); err == nil {
+			return n
+		}
+		f, _ := t.Float64() //nolint:errcheck // json.Marshal wrote it, so it parses
+		return f
+	}
+	return v
 }

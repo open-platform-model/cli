@@ -2,7 +2,6 @@ package render
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -337,7 +336,9 @@ func renderInstance(
 		return nil, err
 	}
 
-	result := newResult(env, out, renderDigest, decodeUnifiedValues(inst.Values()), sourceLocal)
+	values, valuesErr := decodeUnifiedValues(inst.Values())
+	result := newResult(env, out, renderDigest, values, sourceLocal)
+	result.ValuesError = valuesErr
 
 	for i := range exported {
 		result.Resources = append(result.Resources, exported[i].Object)
@@ -457,23 +458,29 @@ func moduleMetadataOf(inst *module.Instance) module.ModuleMetadata {
 }
 
 // decodeUnifiedValues converts the instance's concrete, merged values into a
-// JSON-shaped map for the ModuleInstance CR's spec.values. A non-existent or
-// undecodable value yields nil (spec.values omitted).
-func decodeUnifiedValues(v cue.Value) map[string]any {
+// JSON-shaped map for the ModuleInstance CR's spec.values, every whole number
+// exact. A non-existent or undecodable value yields nil (spec.values
+// omitted). A number that cannot be kept is an error, which names its field:
+// a render can show it, an apply must not record it.
+func decodeUnifiedValues(v cue.Value) (map[string]any, error) {
 	if !v.Exists() {
-		return nil
+		return nil, nil
 	}
 	data, err := v.MarshalJSON()
 	if err != nil {
 		output.Debug("could not encode instance values for spec.values")
-		return nil
+		return nil, nil
 	}
-	var m map[string]any
-	if err := json.Unmarshal(data, &m); err != nil {
+	m, err := object.Decode(data)
+	var tooLarge *object.NumberRangeError
+	switch {
+	case errors.As(err, &tooLarge):
+		return nil, &object.NumberRangeError{Field: "values." + tooLarge.Field}
+	case err != nil:
 		output.Debug("could not decode instance values for spec.values")
-		return nil
+		return nil, nil
 	}
-	return m
+	return m, nil
 }
 
 func ShowOutput(result *Result, opts ShowOutputOpts) {

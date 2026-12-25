@@ -55,6 +55,10 @@ type Result struct {
 	// instance carries no values or they could not be decoded.
 	Values map[string]any
 
+	// ValuesError is set when a value cannot be recorded exactly. Values is
+	// then nil, and an apply refuses before any write.
+	ValuesError error
+
 	// SourceLocal is the render-provenance signal (enhancement 0006): true
 	// when the module bytes did not come from pure registry resolution — the
 	// main module is a local directory, or its cue.mod/local-module.cue carries

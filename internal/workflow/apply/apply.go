@@ -105,6 +105,9 @@ type Request struct {
 	// omitPreviousIdentity is set when the installed ModuleInstance CRD has
 	// no status.previousInstanceUUID.
 	omitPreviousIdentity bool
+	// keptIdentity is the earlier identity a kept object still carries after
+	// writeRecord tried to relabel it.
+	keptIdentity string
 }
 
 func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orchestration for apply flow spans gates, apply, prune, and CR spec+status writes
@@ -114,6 +117,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	name := result.Instance.Name
 	instanceID := result.Instance.UUID
 	dryRun := req.Options.DryRun
+
+	// A value that cannot be kept exactly would be recorded as another one.
+	if result.ValuesError != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"%w\nthe values cannot be recorded; nothing was changed", result.ValuesError)}
+	}
 
 	// --create-namespace only reads here. The namespace is created after the
 	// last check that can refuse the apply, so that a refusal has changed
@@ -783,6 +792,8 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
 	}
 
+	req.keptIdentity = relabelBeforeRecord(ctx, req, prevRecord, currentEntries, instanceLog)
+
 	var found overlap
 	err := retry.OnError(recordBackoff, func(err error) bool {
 		return errors.Is(err, errStatusRaced) && ctx.Err() == nil
@@ -897,7 +908,12 @@ func recordStatus(req Request, prevRecord *inventory.Record, entries []k8sinvent
 	}
 
 	if partial || beyondRender(entries, sent) {
-		switch other := unsettledIdentity(prevRecord, in.InstanceUUID); {
+		other := unsettledIdentity(prevRecord, in.InstanceUUID)
+		if req.keptIdentity != "" {
+			// A kept object that still carries it comes first.
+			other = req.keptIdentity
+		}
+		switch {
 		case other == "":
 		case req.omitPreviousIdentity:
 			// The CRD has no status.previousInstanceUUID: the record keeps
