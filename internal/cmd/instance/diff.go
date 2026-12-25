@@ -38,6 +38,11 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 
 On a controller-owned instance the diff renders as the controller.
 
+A resource that exists is compared with what a server-side dry run of the apply
+would store, so added and removed fields show and server defaults do not. The
+values of a Secret are never printed. Without the right to patch a resource the
+diff warns and compares only the fields the render holds.
+
 A resource the instance tracks and the render no longer holds is listed as
 orphaned, with what the next apply does with it: remove it, keep it (a
 PersistentVolumeClaim without --delete-data, or anything with --no-prune) or
@@ -159,6 +164,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 		rec, diffOpts.InventoryLive = discoverOrphanCandidates(ctx, k8sClient, name, namespace, instanceLog)
 	}
 	byController := controllerOwned(ctx, k8sClient, name, namespace)
+	diffOpts.FieldManager = applyManager(byController)
 	if !byController {
 		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
 	}
@@ -192,9 +198,12 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 		}
 	}
 
+	warnPartial(diffResult, instanceLog)
+	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))
+
 	switch {
 	case !diffResult.IsEmpty():
-		printDifferences(diffResult, fates)
+		printDifferences(diffResult, fates, notes)
 	case len(diffResult.Errors) == 0:
 		output.Println("No differences found")
 	}
@@ -251,7 +260,7 @@ func failureExitCode(failures []error) int {
 }
 
 // printDifferences prints the summary line and one block per changed resource.
-func printDifferences(diffResult *kubernetes.DiffResult, fates map[string]string) {
+func printDifferences(diffResult *kubernetes.DiffResult, fates, notes map[string]string) {
 	output.Println(diffResult.SummaryLine())
 	output.Println("")
 
@@ -262,6 +271,9 @@ func printDifferences(diffResult *kubernetes.DiffResult, fates map[string]string
 				output.Println(fmt.Sprintf("--- %s/%s (%s) [modified]", rd.Kind, rd.Name, rd.Namespace))
 			} else {
 				output.Println(fmt.Sprintf("--- %s/%s [modified]", rd.Kind, rd.Name))
+			}
+			if note := notes[fateKey(rd.Kind, rd.Namespace, rd.Name)]; note != "" {
+				output.Println(note)
 			}
 			output.Println(rd.Diff)
 		case kubernetes.ResourceAdded:
@@ -311,4 +323,54 @@ func discoverOrphanCandidates(ctx context.Context, k8sClient *kubernetes.Client,
 		instanceLog.Warn(fmt.Sprintf("orphan detection could not check %d tracked resource(s)", n))
 	}
 	return inv, live
+}
+
+// warnPartial says which comparisons cannot show every change, and why.
+func warnPartial(diffResult *kubernetes.DiffResult, instanceLog *log.Logger) {
+	if diffResult.NoDryRun {
+		instanceLog.Warn("you may not patch some of these resources, so the cluster cannot say what an apply would store: " +
+			"for them the diff compares only the fields the render holds and cannot show every change, such as a removed field")
+	}
+	for _, p := range diffResult.Partial {
+		instanceLog.Warn("the cluster did not answer a dry run; this comparison cannot show every change",
+			"kind", p.Kind, "namespace", p.Namespace, "name", p.Name, "error", p.Err)
+	}
+}
+
+// refusalNotes is the line of each resource whose apply the cluster would
+// refuse, or answers by replacing a finished task.
+func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string) map[string]string {
+	notes := map[string]string{}
+	for _, rd := range diffResult.Resources {
+		if rd.Refused == nil {
+			continue
+		}
+		key := fateKey(rd.Kind, rd.Namespace, rd.Name)
+		verdict, _, err := workflowapply.JobVerdict(ctx, k8sClient, rd.Object, rd.Refused, identities...)
+		switch {
+		case err == nil && verdict == kubernetes.ReplaceFinished:
+			notes[key] = "would replace: " + workflowapply.ReplacedReason
+		case err == nil && verdict == kubernetes.ReplaceRunning:
+			notes[key] = "apply would stop: the task still runs, and a running task is never touched"
+		default:
+			notes[key] = "apply would be refused: " + rd.Refused.Error()
+		}
+	}
+	return notes
+}
+
+// identitiesOfRecord is the identities the instance's objects may carry.
+func identitiesOfRecord(instanceID string, rec *inventory.Record) []string {
+	if rec == nil {
+		return []string{instanceID}
+	}
+	return []string{instanceID, rec.InstanceUUID, rec.PreviousInstanceUUID}
+}
+
+// applyManager is the field manager of the apply of the instance.
+func applyManager(byController bool) string {
+	if byController {
+		return opmlabels.ManagedByController
+	}
+	return opmlabels.ManagedByCLI
 }

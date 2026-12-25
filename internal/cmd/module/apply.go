@@ -78,6 +78,12 @@ it as a provider until the controller installs the instance. When a
 registration of the instance serves the platform already, apply refuses with
 exit code 2 and writes nothing. No flag lifts the refusal.
 
+Before the first write, apply sends every object to the cluster as a
+server-side dry run. When the cluster refuses one, apply stops with exit code 1
+and writes nothing. A finished one-time task (Job) of the instance that changed
+is deleted and created again, so it runs again; a task that still runs is never
+touched, and the apply stops.
+
 Pruning keeps PersistentVolumeClaims: a claim the module no longer renders
 stays in the cluster and in the inventory, is listed with the status "kept",
 and does not fail the apply. Pass --delete-data to prune such claims and the

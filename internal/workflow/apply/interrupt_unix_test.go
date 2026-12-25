@@ -25,7 +25,10 @@ func TestExecute_SignalRecordsWhatWasApplied(t *testing.T) {
 			withReleasedCLIVersion(t)
 			captureLog(t)
 			cluster := newApplyCluster()
-			cluster.dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+			cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				if isDryRun(action) {
+					return false, nil, nil
+				}
 				require.NoError(t, syscall.Kill(os.Getpid(), sig))
 				time.Sleep(200 * time.Millisecond) // signal delivery is asynchronous
 				return false, nil, nil

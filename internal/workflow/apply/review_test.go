@@ -63,7 +63,10 @@ func TestExecute_RequestInFlightAndRecordOutliveTheCancel(t *testing.T) {
 	cluster.honourContexts()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cluster.dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+	cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if isDryRun(action) {
+			return false, nil, nil
+		}
 		cancel()
 		return false, nil, nil
 	})
@@ -164,7 +167,7 @@ func TestExecute_FixedFieldOfACRDOrAVolumeSuggestsNoBlindDelete(t *testing.T) {
 			logBuf := captureLog(t)
 			cluster := newApplyCluster()
 			cluster.dyn.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
-				if action.(k8stesting.PatchAction).GetName() != "x" {
+				if action.(k8stesting.PatchAction).GetName() != "x" || isDryRun(action) {
 					return false, nil, nil
 				}
 				return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: c.group, Kind: c.kind}, "x", field.ErrorList{
@@ -200,8 +203,9 @@ func TestExecute_CreateNamespaceIsNamedOnlyForTheInstancesOwn(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), "--create-namespace")
 }
 
-// failsLater resolves the kinds of group once, for the checks before the
-// apply, and then fails discovery for them.
+// failsLater resolves the kinds of group twice, for the checks before the
+// apply (the ownership guard and the dry run), and then fails discovery for
+// them.
 type failsLater struct {
 	kubernetes.ResourceResolver
 	group string
@@ -213,7 +217,7 @@ func (f *failsLater) ResourceFor(ctx context.Context, gvk schema.GroupVersionKin
 		return f.ResourceResolver.ResourceFor(ctx, gvk)
 	}
 	f.calls++
-	if f.calls == 1 {
+	if f.calls <= 2 {
 		return gvk.GroupVersion().WithResource("things"), nil
 	}
 	return schema.GroupVersionResource{}, &kubernetes.DiscoveryError{GroupVersion: gvk.GroupVersion(), Err: errors.New("down")}
@@ -245,7 +249,10 @@ func TestExecute_DeadlineReadsAsATimeout(t *testing.T) {
 	cluster := newApplyCluster()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	cluster.dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+	cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if isDryRun(action) {
+			return false, nil, nil
+		}
 		<-ctx.Done()
 		return false, nil, nil
 	})
