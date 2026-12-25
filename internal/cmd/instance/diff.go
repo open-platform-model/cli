@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -37,6 +38,10 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Long: `Show differences between an instance file and live cluster state.
 
 On a controller-owned instance the diff renders as the controller.
+
+When apply would be refused because an app would start on another disk than the
+one that holds its data, diff prints the differences, then the same refusal, and
+exits with code 2.
 
 A resource that exists is compared with what a server-side dry run of the apply
 would store, so added and removed fields show and server defaults do not. The
@@ -211,14 +216,26 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	warnPartial(diffResult, instanceLog)
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))
 
+	// The refusal of the apply for a disk is the refusal of the diff.
+	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, name, true)
+	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
+}
+
+// reportDiff prints the differences, then every resource that could not be
+// read or compared, and returns the command's error: an incomplete diff, else
+// what the disk check said.
+func reportDiff(diffResult *kubernetes.DiffResult, fates, notes map[string]string, diskErr error, instanceLog *log.Logger) error {
 	switch {
 	case !diffResult.IsEmpty():
 		printDifferences(diffResult, fates, notes)
-	case len(diffResult.Errors) == 0:
+	case len(diffResult.Errors) == 0 && diskErr == nil:
 		output.Println("No differences found")
 	}
 	if len(diffResult.Errors) == 0 {
-		return nil
+		return diskFailure(diskErr)
+	}
+	if diskErr != nil {
+		instanceLog.Error(diskErr.Error())
 	}
 
 	failures := make([]error, 0, len(diffResult.Errors))
@@ -230,6 +247,20 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	instanceLog.Error(incomplete.Error())
 	output.Details("Fix the cause (for example missing RBAC) and run the diff again.")
 	return &opmexit.ExitError{Code: failureExitCode(failures), Err: incomplete, Printed: true}
+}
+
+// diskFailure is the exit of a diff whose disk check refused or failed: the
+// code of the refusal of apply, or that of the failed read.
+func diskFailure(err error) error {
+	var refusal *kubernetes.DiskRefusalError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &refusal):
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+	default:
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+	}
 }
 
 // controllerOwned reports whether the controller applies the instance. No

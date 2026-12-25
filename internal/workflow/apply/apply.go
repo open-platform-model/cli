@@ -302,6 +302,14 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// An app must not start on an empty disk while its data is on another.
+	// This stands before every other question to the API server about the
+	// objects, so that the refusal the user sees is the one that says how to
+	// keep the data.
+	if err := guardDisks(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), false, nothingChanged); err != nil {
+		return err
+	}
+
 	// A finished one-time task that the cluster has cleaned up is not run
 	// again while what would be applied is what the record shows as applied.
 	applyResources, cleaned := WithoutFinishedTasks(ctx, req.K8sClient, applyResources, prevRecord, manifestDigest, instanceLog)
