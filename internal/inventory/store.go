@@ -370,6 +370,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		Namespace:               obj.GetNamespace(),
 		UID:                     string(obj.GetUID()),
 		ResourceVersion:         obj.GetResourceVersion(),
+		Terminating:             obj.GetDeletionTimestamp() != nil,
 		LastAppliedVersion:      nestedString(obj.Object, "status", "lastAppliedVersion"),
 		Owner:                   nestedString(obj.Object, "spec", "owner"),
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),

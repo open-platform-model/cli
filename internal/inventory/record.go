@@ -36,6 +36,10 @@ type Record struct {
 	// write or delete that carries it fails when the CR changed since.
 	ResourceVersion string
 
+	// Terminating reports that the CR is being deleted and a finalizer holds
+	// it: what is written to it now is lost when the finalizer goes.
+	Terminating bool
+
 	// Owner is the CR's spec.owner marker ("cli", "controller", or empty). An
 	// empty value on an existing CR means controller-managed by the controller's
 	// defaulting contract; see ResolveOwnership.

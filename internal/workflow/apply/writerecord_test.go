@@ -62,7 +62,7 @@ func clientWithFailingStatusWrite(onSpecPatch func([]byte)) *kubernetes.Client {
 // A failed status write fails the record write: the caller must not report an
 // apply whose inventory was not recorded. The fake-client reactor is the only
 // way to force a real status write to fail.
-func TestWriteInstanceRecord_StatusFailureFailsTheWrite(t *testing.T) {
+func TestWriteRecord_StatusFailureFailsTheWrite(t *testing.T) {
 	ctx := context.Background()
 
 	const (
@@ -84,7 +84,7 @@ func TestWriteInstanceRecord_StatusFailureFailsTheWrite(t *testing.T) {
 	}
 	currentEntries := []k8sinventory.Entry{{Kind: "ConfigMap", Name: "cm-a", Namespace: namespace}}
 
-	_, err := WriteInstanceRecord(ctx, req, nil, currentEntries, "sha256:deadbeef", req.Log)
+	_, err := writeRecord(ctx, req, nil, currentEntries, "sha256:deadbeef", false, req.Log)
 	require.Error(t, err, "a failed status write must fail the record write")
 
 	// The spec write that preceded the failure carried the canonical module
@@ -107,7 +107,7 @@ func TestWriteInstanceRecord_StatusFailureFailsTheWrite(t *testing.T) {
 // The spec write records the render's skipped demands as the
 // skipped-contracts annotation, "<component>=<fqn>" pairs; a render that
 // skipped nothing writes no annotation.
-func TestWriteInstanceRecord_RecordsSkippedContracts(t *testing.T) {
+func TestWriteRecord_RecordsSkippedContracts(t *testing.T) {
 	annotationsWritten := func(t *testing.T, skipped []kernel.SkippedDemand) map[string]string {
 		t.Helper()
 		var specPatch []byte
@@ -123,7 +123,7 @@ func TestWriteInstanceRecord_RecordsSkippedContracts(t *testing.T) {
 		}
 		// The status write fails by design of the fake; the spec write
 		// before it is what this test reads.
-		_, _ = WriteInstanceRecord(context.Background(), req, nil, nil, "sha256:x", req.Log)
+		_, _ = writeRecord(context.Background(), req, nil, nil, "sha256:x", false, req.Log)
 		require.NotNil(t, specPatch, "the spec apply must have been issued")
 		var applied struct {
 			Metadata struct {
@@ -173,14 +173,14 @@ func clientCapturingStatusWrite(onStatusPatch func([]byte)) *kubernetes.Client {
 
 // retiredInventoryDigest is the value the CLI's own inventory digest (the
 // sorted entries' JSON, hashed) gave for the entries of
-// TestWriteInstanceRecord_StoresTheLibraryInventoryDigest. The stored digest
+// TestWriteRecord_StoresTheLibraryInventoryDigest. The stored digest
 // changes once, in the release that first records the library's encoding, on
 // purpose (enhancement 0012); this literal keeps that change visible.
 const retiredInventoryDigest = "sha256:ff47fc33e679f4ab80a04244a33d8ae6887140412f0c0709506a03b5354a7ca4"
 
 // The status write records the library's inventory digest of the entries it
 // writes, not a digest of the CLI's own.
-func TestWriteInstanceRecord_StoresTheLibraryInventoryDigest(t *testing.T) {
+func TestWriteRecord_StoresTheLibraryInventoryDigest(t *testing.T) {
 	const namespace = "demo"
 	entries := []k8sinventory.Entry{
 		{Kind: "Namespace", Name: namespace, Version: "v1"},
@@ -198,7 +198,7 @@ func TestWriteInstanceRecord_StoresTheLibraryInventoryDigest(t *testing.T) {
 		K8sClient: client,
 		Log:       output.InstanceLogger("digest-test"),
 	}
-	_, err := WriteInstanceRecord(context.Background(), req, nil, entries, "sha256:render", req.Log)
+	_, err := writeRecord(context.Background(), req, nil, entries, "sha256:render", false, req.Log)
 	require.NoError(t, err)
 	require.NotNil(t, statusPatch, "the status apply must have been issued")
 

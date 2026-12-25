@@ -489,7 +489,7 @@ func executeInstanceDelete(ctx context.Context, k8sClient *kubernetes.Client, rs
 				recordErr.Namespace, recordErr.Name), "error", recordErr.Err)
 			if errors.Is(err, inventory.ErrRecordChanged) {
 				output.Details("The record can list resources that this delete did not see.\n" +
-					"Run the delete again when no other opm command runs on the instance.")
+					"Run the delete again when no other opm command runs on the instance, or apply again to keep the instance.")
 			} else {
 				output.Details("The ModuleInstance still lists resources that are gone.\n" +
 					"Fix the cause (for example missing RBAC) and re-run; re-running is safe.")

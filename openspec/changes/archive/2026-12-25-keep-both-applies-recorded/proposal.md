@@ -5,8 +5,9 @@ Two applies of one instance at the same moment could both succeed and leave an o
 ## What Changes
 
 - The apply writes the record only over an inventory it has seen. When another command wrote it in between, the record becomes the union of both.
-- If the other command applied another render, the apply exits 1 and says to run it again. Two applies of the same render both succeed.
+- If the other command applied another render or did not finish, the apply exits 1 and says to run it again. Two applies of the same render both succeed.
 - `opm instance delete` and `opm controller uninstall` keep a record that another command wrote while they ran.
+- An apply stops when a finalizer holds the deleted record of the instance.
 
 SemVer: PATCH.
 

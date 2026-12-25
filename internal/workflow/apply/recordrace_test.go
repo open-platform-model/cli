@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
@@ -244,6 +245,7 @@ func TestExecute_RecordThatNeverSettlesFails(t *testing.T) {
 
 	requireExitCode(t, err, opmexit.ExitGeneralError)
 	assert.Contains(t, logBuf.String(), "failed to write ModuleInstance status")
+	assert.Contains(t, logBuf.String(), "the applied resources are not recorded")
 }
 
 // A delete keeps a record another command wrote since the delete read it: it
@@ -298,4 +300,38 @@ func TestDeleteRecorded_KeepsARecordAnotherApplyWrote(t *testing.T) {
 			assert.ElementsMatch(t, []string{"one", "new"}, entryNames(cluster.storedRecord(t).Inventory.Entries))
 		})
 	}
+}
+
+// A finalizer holds a deleted record. What an apply records in it is lost when
+// the finalizer goes, so the apply stops, or fails when it finds it late.
+func TestExecute_RecordThatIsBeingDeletedFails(t *testing.T) {
+	deleting := func(mi *unstructured.Unstructured) {
+		now := metav1.Now()
+		mi.SetDeletionTimestamp(&now)
+		mi.SetFinalizers([]string{"opmodel.dev/cleanup"})
+	}
+	for _, dryRun := range []bool{false, true} {
+		withReleasedCLIVersion(t)
+		captureLog(t)
+		mi := cliOwnedInstance("demo", "default", "one")
+		deleting(mi)
+		cluster := newApplyCluster(mi)
+
+		err := Execute(context.Background(), cluster.request(Options{DryRun: dryRun}, "one"))
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Contains(t, err.Error(), "is being deleted")
+		assert.Empty(t, cluster.writes())
+	}
+
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newApplyCluster(cliOwnedInstance("demo", "default", "one"))
+	cluster.before("configmaps", "", func() { cluster.storeRecord(t, deleting) })
+
+	err := Execute(context.Background(), cluster.request(Options{}, "one", "new"))
+
+	requireExitCode(t, err, opmexit.ExitGeneralError)
+	assert.Contains(t, logBuf.String(), "is being deleted")
+	assert.ElementsMatch(t, []string{"one", "new"}, entryNames(cluster.storedRecord(t).Inventory.Entries))
 }

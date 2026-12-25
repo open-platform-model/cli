@@ -27,7 +27,7 @@ The status write of an apply SHALL carry the `resourceVersion` that its spec wri
 
 ### Requirement: An apply that met another render fails
 
-When another command applied another render of the instance while an apply ran, the apply SHALL exit 1 after it wrote the record, and SHALL say that the resources of both are recorded and that the apply to keep must run again. The record SHALL claim no digest of a full apply. When the render digest that the other command recorded is the digest of this apply, the apply SHALL succeed.
+When another command recorded another render or an unfinished apply of the instance while an apply ran, the apply SHALL exit 1 after it wrote the record, and SHALL say that the resources of both are recorded and that the apply to keep must run again. The record SHALL claim no digest of a full apply. When the render digest that the other command recorded is the digest of this apply, the apply SHALL succeed.
 
 #### Scenario: The other apply had another render
 
@@ -43,3 +43,17 @@ When another command applied another render of the instance while an apply ran, 
 
 - **WHEN** another command deletes the instance while an apply runs
 - **THEN** the apply SHALL record what it applied in a new `ModuleInstance` and exit 1
+
+### Requirement: An apply does not trust a record that is being deleted
+
+When the `ModuleInstance` of a CLI-managed instance has a deletion timestamp, an apply and its dry run SHALL stop before any change with exit code 1. When the deletion starts while the apply runs, the apply SHALL exit 1 after its last write. Both SHALL say to run the apply again when the `ModuleInstance` is gone.
+
+#### Scenario: A finalizer holds a deleted record
+
+- **WHEN** `opm instance apply` reads a `ModuleInstance` that is being deleted
+- **THEN** it SHALL apply nothing and exit 1
+
+#### Scenario: The deletion starts while the apply runs
+
+- **WHEN** a delete of the `ModuleInstance` is accepted while an apply runs, and a finalizer holds the record
+- **THEN** the apply SHALL exit 1

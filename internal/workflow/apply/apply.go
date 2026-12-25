@@ -183,6 +183,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		return executeThinEditor(ctx, req, prevRecord)
 	}
 
+	if prevRecord != nil && prevRecord.Terminating {
+		stopped := "apply stopped"
+		if nothingChanged {
+			stopped += " before any change"
+		}
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
+			"%s\n%s. Run the command again when the ModuleInstance is gone", beingDeleted(name, namespace), stopped)}
+	}
+
 	// Gate 5: status-RBAC pre-flight (CLI-executor mode, non-dry-run). Ensures
 	// resources are never deployed without a recordable inventory.
 	if !dryRun && instanceID != "" {
@@ -397,13 +406,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 
 		writeCtx, cancel := recordContext(ctx)
 		defer cancel()
-		mixed, err := WriteInstanceRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, instanceLog)
+		overlap, err := writeRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, false, instanceLog)
 		if err != nil {
+			instanceLog.Error(notRecorded)
 			return err
 		}
-		if mixed {
-			err := fmt.Errorf("another opm command changed instance %q in namespace %q while this apply ran, so the cluster can hold a mix of both\n"+
-				"The resources of both are recorded. Run the apply you want to keep again, on its own", name, namespace)
+		if overlap != overlapNone {
+			err := overlapError(overlap, name, namespace)
 			instanceLog.Error(err.Error())
 			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 		}
@@ -714,22 +723,47 @@ func unreadableRecordError(name, namespace string, cause error, nothingChanged b
 	}
 }
 
-// WriteInstanceRecord writes the ModuleInstance CR spec, then its status subset
-// on the status subresource. mixed reports that another command applied another
-// render since prevRecord was read; see writeRecord.
-func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, instanceLog *log.Logger) (mixed bool, err error) {
-	return writeRecord(ctx, req, prevRecord, currentEntries, manifestDigest, false, instanceLog)
-}
-
 // recordBackoff spaces the attempts to write a record that another command
 // writes at the same moment.
-var recordBackoff = wait.Backoff{Steps: 8, Duration: 10 * time.Millisecond, Factor: 2, Jitter: 1}
+var recordBackoff = wait.Backoff{Steps: 14, Duration: 10 * time.Millisecond, Factor: 1.5, Jitter: 1}
+
+// overlap is what another opm command did to the record while an apply ran,
+// as far as it makes the apply fail.
+type overlap int
+
+const (
+	overlapNone overlap = iota
+	// overlapMixed: another command recorded another render, an unfinished
+	// apply, or deleted the record.
+	overlapMixed
+	// overlapDeleted: the record is being deleted.
+	overlapDeleted
+)
+
+// notRecorded is the closing advice for a record write that failed.
+const notRecorded = "the applied resources are not recorded, so status and delete do not see them; fix the cause and run apply again"
+
+// beingDeleted says that a finalizer holds the deleted record.
+func beingDeleted(name, namespace string) string {
+	return fmt.Sprintf("instance %q in namespace %q is being deleted: its ModuleInstance waits for a finalizer", name, namespace)
+}
+
+// overlapError is the failure of an apply that applied everything and then
+// found the overlap.
+func overlapError(o overlap, name, namespace string) error {
+	if o == overlapDeleted {
+		return fmt.Errorf("%s\nThe applied resources lose their record with it. Run apply again when the ModuleInstance is gone", beingDeleted(name, namespace))
+	}
+	return fmt.Errorf("another opm command changed instance %q in namespace %q while this apply ran, so the cluster can hold a mix of both\n"+
+		"The resources of both are recorded. Run the apply you want to keep again, on its own", name, namespace)
+}
 
 // errStatusRaced marks a status write that failed because the record was
 // written or deleted after this apply wrote the spec.
 var errStatusRaced = errors.New("the record changed during the write")
 
-// writeRecord is WriteInstanceRecord. partial marks the record of an apply
+// writeRecord writes the ModuleInstance CR spec, then its status subset on the
+// status subresource. partial marks the record of an apply
 // that did not finish: it claims no digest of a full apply, keeps the time of
 // the last one and keeps the contracts of both renders. A record of an
 // unfinished apply, or one that lists objects beyond the render, also keeps
@@ -739,9 +773,9 @@ var errStatusRaced = errors.New("the record changed during the write")
 // The status write carries the resourceVersion the spec write returned, so it
 // never replaces an inventory this apply has not seen. When another command
 // wrote the inventory since prevRecord was read, the record becomes the union
-// of both, so that no object is left out. If the other command applied another
-// render, the record is also one of an unfinished apply, and mixed is true.
-func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) (mixed bool, err error) {
+// of both, so that no object is left out. If the other command recorded another
+// render, the record is also one of an unfinished apply; the overlap says so.
+func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) (overlap, error) {
 	result := req.Result
 	modulePath, moduleVersion := workflowrender.CanonicalModuleRef(result.Module)
 	if req.omitRequiredContracts && len(result.RequiredContracts) > 0 {
@@ -749,7 +783,8 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
 	}
 
-	err = retry.OnError(recordBackoff, func(err error) bool {
+	var found overlap
+	err := retry.OnError(recordBackoff, func(err error) bool {
 		return errors.Is(err, errStatusRaced) && ctx.Err() == nil
 	}, func() error {
 		current, err := inventory.ApplySpecRecord(ctx, req.K8sClient, inventory.SpecInput{
@@ -768,7 +803,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		}
 
 		var in inventory.StatusInput
-		in, mixed = statusOver(req, prevRecord, current, currentEntries, manifestDigest, partial)
+		in, found = statusOver(req, prevRecord, current, currentEntries, manifestDigest, partial)
 
 		err = inventory.ApplyStatus(ctx, req.K8sClient, in)
 		switch {
@@ -786,22 +821,27 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		if errors.Is(err, errStatusRaced) {
 			instanceLog.Warn("failed to write ModuleInstance status", "error", err)
 		}
-		return false, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
+		return overlapNone, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
-	return mixed, nil
+	return found, nil
 }
 
 // statusOver is the status document to write over current, the record as the
 // cluster holds it, for an apply that read prevRecord at its start. It holds
-// what current lists too when another command wrote the inventory in between;
-// mixed reports that the other command applied another render.
-func statusOver(req Request, prevRecord, current *inventory.Record, entries []k8sinventory.Entry, manifestDigest string, partial bool) (in inventory.StatusInput, mixed bool) {
+// what current lists too when another command wrote the inventory in between.
+func statusOver(req Request, prevRecord, current *inventory.Record, entries []k8sinventory.Entry, manifestDigest string, partial bool) (in inventory.StatusInput, found overlap) {
+	if current.Terminating {
+		found = overlapDeleted
+	}
 	if !current.ChangedSince(prevRecord) {
 		in = recordStatus(req, prevRecord, entries, manifestDigest, partial)
 		in.ResourceVersion = current.ResourceVersion
-		return in, false
+		return in, found
 	}
-	mixed = manifestDigest == "" || current.LastAppliedRenderDigest != manifestDigest
+	mixed := manifestDigest == "" || current.LastAppliedRenderDigest != manifestDigest
+	if mixed && found == overlapNone {
+		found = overlapMixed
+	}
 	union, _ := mergeEntries(current.Inventory.Entries, entries)
 	in = recordStatus(req, current, union, manifestDigest, partial || mixed)
 	if in.PreviousInstanceUUID == "" && !req.omitPreviousIdentity {
@@ -810,7 +850,7 @@ func statusOver(req Request, prevRecord, current *inventory.Record, entries []k8
 		in.PreviousInstanceUUID = unsettledIdentity(prevRecord, in.InstanceUUID)
 	}
 	in.ResourceVersion = current.ResourceVersion
-	return in, mixed
+	return in, found
 }
 
 // recordStatus is the status document of a record that follows prevRecord and

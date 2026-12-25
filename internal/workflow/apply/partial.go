@@ -63,7 +63,7 @@ func (p partialApply) record(ctx context.Context) recordState {
 	// Whether another command wrote the record too makes no difference to the
 	// caller: this apply fails and asks for another run already.
 	if _, err := writeRecord(writeCtx, p.req, p.prevRecord, entries, p.digest, true, p.log); err != nil {
-		p.log.Error("the applied resources are not recorded, so status and delete do not see them; fix the cause and run apply again", "error", err)
+		p.log.Error(notRecorded, "error", err)
 		return recordFailed
 	}
 	return recordWritten

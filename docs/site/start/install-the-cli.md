@@ -180,9 +180,16 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.3.1
 
-**Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.
+**Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two complete applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.
 
-An older version can have left such a resource. To find it, compare the output of `opm instance tree <name>` with the resources that carry the label `module-instance.opmodel.dev/name=<name>`. Delete with `kubectl` what the tree does not list and you no longer need.
+**An apply now stops when the instance is being deleted** and a finalizer still holds its `ModuleInstance`. Before, the applied resources lost their record when the `ModuleInstance` went. Run it again when the `ModuleInstance` is gone.
+
+An older version can have left a resource that no record lists. To look for one:
+
+1. Read the identity of the instance: `kubectl get moduleinstance <name> -n <namespace> -o jsonpath='{.status.instanceUUID}'`.
+2. List the resources with the label `module-instance.opmodel.dev/uuid=<identity>`, for example `kubectl get all,configmaps,secrets,persistentvolumeclaims -n <namespace> -l module-instance.opmodel.dev/uuid=<identity>`.
+3. Compare them with `opm instance tree <name> -n <namespace>`. Pods, ReplicaSets and volume claims that a workload makes itself are not leftovers.
+4. Delete with `kubectl` what the tree does not list and you no longer need. Deleting a volume claim can delete its data.
 
 ### 1.3.0
 
