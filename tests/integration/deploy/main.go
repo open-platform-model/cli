@@ -245,7 +245,7 @@ func main() {
 	}
 	// Delete the ModuleInstance CR last, after all workload resources are gone.
 	if delInv != nil {
-		if err := inventory.DeleteCR(ctx, client, instanceName, namespace); err != nil {
+		if err := inventory.DeleteCR(ctx, client, instanceName, namespace, ""); err != nil {
 			fmt.Fprintf(os.Stderr, "FAIL: deleting ModuleInstance CR: %v\n", err)
 			os.Exit(1)
 		}

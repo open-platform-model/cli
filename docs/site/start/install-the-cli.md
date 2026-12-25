@@ -178,6 +178,19 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.3.1
+
+**Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two complete applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.
+
+**An apply now stops when the instance is being deleted** and a finalizer still holds its `ModuleInstance`. Before, the applied resources lost their record when the `ModuleInstance` went. Run it again when the `ModuleInstance` is gone.
+
+An older version can have left a resource that no record lists. To look for one:
+
+1. Read the identity of the instance: `kubectl get moduleinstance <name> -n <namespace> -o jsonpath='{.status.instanceUUID}'`.
+2. List the resources with the label `module-instance.opmodel.dev/uuid=<identity>`, for example `kubectl get all,configmaps,secrets,persistentvolumeclaims -n <namespace> -l module-instance.opmodel.dev/uuid=<identity>`.
+3. Compare them with `opm instance tree <name> -n <namespace>`. Pods, ReplicaSets and volume claims that a workload makes itself are not leftovers.
+4. Delete with `kubectl` what the tree does not list and you no longer need. Deleting a volume claim can delete its data.
+
 ### 1.3.0
 
 No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.

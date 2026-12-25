@@ -32,7 +32,7 @@ import (
 
 // cliOwnedInstance is a CLI-owned ModuleInstance CR whose recorded inventory
 // holds the given ConfigMap names.
-func cliOwnedInstance(name, namespace string, configMaps ...string) *unstructured.Unstructured {
+func cliOwnedInstance(name, namespace string, configMaps ...string) *unstructured.Unstructured { //nolint:unparam // the name reads beside the namespace at every call
 	entries := make([]any, 0, len(configMaps))
 	for _, cm := range configMaps {
 		entries = append(entries, map[string]any{
