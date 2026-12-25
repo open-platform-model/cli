@@ -129,8 +129,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		return err
 	}
 	var newNamespaces []string
-	if createNamespace && dryRun {
-		newNamespaces = []string{namespace}
+	if dryRun {
+		newNamespaces = newNamespacesOf(createNamespace, namespace)
 	}
 
 	// The library's shared render digest, computed by the render workflow
@@ -286,6 +286,16 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// Ask the API server about every object before the first write, so that
+	// a refusal does not leave the instance half applied.
+	identities := identitiesOf(instanceID, recordedIdentity(prevRecord), previousIdentity(prevRecord))
+	var replace []*unstructured.Unstructured
+	if !dryRun {
+		if replace, err = preflight(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), identities, nothingChanged); err != nil {
+			return err
+		}
+	}
+
 	// From the first write on, SIGINT and SIGTERM stop the apply instead of
 	// killing the process, so that what was applied is still recorded. A second
 	// signal kills it.
@@ -314,6 +324,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	timeout := inventory.ResolveTimeout(req.Options.Timeout)
 	budgetStart := now()
 
+	if err := replaceTasks(ctx, req.K8sClient, replace, timeout, instanceLog); err != nil {
+		instanceLog.Error("apply failed", "error", err)
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
+	}
+
 	var applyResult *kubernetes.ApplyResult
 	if len(applyResources) > 0 {
 		var err error
@@ -335,6 +350,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		case err != nil:
 			if applyResult != nil {
 				logApplyErrors(applyResult, namespace, instanceLog)
+				explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
 			}
 			instanceLog.Error("apply failed", "error", err)
 			if !dryRun && instanceID != "" {
@@ -343,7 +359,17 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 		}
 
+		if dryRun {
+			would, err := takeReplacements(ctx, req.K8sClient, applyResult, identities, instanceLog)
+			if err != nil {
+				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+			}
+			logWouldReplace(would, instanceLog)
+			applyResult.Applied += len(would)
+			applyResult.Replaced = len(would)
+		}
 		logApplyErrors(applyResult, namespace, instanceLog)
+		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
 
 		if len(applyResult.Errors) > 0 && !dryRun {
 			return partial.refused(ctx, len(applyResources))
@@ -1148,6 +1174,9 @@ func unrecordedResourcesWarning(existing, rendered int, instanceName, instanceID
 // would be applied and, when any were skipped, how many and why.
 func FormatDryRunSummary(r *kubernetes.ApplyResult) string {
 	summary := fmt.Sprintf("dry run complete: %d resources would be applied", r.Applied)
+	if r.Replaced > 0 {
+		summary += fmt.Sprintf(", %d of them as a replaced task", r.Replaced)
+	}
 	if r.Skipped > 0 {
 		summary += fmt.Sprintf(", %d skipped (their CustomResourceDefinition or Namespace is created by this apply)", r.Skipped)
 	}

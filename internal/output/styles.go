@@ -88,7 +88,9 @@ const (
 	StatusWouldLetGo = "would let go"
 	// StatusCannotCheck marks a stale object a dry run could not read, so
 	// the real prune fails on it.
-	StatusCannotCheck = "cannot check"
+	StatusReplaced     = "replaced"
+	StatusWouldReplace = "would replace"
+	StatusCannotCheck  = "cannot check"
 
 	StatusValid  = "valid"
 	statusFailed = "failed"
@@ -102,7 +104,7 @@ func statusStyle(status string) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(colorGreen)
 	case StatusValid:
 		return lipgloss.NewStyle().Foreground(colorGreen)
-	case StatusConfigured:
+	case StatusConfigured, StatusReplaced:
 		return lipgloss.NewStyle().Foreground(ColorYellow)
 	case StatusUnchanged, StatusKept:
 		return lipgloss.NewStyle().Faint(true)

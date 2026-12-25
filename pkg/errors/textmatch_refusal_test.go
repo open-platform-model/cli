@@ -22,7 +22,8 @@ import (
 // a dependency resolution failure: those are decided from the library's
 // typed errors (enhancement 0021). Another entry needs the same kind of reason.
 var textMatchAllowed = map[string]string{
-	"internal/workflow/apply/applyerrors.go: immutableField":       "the API server gives a change to a fixed field no reason or cause type of its own; only the cause's message says it",
+	"internal/workflow/apply/applyerrors.go: fixedCauses":          "the API server gives a change to a fixed field no reason or cause type of its own; only the cause's message says it",
+	"internal/kubernetes/preflight.go: noDryRunWebhook":            "the API server gives the refusal of a dry run by a webhook without dry-run support no reason or cause type of its own",
 	"internal/cuemod/connectivity.go: IsCorruptDownload":           "the OCI client's digest check of a downloaded blob returns a plain error with no type",
 	"internal/cuemod/connectivity.go: IsRateLimited":               "a registry gives a rate limit the status 403 of a denied login; no typed field tells them apart",
 	"internal/cmdutil/failure.go: namedIn":                         "the typed fetch errors carry no coordinate for a dependency that did not resolve",
