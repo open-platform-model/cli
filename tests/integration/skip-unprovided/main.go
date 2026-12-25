@@ -212,7 +212,7 @@ func cleanup(ctx context.Context, client *kubernetes.Client) {
 	records, err := inventory.ListRecords(ctx, client, testNamespace)
 	if err == nil {
 		for _, r := range records {
-			_ = inventory.DeleteCR(ctx, client, r.Name, r.Namespace)
+			_ = inventory.DeleteCR(ctx, client, r.Name, r.Namespace, "")
 		}
 	}
 	_ = client.Clientset.CoreV1().Namespaces().Delete(ctx, testNamespace, metav1.DeleteOptions{})

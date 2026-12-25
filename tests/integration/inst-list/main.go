@@ -355,7 +355,7 @@ func cleanup(ctx context.Context, client *kubernetes.Client) {
 		{instanceTwo, nsA, instanceIDTwo},
 		{instanceThree, nsB, instanceIDThree},
 	} {
-		_ = inventory.DeleteCR(ctx, client, entry.name, entry.ns)
+		_ = inventory.DeleteCR(ctx, client, entry.name, entry.ns, "")
 	}
 
 	// Delete ConfigMaps

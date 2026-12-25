@@ -32,6 +32,14 @@ type Record struct {
 	// UID is the CR's metadata.uid, which its events name.
 	UID string
 
+	// ResourceVersion is the CR's metadata.resourceVersion at the read. A
+	// write or delete that carries it fails when the CR changed since.
+	ResourceVersion string
+
+	// Terminating reports that the CR is being deleted and a finalizer holds
+	// it: what is written to it now is lost when the finalizer goes.
+	Terminating bool
+
 	// Owner is the CR's spec.owner marker ("cli", "controller", or empty). An
 	// empty value on an existing CR means controller-managed by the controller's
 	// defaulting contract; see ResolveOwnership.
@@ -100,4 +108,18 @@ type Record struct {
 	// Conditions is the CR's status.conditions block, controller-written. The
 	// CLI reads it to report reconcile outcomes (see ReadyFor).
 	Conditions []Condition
+}
+
+// ChangedSince reports whether another command wrote the inventory between
+// the read of read, nil when no record existed, and the read of r. A record
+// that was deleted and created again counts as changed. A write that leaves
+// the inventory as it was does not.
+func (r *Record) ChangedSince(read *Record) bool {
+	if read != nil && read.UID != "" && r.UID != "" && read.UID != r.UID {
+		return true
+	}
+	if r.Inventory.Revision == 0 && len(r.Inventory.Entries) == 0 {
+		return false
+	}
+	return read == nil || r.Inventory.Revision != read.Inventory.Revision || r.Inventory.Digest != read.Inventory.Digest
 }

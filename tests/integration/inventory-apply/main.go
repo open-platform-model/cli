@@ -305,7 +305,7 @@ func cleanup(ctx context.Context, client *kubernetes.Client) {
 		_ = client.ResourceClient(configMapGVR, namespace).Delete(ctx, name, metav1.DeleteOptions{})
 		waitForConfigMapState(ctx, client, name, false)
 	}
-	_ = inventory.DeleteCR(ctx, client, instanceName, namespace)
+	_ = inventory.DeleteCR(ctx, client, instanceName, namespace, "")
 }
 
 func waitForConfigMapState(ctx context.Context, client *kubernetes.Client, name string, wantPresent bool) {
