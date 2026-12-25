@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -166,14 +167,28 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 // mayBeCured reports a refusal that an earlier object of the same apply can
 // lift: an admission policy that denies an object that does not exist yet, for
 // example for the lack of a label on its namespace or of a ConfigMap that
-// comes first. A validation error stays one whatever is written before it, and
-// so does a namespace that does not exist and that the apply does not create.
+// comes first. A validation error stays one whatever is written before it
+// (fieldError), and so does a namespace that does not exist and that the apply does not create.
 func mayBeCured(ctx context.Context, client *Client, obj, live *unstructured.Unstructured, err error) bool {
-	if live != nil || apierrors.IsInvalid(err) || apierrors.IsNotFound(err) {
+	if live != nil || fieldError(err) || apierrors.IsNotFound(err) {
 		return false
 	}
 	_, readErr := fetchLiveState(ctx, client, obj)
 	return apierrors.IsNotFound(readErr)
+}
+
+// fieldError reports a validation error: a 422 with a cause that names a
+// field or says what is wrong with it. An admission policy denies with 422
+// too, and its causes carry a message alone.
+func fieldError(err error) bool {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) || status.Status().Code != http.StatusUnprocessableEntity {
+		return false
+	}
+	details := status.Status().Details
+	return details != nil && slices.ContainsFunc(details.Causes, func(c metav1.StatusCause) bool {
+		return c.Field != "" || c.Type != ""
+	})
 }
 
 // DryRunApply asks the API server what a forced server-side apply of obj by
