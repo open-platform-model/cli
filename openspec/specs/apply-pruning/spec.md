@@ -1006,7 +1006,7 @@ Before it writes, and on a dry run, `opm instance apply` and `opm module apply` 
 
 ### Requirement: A delete leaves an instance that a ModulePackage installs
 
-`opm instance delete` of an instance of the CLI SHALL delete nothing and exit 2 when a `ModulePackage` in the namespace has its identity, name the package and say how to remove one owner with `spec.prune` set to `false`. A dry run SHALL refuse in the same way.
+`opm instance delete` of an instance of the CLI SHALL delete nothing and exit 2 when a `ModulePackage` in the namespace has its identity, name the package and name `kubectl delete moduleinstance`, which removes only the record. A dry run SHALL refuse in the same way.
 
 #### Scenario: Two owners
 

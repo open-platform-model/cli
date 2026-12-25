@@ -188,7 +188,7 @@ To upgrade, install the new version over the old one. These versions need a look
 - `apply --no-prune` exits 2 when `spec.prune` is set. Before, the flag was ignored and the objects were removed. To keep them, set `spec.prune` to `false`.
 - `apply --platform` now prints a warning: the controller renders with the Platform of the cluster.
 
-**`apply` refuses an instance that a `ModulePackage` installs.** Before, both owners were accepted, and deleting one removed the objects of the other. Before you upgrade, look for such pairs: compare `status.instanceUUID` of `kubectl get moduleinstances,modulepackages -A -o yaml`. To keep one of a pair, do not delete the other while `spec.prune` is set on it: set `spec.prune` to `false` first. `opm instance delete` of such an instance now exits 2 and names the package.
+**`apply` refuses an instance that a `ModulePackage` installs.** Before, both owners were accepted, and deleting one removed the objects of the other. Before you upgrade, look for such pairs: compare `status.instanceUUID` of `kubectl get moduleinstances,modulepackages -A -o yaml`. To keep one of a pair, do not delete the other while `spec.prune` is set on it: set `spec.prune` to `false` first. `opm instance delete` of such an instance now exits 2 and names the package. To remove only the record that `opm` keeps, and leave the resources to the package, run `kubectl delete moduleinstance <name> -n <namespace>`.
 
 `opm` now deletes or replaces a local file only when it can show that it wrote the file. In all other cases it stops before it writes, and names the file. Check your scripts for these changes.
 

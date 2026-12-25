@@ -27,7 +27,7 @@ func TestConfirmAndDelete_RefusesWhatAPackageInstallsToo(t *testing.T) {
 
 			requireExitCode(t, err, opmexit.ExitValidationError)
 			assert.Contains(t, err.Error(), `ModulePackage "shop"`)
-			assert.Contains(t, err.Error(), "spec.prune to false")
+			assert.Contains(t, err.Error(), "kubectl delete moduleinstance demo -n apps")
 			assert.True(t, s.exists(configMapGVR, "web"), "%s", out)
 			assert.True(t, s.exists(inventory.ModuleInstanceGVR, "demo"))
 		})
