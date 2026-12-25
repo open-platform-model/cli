@@ -42,7 +42,10 @@ type Options struct {
 	// PersistentVolumeClaims like any other stale resource. When false, a
 	// stale claim is kept in the cluster and in the written inventory. It has
 	// no effect on a controller-managed instance, which only gets a warning.
-	DeleteData             bool
+	DeleteData bool
+	// Platform is the command's --platform, which the render used. A
+	// controller-managed instance only gets a warning.
+	Platform               string
 	SuccessUpToDateMessage string
 	SuccessAppliedMessage  string
 
@@ -164,6 +167,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// resource applies that a controller-owned instance would never receive.
 	// --dry-run is server-side, so the client is connected and this read is safe.
 	nothingChanged := !req.Options.AfterCallerWrites
+
+	// A ModulePackage with the same identity already installs this instance.
+	// A missing namespace holds no package.
+	if !createNamespace {
+		if err := refuseSecondOwner(ctx, req, nothingChanged); err != nil {
+			return err
+		}
+	}
+
 	if dryRun && instanceID != "" && !createNamespace {
 		rec, err := inventory.GetRecord(ctx, req.K8sClient, name, namespace)
 		if err != nil {
@@ -366,6 +378,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 			}
 			logWouldReplace(would, instanceLog)
+			applyResult.Applied += len(would)
+			applyResult.Replaced = len(would)
 		}
 		logApplyErrors(applyResult, namespace, instanceLog)
 		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
@@ -1181,6 +1195,9 @@ func unrecordedResourcesWarning(existing, rendered int, instanceName, instanceID
 // would be applied and, when any were skipped, how many and why.
 func FormatDryRunSummary(r *kubernetes.ApplyResult) string {
 	summary := fmt.Sprintf("dry run complete: %d resources would be applied", r.Applied)
+	if r.Replaced > 0 {
+		summary += fmt.Sprintf(", %d of them as a replaced task", r.Replaced)
+	}
 	if r.Skipped > 0 {
 		summary += fmt.Sprintf(", %d skipped (their CustomResourceDefinition or Namespace is created by this apply)", r.Skipped)
 	}

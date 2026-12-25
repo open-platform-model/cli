@@ -51,6 +51,9 @@ func takeReplacements(ctx context.Context, client *kubernetes.Client, result *ku
 		}
 		if verdict == kubernetes.ReplaceRunning {
 			instanceLog.Error(runningTaskLine(e.Namespace, e.Name))
+			// Not again as a change to a fixed field, whose remedy deletes
+			// the running task.
+			e.Said = true
 		}
 		kept = append(kept, e)
 	}

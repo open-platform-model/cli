@@ -1,6 +1,8 @@
 package inventory
 
 import (
+	"slices"
+
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 )
 
@@ -39,6 +41,11 @@ type Record struct {
 	// Terminating reports that the CR is being deleted and a finalizer holds
 	// it: what is written to it now is lost when the finalizer goes.
 	Terminating bool
+
+	// Finalizers are the CR's metadata.finalizers. CleanupFinalizer among
+	// them says that the controller has taken the instance over: without it a
+	// delete of the CR removes nothing but the CR.
+	Finalizers []string
 
 	// Owner is the CR's spec.owner marker ("cli", "controller", or empty). An
 	// empty value on an existing CR means controller-managed by the controller's
@@ -112,6 +119,12 @@ type Record struct {
 	// Conditions is the CR's status.conditions block, controller-written. The
 	// CLI reads it to report reconcile outcomes (see ReadyFor).
 	Conditions []Condition
+}
+
+// ControllerHolds reports that the controller's cleanup finalizer holds the
+// record: a delete of the CR then waits for the controller's prune.
+func (r *Record) ControllerHolds() bool {
+	return slices.Contains(r.Finalizers, CleanupFinalizer)
 }
 
 // ChangedSince reports whether another command wrote the inventory between

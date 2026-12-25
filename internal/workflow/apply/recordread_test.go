@@ -48,7 +48,7 @@ func newApplyCluster(objs ...*unstructured.Unstructured) *applyCluster {
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR:          "ModuleInstanceList",
+			inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
 			inventory.PlatformGVR:                "PlatformList",
 			inventory.TransformerRegistrationGVR: "TransformerRegistrationList",
 			crdGVR:                               "CustomResourceDefinitionList",

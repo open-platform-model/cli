@@ -21,7 +21,7 @@ import (
 func TestExecute_ARefusedObjectStopsBeforeTheFirstWrite(t *testing.T) {
 	withReleasedCLIVersion(t)
 	logBuf := captureLog(t)
-	cluster := newApplyCluster()
+	cluster := newApplyCluster(renderedConfigMap("bad"))
 	cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.(k8stesting.PatchAction).GetName() == "bad" {
 			return true, nil, apierrors.NewForbidden(configMapGR, "bad", assert.AnError)
@@ -97,6 +97,7 @@ func TestExecute_DryRunSaysItWouldReplace(t *testing.T) {
 
 	assert.Empty(t, cluster.deletes())
 	assert.NotEmpty(t, logLine(logBuf.String(), "Job/default/migrate", "would replace"), logBuf.String())
+	assert.Contains(t, logBuf.String(), "1 resources would be applied, 1 of them as a replaced task")
 }
 
 func TestExecute_ARunningTaskThatChangedIsNeverTouched(t *testing.T) {
@@ -111,6 +112,7 @@ func TestExecute_ARunningTaskThatChangedIsNeverTouched(t *testing.T) {
 			requireExitCode(t, err, opmexit.ExitGeneralError)
 			assert.Contains(t, logBuf.String(), "the task still runs")
 			assert.Contains(t, logBuf.String(), "kubectl delete job migrate -n default")
+			assert.NotContains(t, logBuf.String(), "cannot be changed on an existing object", "one remedy, not two")
 			assert.Empty(t, cluster.deletes())
 			assert.Empty(t, cluster.stored())
 		})

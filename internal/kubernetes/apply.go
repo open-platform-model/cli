@@ -65,6 +65,10 @@ type ApplyResult struct {
 	// apply would create their CustomResourceDefinition or their namespace.
 	Skipped int
 
+	// Replaced counts the finished tasks a dry run would delete and create
+	// again; they are part of Applied.
+	Replaced int
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
@@ -79,6 +83,10 @@ type resourceError struct {
 	Kind      string
 	Name      string
 	Namespace string
+
+	// Said reports that the reason was printed already, so that it is not
+	// printed again with another remedy.
+	Said bool
 
 	// Object is the rendered object that was refused.
 	Object *unstructured.Unstructured

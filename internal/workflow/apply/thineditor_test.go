@@ -177,7 +177,7 @@ func TestThinEditor_NoControllerIsSaidAtOnce(t *testing.T) {
 		},
 	}
 	gvr := inventory.ModuleInstanceGVR
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "ModuleInstanceList"})
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"})
 	var written int
 	dyn.PrependReactor("patch", gvr.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 		written++
@@ -233,7 +233,7 @@ func TestPreviewPrune_NamesTheOwnerWithRightsInOneNamespace(t *testing.T) {
 		"status":   map[string]any{"instanceUUID": other},
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, cm, record)
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"}, cm, record)
 	dyn.PrependReactor("list", "moduleinstances", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		if a.GetNamespace() == "" {
 			return true, nil, apierrors.NewForbidden(inventory.ModuleInstanceGVR.GroupResource(), "", nil)

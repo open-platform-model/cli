@@ -112,3 +112,10 @@ var PlatformGVR = schema.GroupVersionResource{
 	Version:  VersionV1Alpha1,
 	Resource: ResourcePlatforms,
 }
+
+// ModulePackageGVR is the ModulePackage CRD's GroupVersionResource.
+var ModulePackageGVR = schema.GroupVersionResource{
+	Group:    GroupOpmodel,
+	Version:  VersionV1Alpha1,
+	Resource: "modulepackages",
+}

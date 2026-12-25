@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -67,6 +68,10 @@ func refusedNames(r *ApplyResult) []string {
 func TestPreflight_ReturnsEveryRefusedObject(t *testing.T) {
 	client, _ := dryRunCluster(t, func(name string, sent *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 		switch name {
+		case "new-denied":
+			return nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, name, errors.New("policy"))
+		case "new-invalid":
+			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, name, nil)
 		case "bad":
 			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, name, nil)
 		case "denied":
@@ -79,17 +84,19 @@ func TestPreflight_ReturnsEveryRefusedObject(t *testing.T) {
 			return nil, apierrors.NewInternalError(errors.New("failed calling webhook"))
 		}
 		return sent, nil
-	})
-	objs := make([]*unstructured.Unstructured, 0, 6)
-	for _, name := range []string{"ok", "bad", "denied", "no-namespace", "webhook", "down"} {
+	}, clusterObject("v1", "ConfigMap", "apps", "denied"))
+	objs := make([]*unstructured.Unstructured, 0, 8)
+	for _, name := range []string{"ok", "bad", "denied", "no-namespace", "webhook", "down", "new-denied", "new-invalid"} {
 		objs = append(objs, clusterObject("v1", "ConfigMap", "apps", name))
 	}
 
 	refused, sent, err := Preflight(context.Background(), client, objs, ApplyOptions{})
 
 	require.NoError(t, err)
-	assert.Equal(t, 6, sent)
-	assert.ElementsMatch(t, []string{"bad", "denied", "no-namespace"}, refusedNames(refused))
+	assert.Equal(t, 8, sent)
+	// An admission denial of an object that does not exist yet may be cured
+	// by an earlier object of the apply; a validation error may not.
+	assert.ElementsMatch(t, []string{"bad", "denied", "no-namespace", "new-invalid"}, refusedNames(refused))
 }
 
 func TestPreflight_AMissingRightIsNoVerdict(t *testing.T) {
@@ -103,6 +110,7 @@ func TestPreflight_AMissingRightIsNoVerdict(t *testing.T) {
 			return true, &authorizationv1.SelfSubjectAccessReview{Status: authorizationv1.SubjectAccessReviewStatus{Allowed: allowed}}, nil
 		})
 		client.Clientset = clientset
+		require.NoError(t, client.Dynamic.(*dynamicfake.FakeDynamicClient).Tracker().Add(clusterObject("v1", "ConfigMap", "apps", "c")))
 
 		refused, _, err := Preflight(context.Background(), client, []*unstructured.Unstructured{clusterObject("v1", "ConfigMap", "apps", "c")}, ApplyOptions{})
 
@@ -270,4 +278,48 @@ func TestJudgeReplacement(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// What is in a namespace that the apply changes is not asked about: a policy
+// may judge it by a label the apply sets.
+func TestPreflight_SkipsAChangedNamespace(t *testing.T) {
+	live := clusterObject("v1", "Namespace", "", "apps")
+	client, _ := dryRunCluster(t, func(_ string, sent *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+		if sent.GetKind() == "ConfigMap" {
+			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, sent.GetName(), nil)
+		}
+		return sent, nil
+	}, live)
+	namespace := clusterObject("v1", "Namespace", "", "apps")
+	namespace.SetLabels(map[string]string{"policy": "open"})
+
+	refused, sent, err := Preflight(context.Background(), client,
+		[]*unstructured.Unstructured{namespace, clusterObject("v1", "ConfigMap", "apps", "c")}, ApplyOptions{})
+
+	require.NoError(t, err)
+	assert.Empty(t, refusedNames(refused))
+	assert.Equal(t, 1, sent)
+}
+
+// The delete before a replace holds only for the Job as it was read.
+func TestDeleteForReplace_SendsThePreconditions(t *testing.T) {
+	live := job(nil, nil)
+	live.SetResourceVersion("42")
+	fake := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), live)
+	client := &Client{Dynamic: fake, Resources: kubetest.Resources()}
+
+	require.NoError(t, DeleteForReplace(context.Background(), client, live, time.Second))
+
+	var options []metav1.DeleteOptions
+	for _, a := range fake.Actions() {
+		if d, ok := a.(k8stesting.DeleteActionImpl); ok {
+			options = append(options, d.DeleteOptions)
+		}
+	}
+	require.Len(t, options, 1)
+	require.NotNil(t, options[0].Preconditions)
+	assert.EqualValues(t, "u1", *options[0].Preconditions.UID)
+	assert.Equal(t, "42", *options[0].Preconditions.ResourceVersion)
+	require.NotNil(t, options[0].PropagationPolicy)
+	assert.Equal(t, metav1.DeletePropagationForeground, *options[0].PropagationPolicy)
 }
