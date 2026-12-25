@@ -86,8 +86,8 @@ func TestExecute_DryRunReportsWouldPrune(t *testing.T) {
 
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR: "ModuleInstanceList",
-			configMapGVR:                "ConfigMapList",
+			inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			configMapGVR: "ConfigMapList",
 		},
 		cliOwnedInstanceWith("demo", "default", append([]any{
 			map[string]any{"group": "", "kind": "ConfigMap", "namespace": "default", "name": "keep", "v": "v1", "component": "app"},
@@ -179,10 +179,10 @@ func TestExecute_PruneLeavesProtectedKindsBehind(t *testing.T) {
 	}}
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR: "ModuleInstanceList",
-			inventory.PlatformGVR:       "PlatformList",
-			crdGVR:                      "CustomResourceDefinitionList",
-			configMapGVR:                "ConfigMapList",
+			inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			inventory.PlatformGVR: "PlatformList",
+			crdGVR:                "CustomResourceDefinitionList",
+			configMapGVR:          "ConfigMapList",
 		},
 		makeModuleInstanceCRD(true, true), staleCM, ns, crd,
 		cliOwnedInstanceWith("demo", "default", append([]any{

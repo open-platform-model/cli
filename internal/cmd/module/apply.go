@@ -87,6 +87,14 @@ that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
 
+On a controller-managed instance with spec.prune, apply also refuses --no-prune
+(exit code 2), and values that render nothing need --force. The dry run lists
+what the controller would remove. --platform changes only the local render
+there, and apply warns about it.
+
+Apply is refused with exit code 2 when a ModulePackage in the namespace installs
+the same instance already.
+
 Arguments:
   path          Module package directory (default: current directory).
                 "." or a ./, ../ or absolute path is always a directory.
@@ -224,6 +232,7 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 			Wait:                   opts.wait,
 			Timeout:                opts.timeout,
 			SkipUnprovided:         rf.SkipUnprovided,
+			Platform:               rf.Platform,
 			WarnUnrecorded:         true,
 			SuccessUpToDateMessage: "Instance up to date",
 			SuccessAppliedMessage:  "Instance applied",

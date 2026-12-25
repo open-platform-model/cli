@@ -39,7 +39,7 @@ func TestDeleteRecorded_FailedRecordDeleteIsAnError(t *testing.T) {
 		"metadata": map[string]any{"name": "demo", "namespace": "apps"},
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
 		cm.DeepCopy(), mi)
 	dyn.PrependReactor("delete", inventory.ModuleInstanceGVR.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(moduleInstanceGR, "demo", errors.New("no delete access"))

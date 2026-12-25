@@ -180,6 +180,16 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.4.0
 
+**Commands on a controller-managed instance are stricter.** Check scripts that apply or delete such an instance.
+
+- `opm instance delete` of an instance with `spec.prune` now waits for the controller to take the instance over. Before, a delete right after a hand-over removed only the `ModuleInstance`, said that the controller pruned the resources, and left them running. If the controller does not take over within `--timeout`, the command exits 2 and deletes nothing. To look for leftovers of an earlier delete, use the label `module-instance.opmodel.dev/uuid`, as in the 1.3.1 note below.
+- The closing line of that delete counts only resources that are gone, and lists each other one.
+- `apply` with values that render nothing needs `--force` when `spec.prune` is set. Before, it removed the whole app. A script that does this on purpose must add `--force`.
+- `apply --no-prune` exits 2 when `spec.prune` is set. Before, the flag was ignored and the objects were removed. To keep them, set `spec.prune` to `false`.
+- `apply --platform` now prints a warning: the controller renders with the Platform of the cluster.
+
+**`apply` refuses an instance that a `ModulePackage` installs.** Before, both owners were accepted, and deleting one removed the objects of the other. Before you upgrade, look for such pairs: compare `status.instanceUUID` of `kubectl get moduleinstances,modulepackages -A -o yaml`. To keep one of a pair, do not delete the other while `spec.prune` is set on it: set `spec.prune` to `false` first. `opm instance delete` of such an instance now exits 2 and names the package. To remove only the record that `opm` keeps, and leave the resources to the package, run `kubectl delete moduleinstance <name> -n <namespace>`.
+
 `opm` now deletes or replaces a local file only when it can show that it wrote the file. In all other cases it stops before it writes, and names the file. Check your scripts for these changes.
 
 **`opm platform pull <dir> --force` deletes nothing now.** Earlier versions deleted everything in `<dir>` before they wrote the two files. If you used `--force` on a folder that holds other files, make sure that those files are still there. Now the pull writes only `cue.mod/module.cue` and `platform.cue`. `--force` refreshes an earlier pull, or adds the two files to a folder that has neither of them. It stops with exit code 2 if one of the two files is not from a pull, or is a link. A script that used `--force` to empty the folder must do that itself.

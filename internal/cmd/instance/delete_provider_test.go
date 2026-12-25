@@ -55,6 +55,9 @@ func providerDelete(t *testing.T, owner string, flags deleteFlags, prepare func(
 	t.Helper()
 	mi := moduleInstanceObj("apps", "demo")
 	require.NoError(t, unstructured.SetNestedField(mi.Object, owner, "spec", "owner"))
+	if owner == inventory.OwnerController {
+		mi.SetFinalizers([]string{inventory.CleanupFinalizer})
+	}
 	require.NoError(t, unstructured.SetNestedSlice(mi.Object, []any{
 		map[string]any{"kind": "ConfigMap", "namespace": "apps", "name": "software", "v": "v1"},
 	}, "status", "inventory", "entries"))
@@ -276,6 +279,7 @@ func controllerDelete(t *testing.T, flags deleteFlags, prune, stays bool) (write
 	t.Helper()
 	mi := moduleInstanceObj("apps", "demo")
 	require.NoError(t, unstructured.SetNestedField(mi.Object, prune, "spec", "prune"))
+	mi.SetFinalizers([]string{inventory.CleanupFinalizer})
 	mi.Object["status"] = map[string]any{
 		"inventory": map[string]any{"revision": int64(1), "entries": []any{
 			map[string]any{"group": "opmodel.dev", "kind": inventory.KindTransformerRegistration, "name": "apps.demo", "v": "v1alpha1"},
