@@ -53,7 +53,7 @@ func TestExecuteInstanceDelete_ExitCodeOfAnUnresolvedKind(t *testing.T) {
 				"metadata": map[string]any{"name": "demo", "namespace": "apps"},
 			}}
 			dyn := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, mi)
+				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList", inventory.ModulePackageGVR: "ModulePackageList"}, mi)
 			client := &kubernetes.Client{
 				Dynamic:   dyn,
 				Resources: kubetest.ResourcesWith(map[schema.GroupVersionKind]kubetest.Outcome{widgetGVK: {Err: tt.resolve}}),

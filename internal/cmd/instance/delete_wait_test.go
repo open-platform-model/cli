@@ -196,6 +196,7 @@ func TestConfirmAndDelete_WaitChangesNothingForAControllerManagedInstance(t *tes
 	gotOut, gotRequests := run(true)
 
 	assert.Equal(t, wantOut, gotOut)
-	assert.Equal(t, wantRequests, gotRequests)
+	// The reads after the cleanup run side by side, so their order varies.
+	assert.ElementsMatch(t, wantRequests, gotRequests)
 	assert.Contains(t, gotOut, "waiting for the controller to finish cleanup")
 }
