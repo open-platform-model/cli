@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/open-platform-model/cli/compare/v1.3.0...v1.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **apply:** keep every object on record when two applies overlap ([#537](https://github.com/open-platform-model/cli/issues/537)) ([92df5ca](https://github.com/open-platform-model/cli/commit/92df5cada5403f2afb6fc35f02038452b1a9420e))
+
 ## [1.3.0](https://github.com/open-platform-model/cli/compare/v1.2.0...v1.3.0) (2026-12-25)
 
 
