@@ -31,26 +31,36 @@ var pvcStoragePath = []string{"spec", "resources", "requests", "storage"}
 // obj is returned as is when no guard applies, and otherwise as a copy: the
 // caller's rendered object is never modified.
 func guardPVCResize(ctx context.Context, client *Client, obj, live *unstructured.Unstructured) *unstructured.Unstructured {
+	guarded, warning := keepClaimSize(ctx, client, obj, live)
+	if warning != "" {
+		output.Warn(warning)
+	}
+	return guarded
+}
+
+// keepClaimSize is guardPVCResize that returns the warning instead of
+// printing it: empty when no guard applies.
+func keepClaimSize(ctx context.Context, client *Client, obj, live *unstructured.Unstructured) (guarded *unstructured.Unstructured, warning string) {
 	if obj.GetKind() != "PersistentVolumeClaim" || obj.GroupVersionKind().Group != "" {
-		return obj
+		return obj, ""
 	}
 	if phase, _, _ := unstructured.NestedString(live.Object, "status", "phase"); phase != "Bound" { //nolint:errcheck // wrong-typed phase reads as not Bound
-		return obj
+		return obj, ""
 	}
 
 	liveSize, _, _ := unstructured.NestedString(live.Object, pvcStoragePath...) //nolint:errcheck // wrong-typed size reads as absent
 	newSize, _, _ := unstructured.NestedString(obj.Object, pvcStoragePath...)   //nolint:errcheck // wrong-typed size reads as absent
 	liveQty, err := resource.ParseQuantity(liveSize)
 	if err != nil {
-		return obj
+		return obj, ""
 	}
 	newQty, err := resource.ParseQuantity(newSize)
 	if err != nil {
-		return obj
+		return obj, ""
 	}
 	cmp := newQty.Cmp(liveQty)
 	if cmp == 0 {
-		return obj
+		return obj, ""
 	}
 
 	var reason string
@@ -60,19 +70,19 @@ func guardPVCResize(ctx context.Context, client *Client, obj, live *unstructured
 		className, _, _ := unstructured.NestedString(live.Object, "spec", "storageClassName") //nolint:errcheck // wrong-typed name reads as unnamed
 		expandable, why := storageClassExpandable(ctx, client, className)
 		if expandable {
-			return obj
+			return obj, ""
 		}
 		reason = why
 	}
 
-	output.Warn(fmt.Sprintf("PersistentVolumeClaim %s keeps its current size %s; the rendered size %s was not applied: %s",
-		pvcRef(obj), liveSize, newSize, reason))
+	warning = fmt.Sprintf("PersistentVolumeClaim %s keeps its current size %s; the rendered size %s was not applied: %s",
+		pvcRef(obj), liveSize, newSize, reason)
 
-	guarded := obj.DeepCopy()
+	guarded = obj.DeepCopy()
 	if err := unstructured.SetNestedField(guarded.Object, liveSize, pvcStoragePath...); err != nil {
-		return obj
+		return obj, ""
 	}
-	return guarded
+	return guarded, warning
 }
 
 // storageClassExpandable reports whether the named StorageClass allows volume

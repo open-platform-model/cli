@@ -78,10 +78,10 @@ func TestExecute_CRDNotEstablishedSkipsPruneAndRecords(t *testing.T) {
 
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR: "ModuleInstanceList",
-			inventory.PlatformGVR:       "PlatformList",
-			crdGVR:                      "CustomResourceDefinitionList",
-			configMapGVR:                "ConfigMapList",
+			inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			inventory.PlatformGVR: "PlatformList",
+			crdGVR:                "CustomResourceDefinitionList",
+			configMapGVR:          "ConfigMapList",
 		},
 		makeModuleInstanceCRD(true, true),
 		cliOwnedInstance("demo", "default", "fresh", "stale"))
@@ -92,6 +92,9 @@ func TestExecute_CRDNotEstablishedSkipsPruneAndRecords(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		res := action.GetResource().Resource
+		if isDryRun(action) {
+			return true, renderedConfigMap("fresh"), nil
+		}
 		switch res {
 		case "customresourcedefinitions":
 			patched = append(patched, res)

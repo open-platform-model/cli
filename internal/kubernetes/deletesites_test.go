@@ -21,11 +21,14 @@ import (
 // the delete verdict. The others are named exceptions: the ModuleInstance
 // record is the CLI's own, and the TransformerRegistration of a provider
 // instance being deleted is in no inventory the CLI writes (the caller takes
-// only claims whose spec.providerRef names that instance).
+// only claims whose spec.providerRef names that instance). A finished Job of
+// the instance whose change Kubernetes refuses is deleted to be created again,
+// after the same delete verdict.
 var allowedDeleteSites = []string{
 	"internal/inventory/claim.go:DeleteClaim",
 	"internal/inventory/store.go:DeleteCR",
 	"internal/kubernetes/deletion.go:sendDelete",
+	"internal/kubernetes/replace.go:DeleteForReplace",
 }
 
 // cliKubernetesPackage is this package's import path. Its own

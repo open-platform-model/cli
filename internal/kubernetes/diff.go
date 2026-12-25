@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/gonvenience/ytbx"
@@ -43,6 +44,13 @@ type resourceDiff struct {
 	State ResourceState
 	// Diff is the human-readable diff output (only for modified resources).
 	Diff string
+	// Refused is the API server's refusal of the dry run of the apply; the
+	// Diff then compares only the fields the render holds.
+	Refused error
+	// Notes are lines that say what the apply does beside the difference.
+	Notes []string
+	// Object is the rendered object.
+	Object *unstructured.Unstructured
 }
 
 // DiffResult contains the full diff output.
@@ -61,6 +69,11 @@ type DiffResult struct {
 	// other than NotFound) or compared. Such a resource is in no count above,
 	// so a result with Errors is incomplete whatever IsEmpty says.
 	Errors []*DiffError
+	// Partial lists the resources whose comparison could not use a dry run of
+	// the apply, so that it cannot show every change.
+	Partial []*DiffError
+	// NoDryRun reports that the caller may not send a dry run.
+	NoDryRun bool
 }
 
 // DiffError is a rendered resource Diff could not read or compare.
@@ -351,6 +364,12 @@ type DiffOptions struct {
 	// Secret by the caller. Orphan detection uses set-difference against this list.
 	// When nil, no live resources are known and no orphans are reported.
 	InventoryLive []*unstructured.Unstructured
+
+	// FieldManager is the field manager of the apply. When set, a resource
+	// that exists is compared with what a server-side dry run of that apply
+	// would store, so that added and removed fields show and server defaults
+	// do not. Empty compares only the fields the render holds.
+	FieldManager string
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
@@ -401,13 +420,15 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		// Filter live object to only contain fields present in rendered output.
-		// Two-layer filtering: strip server metadata, then project to rendered paths.
-		stripServerManagedFields(live.Object)
-		live.Object = projectLiveToRendered(res.Object, live.Object)
+		var notes []string
+		if diffOpts.FieldManager != "" {
+			notes = removedKeyNotes(RemovedSecretKeys(live, res), true)
+			for _, field := range takenOverRemovals(live, res, nil) {
+				notes = append(notes, "would remove "+field+", which the controller applied")
+			}
+		}
 
-		// Resource exists on both sides — compare
-		diffOutput, err := comparer.Compare(res, live)
+		diffOutput, refused, err := compareLive(ctx, client, comparer, res, live, diffOpts.FieldManager, result)
 		if err != nil {
 			result.Errors = append(result.Errors, &DiffError{
 				Kind: kind, Namespace: ns, Name: name,
@@ -416,7 +437,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		if diffOutput == "" {
+		if diffOutput == "" && refused == nil && len(notes) == 0 {
 			// No differences
 			result.Resources = append(result.Resources, resourceDiff{
 				Kind:      kind,
@@ -432,6 +453,9 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Namespace: ns,
 				State:     ResourceModified,
 				Diff:      diffOutput,
+				Refused:   refused,
+				Notes:     notes,
+				Object:    res,
 			})
 			result.Modified++
 		}
@@ -467,4 +491,107 @@ func findOrphans(renderedKeys map[string]bool, inventoryLive []*unstructured.Uns
 	}
 
 	return orphans
+}
+
+// compareLive compares a resource that exists. With a field manager the other
+// side is the dry run of the apply; without one, and when the dry run gives no
+// object, it is the live object cut to the fields the render holds. refused is
+// the API server's refusal of the dry run.
+func compareLive(ctx context.Context, client *Client, comparer Comparer, rendered, live *unstructured.Unstructured, manager string, result *DiffResult) (diff string, refused, err error) {
+	if manager != "" {
+		send := rendered
+		if IsDataClaim(rendered.GroupVersionKind().Group, rendered.GetKind()) {
+			send = guardPVCResize(ctx, client, rendered, live)
+		}
+		applied, dryErr := DryRunApply(ctx, client, send, manager)
+		if dryErr == nil {
+			before, after := live.DeepCopy(), applied.DeepCopy()
+			applyTransitions(after, live, rendered)
+			stripServerManagedFields(before.Object)
+			stripServerManagedFields(after.Object)
+			maskSecret(before, after)
+			diff, err = comparer.Compare(after, before)
+			return diff, nil, err
+		}
+		partial := &DiffError{Kind: rendered.GetKind(), Namespace: rendered.GetNamespace(), Name: rendered.GetName(), Err: dryErr}
+		switch DryRunVerdictOf(ctx, client, rendered, dryErr) {
+		case DryRunRefused:
+			refused = dryErr
+		case DryRunDenied:
+			result.NoDryRun = true
+		case DryRunNoVerdict:
+			result.Partial = append(result.Partial, partial)
+		}
+	}
+
+	// Filter the live object to the fields present in the rendered output:
+	// strip server metadata, then project to rendered paths.
+	rendered, live = rendered.DeepCopy(), live.DeepCopy()
+	stripServerManagedFields(live.Object)
+	live.Object = projectLiveToRendered(rendered.Object, live.Object)
+	maskSecret(live, rendered)
+	diff, err = comparer.Compare(rendered, live)
+	return diff, refused, err
+}
+
+// What stands in a diff for a value of a Secret.
+const (
+	hiddenValue   = "(hidden)"
+	hiddenChanged = "(hidden, changed)"
+)
+
+// lastAppliedAnnotation holds a whole copy of an object, values included.
+const lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
+
+// maskSecret replaces every value of a Secret, on both sides of a comparison,
+// by a word that says whether it differs, so that a diff names the keys that
+// change and never prints a value.
+func maskSecret(before, after *unstructured.Unstructured) {
+	gvk := after.GroupVersionKind()
+	if gvk.Group != "" || gvk.Kind != "Secret" {
+		return
+	}
+	for _, path := range [][]string{{"data"}, {"stringData"}, {"metadata", "annotations", lastAppliedAnnotation}} {
+		old, oldOK, _ := unstructured.NestedFieldNoCopy(before.Object, path...)    //nolint:errcheck // a wrong type is masked whole
+		updated, newOK, _ := unstructured.NestedFieldNoCopy(after.Object, path...) //nolint:errcheck // a wrong type is masked whole
+		oldMap, _ := old.(map[string]any)                                          //nolint:errcheck // not a map is a single value
+		newMap, _ := updated.(map[string]any)                                      //nolint:errcheck // not a map is a single value
+		if oldMap == nil && newMap == nil {
+			if oldOK {
+				_ = unstructured.SetNestedField(before.Object, hiddenValue, path...) //nolint:errcheck // the path was just read
+			}
+			if newOK {
+				value := hiddenValue
+				if oldOK && !reflect.DeepEqual(old, updated) {
+					value = hiddenChanged
+				}
+				_ = unstructured.SetNestedField(after.Object, value, path...) //nolint:errcheck // the path was just read
+			}
+			continue
+		}
+		for key, value := range newMap {
+			previous, had := oldMap[key]
+			newMap[key] = hiddenValue
+			if had && !reflect.DeepEqual(previous, value) {
+				newMap[key] = hiddenChanged
+			}
+		}
+		for key := range oldMap {
+			oldMap[key] = hiddenValue
+		}
+	}
+}
+
+// applyTransitions makes the dry run of an apply say what the apply does
+// around it: the Secret keys it removes first, and the replica count it keeps.
+func applyTransitions(applied, live, rendered *unstructured.Unstructured) {
+	takenOverRemovals(live, rendered, applied)
+	for _, key := range RemovedSecretKeys(live, rendered) {
+		unstructured.RemoveNestedField(applied.Object, "data", key)
+	}
+	if _, ok := KeptReplicas(live, rendered); ok {
+		if replicas, found, err := unstructured.NestedFieldCopy(live.Object, "spec", "replicas"); found && err == nil {
+			_ = unstructured.SetNestedField(applied.Object, replicas, "spec", "replicas") //nolint:errcheck // the value was read from such an object
+		}
+	}
 }

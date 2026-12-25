@@ -52,7 +52,7 @@ func TestExecute_InstanceRecordedOnlyInALegacySecretIsAFirstInstall(t *testing.T
 		"patch configmaps b",
 		"patch moduleinstances demo",
 		"patch moduleinstances/status demo",
-	}, cluster.writes(), "the rendered resources and the record are written; nothing is deleted or pruned")
+	}, cluster.stored(), "the rendered resources and the record are written; nothing is deleted or pruned")
 
 	entries, written := cluster.writtenInventory(t)
 	require.True(t, written, "the record is written")

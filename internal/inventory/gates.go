@@ -55,6 +55,9 @@ func GateCRDFieldFloor(ctx context.Context, client *kubernetes.Client) error {
 type CRDFields struct {
 	RequiredContracts    bool // status.requiredContracts
 	PreviousInstanceUUID bool // status.previousInstanceUUID
+	// Tasks is status.tasks. Unlike the others it is false for a CRD that
+	// cannot be checked: a write of a field the schema lacks fails.
+	Tasks bool
 }
 
 // ReadCRDFieldFloor is GateCRDFieldFloor that also reports, from the same
@@ -83,7 +86,10 @@ func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, e
 	if fields.RequiredContracts, err = ModuleInstanceCRDHasField(crd, "status", "requiredContracts"); err != nil {
 		return CRDFields{}, err
 	}
-	fields.PreviousInstanceUUID, err = ModuleInstanceCRDHasField(crd, "status", "previousInstanceUUID")
+	if fields.PreviousInstanceUUID, err = ModuleInstanceCRDHasField(crd, "status", "previousInstanceUUID"); err != nil {
+		return CRDFields{}, err
+	}
+	fields.Tasks, err = ModuleInstanceCRDHasField(crd, "status", "tasks")
 	return fields, err
 }
 

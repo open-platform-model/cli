@@ -48,7 +48,7 @@ func newApplyCluster(objs ...*unstructured.Unstructured) *applyCluster {
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			inventory.ModuleInstanceGVR:          "ModuleInstanceList",
+			inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
 			inventory.PlatformGVR:                "PlatformList",
 			inventory.TransformerRegistrationGVR: "TransformerRegistrationList",
 			crdGVR:                               "CustomResourceDefinitionList",
@@ -106,6 +106,21 @@ func (c *applyCluster) writes() []string {
 			out = append(out, "delete "+res+" "+a.(k8stesting.DeleteAction).GetName())
 		case "create", "update", "delete-collection":
 			out = append(out, a.GetVerb()+" "+res)
+		}
+	}
+	return out
+}
+
+// stored is writes without the server-side dry runs, which store nothing.
+func (c *applyCluster) stored() []string {
+	var out []string
+	for _, a := range c.dyn.Actions() {
+		if patch, ok := a.(k8stesting.PatchAction); ok && !isDryRun(a) {
+			res := a.GetResource().Resource
+			if a.GetSubresource() != "" {
+				res += "/" + a.GetSubresource()
+			}
+			out = append(out, "patch "+res+" "+patch.GetName())
 		}
 	}
 	return out

@@ -218,10 +218,11 @@ type fakeCluster struct {
 func newFakeCluster(t *testing.T, objs ...*unstructured.Unstructured) *fakeCluster {
 	t.Helper()
 	listKinds := map[schema.GroupVersionResource]string{
-		moduleInstanceGVR:     "ModuleInstanceList",
-		inventory.PlatformGVR: "PlatformList",
-		crdGVR:                "CustomResourceDefinitionList",
-		podGVR:                "PodList",
+		moduleInstanceGVR:          "ModuleInstanceList",
+		inventory.PlatformGVR:      "PlatformList",
+		crdGVR:                     "CustomResourceDefinitionList",
+		podGVR:                     "PodList",
+		inventory.ModulePackageGVR: "ModulePackageList",
 	}
 	runtimeObjs := make([]runtime.Object, len(objs))
 	for i, o := range objs {

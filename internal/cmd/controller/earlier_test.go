@@ -40,6 +40,7 @@ func earlierCluster(withDeployment bool, extra ...*unstructured.Unstructured) *k
 	listKinds := map[schema.GroupVersionResource]string{
 		{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}: "CustomResourceDefinitionList",
 		{Group: "opmodel.dev", Version: "v1alpha1", Resource: "moduleinstances"}:              "ModuleInstanceList",
+		{Group: "opmodel.dev", Version: "v1alpha1", Resource: "modulepackages"}:               "ModulePackageList",
 	}
 	return &kubernetes.Client{
 		Resources: kubetest.Resources(),

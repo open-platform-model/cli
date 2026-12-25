@@ -180,9 +180,30 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.4.0
 
+**Commands on a controller-managed instance are stricter.** Check scripts that apply or delete such an instance.
+
+- `opm instance delete` of an instance with `spec.prune` now waits for the controller to take the instance over. Before, a delete right after a hand-over removed only the `ModuleInstance`, said that the controller pruned the resources, and left them running. If the controller does not take over within `--timeout`, the command exits 2 and deletes nothing. To look for leftovers of an earlier delete, use the label `module-instance.opmodel.dev/uuid`, as in the 1.3.1 note below.
+- The closing line of that delete counts only resources that are gone, and lists each other one.
+- `apply` with values that render nothing needs `--force` when `spec.prune` is set. Before, it removed the whole app. A script that does this on purpose must add `--force`.
+- `apply --no-prune` exits 2 when `spec.prune` is set. Before, the flag was ignored and the objects were removed. To keep them, set `spec.prune` to `false`.
+- `apply --platform` now prints a warning: the controller renders with the Platform of the cluster.
+
+**`apply` refuses an instance that a `ModulePackage` installs.** Before, both owners were accepted, and deleting one removed the objects of the other. Before you upgrade, look for such pairs: compare `status.instanceUUID` of `kubectl get moduleinstances,modulepackages -A -o yaml`. To keep one of a pair, do not delete the other while `spec.prune` is set on it: set `spec.prune` to `false` first. `opm instance delete` of such an instance now exits 2 and names the package. To remove only the record that `opm` keeps, and leave the resources to the package, run `kubectl delete moduleinstance <name> -n <namespace>`.
+
 `opm` now deletes or replaces a local file only when it can show that it wrote the file. In all other cases it stops before it writes, and names the file. Check your scripts for these changes.
 
 **`opm platform pull <dir> --force` deletes nothing now.** Earlier versions deleted everything in `<dir>` before they wrote the two files. If you used `--force` on a folder that holds other files, make sure that those files are still there. Now the pull writes only `cue.mod/module.cue` and `platform.cue`. `--force` refreshes an earlier pull, or adds the two files to a folder that has neither of them. It stops with exit code 2 if one of the two files is not from a pull, or is a link. A script that used `--force` to empty the folder must do that itself.
+
+**Large whole numbers are recorded exactly.** Earlier versions rounded a whole number above 9007199254740992 in `spec.values`, and an instance that was handed to the controller ran with the rounded number. The next apply writes the number you wrote, so the objects of a controller-managed instance can change. Before you upgrade, check long identifiers: `kubectl get moduleinstances -A -o json | grep -E '[0-9]{16,}'`. A whole number outside the 64-bit range is now refused.
+
+**A kept volume claim follows its instance.** After a change of the module path, `apply` sets the identity label of a kept claim to the new identity. This needs the right to patch it. Without the right, `apply` warns and keeps the earlier identity on record.
+
+**`apply` removes what it used to leave behind.** Upgrade `opm` and the controller before you move to a catalog that renders `Secret` objects with `data`: an older tool loses the list of old keys, and removed keys then stay for good.
+
+- A key that your module no longer has is removed from the `Secret`, and `apply` prints `removes key`. Before, it stayed. Check that nothing still reads an old key.
+- A workload that stops rendering its replica count, for example when autoscaling is turned on, keeps the count it has. Before, it fell to 1.
+- After you take an instance back from the controller (`spec.owner: cli`), a field that your module drops is removed. Before, it stayed.
+- A finished task that the cluster cleaned up does not run again while the task itself did not change, and `status` shows it as `Complete`. `status` knows this only after one apply with this version, and only for an instance that `opm` applies. A failed task that was cleaned up counts the same way: change the module to run it again.
 
 **`--split` refuses files that are not its own.** `opm module build --split` and `opm instance build --split` replace a file only when it holds the same object (kind, API group and name) and OPM manages that object. A file that you changed to hold other content, a second object or a link stops the build with exit code 2. Then nothing is written. Move the file away, or choose another `--out-dir`.
 
@@ -196,6 +217,18 @@ To upgrade, install the new version over the old one. These versions need a look
 
 - `opm module init` refuses a target that exists, also a link to nothing, and does not remove it.
 - `opm module version set`, `opm catalog version set` and `opm registry login` keep a linked file as a link. They change the file that the link points to. Before, the link became a normal file and the other file stayed old.
+
+**`apply` asks the cluster about every object before it writes.** It sends each object as a server-side dry run first. When the cluster refuses one, the apply stops with exit code 1 and nothing is written. Before, the other objects were applied, which could take an app offline, for example when a label of a component changed the selector of a running workload. Some objects cannot be asked alone, such as a custom resource whose definition the same apply creates. The apply goes on for them as before.
+
+**A finished one-time task that changed is replaced.** Kubernetes cannot change the pod template of a `Job`. When a `Job` of the instance has finished and its spec changed, `apply` now deletes it and its pods, and creates the new one, so **the task runs again**. It prints the line `replaced`. `--dry-run` and `diff` say `would replace`. A task that still runs is never touched: the apply stops and names it. `apply` records what it applied of each task, so a task that did not change is never run again, with these exceptions:
+
+- A task that somebody deleted and that sets no time to live is created again. That is the way to run it again.
+- A record that an older version wrote has no entry for the task yet. Then `apply` treats the task as unchanged only when nothing in the whole instance changed. Otherwise a finished task that the cluster cleaned up is created again, and a task that an admission policy rewrote can be replaced.
+- The record needs a controller of version 1.3.0 or later, which defines the field. With an older one, the same holds as for an old record.
+
+Before you upgrade, check which tasks of your modules must not run a second time, for example a database migration: a change to such a task now runs it.
+
+**`opm instance diff` compares with what the apply would store.** It now shows added and removed fields, and no longer shows differences that only the server writes, such as `1Gi` for `1024Mi`. It names the keys of a `Secret` that change and never prints a value. This needs the right to patch the objects. Without it, `diff` warns and compares as before. A script that reads `No differences found` can now see differences that were there before.
 
 ### 1.3.1
 
