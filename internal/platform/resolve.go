@@ -105,6 +105,9 @@ const (
 	// RegistryOriginSpec is the CR's authored subscriptions, used when the
 	// status records no registry.
 	RegistryOriginSpec = "spec"
+	// RegistryOriginAsked is what the CR asks for: its subscriptions and the
+	// active claims, whatever the controller recorded.
+	RegistryOriginAsked = "asked"
 )
 
 // Describe returns the one-line provenance description for command output,
@@ -141,6 +144,8 @@ func (r Resolution) describeRegistry() string {
 		return "effective registry, package " + r.PackageIdentity + ", "
 	case RegistryOriginSpec:
 		return "spec registry, no controller generation recorded, "
+	case RegistryOriginAsked:
+		return "what the Platform asks for, "
 	default:
 		return ""
 	}
@@ -156,6 +161,9 @@ type ClusterPlatform struct {
 	Generation int64
 	Spec       map[string]any
 	Status     map[string]any
+	// Asked says that Spec holds everything the Platform asks for, so that
+	// resolution reads it and not the registry the controller recorded.
+	Asked bool
 }
 
 // ClusterPlatformGetter fetches the cluster Platform CR. It returns
@@ -343,7 +351,10 @@ func resolveClusterCR(ctx context.Context, doc *ClusterPlatform, opts ResolveOpt
 	}
 
 	entries, origin, identity := s.Entries, RegistryOriginSpec, ""
-	if eff != nil && len(eff.Entries) > 0 {
+	switch {
+	case doc.Asked:
+		origin = RegistryOriginAsked
+	case eff != nil && len(eff.Entries) > 0:
 		entries, origin, identity = eff.Entries, RegistryOriginEffective, eff.PackageIdentity
 		if eff.ObservedGeneration < doc.Generation {
 			output.Warn(fmt.Sprintf(

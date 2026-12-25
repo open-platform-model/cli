@@ -9,6 +9,7 @@ import (
 	"github.com/open-platform-model/cli/internal/findings"
 
 	"github.com/spf13/cobra"
+	"k8s.io/client-go/dynamic"
 
 	liberrors "github.com/open-platform-model/library/opm/errors"
 
@@ -41,7 +42,9 @@ entries), and every pair of transformers whose match predicates are
 comparable over a shared catalog-fulfilled contract.
 
 The command applies and renders nothing. It contacts a cluster only to read
-its Platform, when neither [dir] nor --platform is given. A cold module cache
+its Platform, when neither [dir] nor --platform is given. It then judges what
+the Platform asks for (spec.registry and the active registrations), and exits 2
+with the controller's reason when the controller refused it. A cold module cache
 still fetches the platform's pinned core and catalogs.
 
 The exit code carries what platform-package generation refuses on, not the
@@ -106,12 +109,15 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 	// The cluster is read only when neither a directory argument nor
 	// --platform names the platform.
 	var cluster platform.ClusterPlatformGetter
+	var refused *platform.Refusal
 	if argDir == "" && platformFlag == "" {
-		getter, err := checkClusterGetter(cfg, kf)
+		getter, dyn, err := checkClusterGetter(cfg, kf)
 		if err != nil {
 			return err
 		}
-		cluster = getter
+		if getter != nil {
+			cluster = askedGetter(getter, dyn, &refused)
+		}
 	}
 
 	dir, res, err := platform.Resolve(ctx, platform.ResolveOptions{
@@ -130,6 +136,9 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 		}
 		return checkResolveError(err)
 	}
+
+	// Said first: the build below can fail for the same reason.
+	printRefusal(refused)
 
 	p, err := config.BuildPlatformModule(ctx, dir, cfg.Registry)
 	if err != nil {
@@ -156,7 +165,37 @@ func runPlatformCheck(ctx context.Context, args []string, cfg *config.GlobalConf
 			Printed: true,
 		}
 	}
+	if refused != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("the controller refused the Platform: %s", refused.Reason), Printed: true}
+	}
 	return nil
+}
+
+// printRefusal says that the controller refused the cluster's Platform, why,
+// and which build renders still use.
+func printRefusal(refused *platform.Refusal) {
+	if refused == nil {
+		return
+	}
+	using := "it has built no package yet"
+	if refused.Building != "" {
+		using = "renders still use the package it built last, " + refused.Building
+	}
+	output.Error(fmt.Sprintf("the controller refused the Platform (%s): %s; %s", refused.Reason, refused.Message, using))
+}
+
+// askedGetter is get that returns what the Platform asks for, and keeps the
+// controller's refusal of it in refused.
+func askedGetter(get platform.ClusterPlatformGetter, dyn dynamic.Interface, refused **platform.Refusal) platform.ClusterPlatformGetter {
+	return func(ctx context.Context) (*platform.ClusterPlatform, string, error) {
+		doc, unavailable, err := get(ctx)
+		if err != nil || doc == nil {
+			return doc, unavailable, err
+		}
+		*refused = platform.RefusalOf(doc)
+		asked, err := platform.AskedPlatform(ctx, dyn, doc)
+		return asked, "", err
+	}
 }
 
 // requirePlatformDirs refuses a named platform directory that does not exist.
@@ -198,23 +237,23 @@ const noPlatformToCheck = "no platform to check: pass [dir] or --platform <dir>,
 // step. A kubeconfig with no context yields no getter (the resolver then
 // refuses naming all three sources); a kubeconfig that cannot be used is a
 // connectivity failure.
-func checkClusterGetter(cfg *config.GlobalConfig, kf cmdutil.K8sFlags) (platform.ClusterPlatformGetter, error) {
+func checkClusterGetter(cfg *config.GlobalConfig, kf cmdutil.K8sFlags) (platform.ClusterPlatformGetter, dynamic.Interface, error) {
 	k8sConfig, err := config.ResolveKubernetes(config.ResolveKubernetesOptions{
 		Config:         cfg,
 		KubeconfigFlag: kf.Kubeconfig,
 		ContextFlag:    kf.Context,
 	})
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("resolving kubernetes config: %w", err)}
+		return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("resolving kubernetes config: %w", err)}
 	}
 	client, err := cmdutil.NewK8sClient(k8sConfig, cfg.Log.Kubernetes.APIWarnings)
 	if err != nil {
 		if cmdutil.IsNoKubeContext(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("connecting to cluster: %w", err)}
+		return nil, nil, &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("connecting to cluster: %w", err)}
 	}
-	return platform.ClusterPlatformGetterFor(client.Dynamic), nil
+	return platform.ClusterPlatformGetterFor(client.Dynamic), client.Dynamic, nil
 }
 
 // printBuildError prints a platform build failure. A registry that refused

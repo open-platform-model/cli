@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -21,7 +22,25 @@ import (
 // number of arguments), which never carry a code. An error is printed on
 // stderr unless the command layer already printed it.
 func Run(args []string, stderr io.Writer) int {
-	return exitCode(newRunnableRoot(args).Execute(), stderr)
+	return runRecovered(newRunnableRoot(args), stderr)
+}
+
+// runRecovered executes root and turns a panic into one sentence and the general exit
+// code. The CUE evaluator can panic on some input; the trace says nothing to
+// a user and can quote values, so only --verbose prints it.
+func runRecovered(root *cobra.Command, stderr io.Writer) (code int) {
+	defer func() {
+		cause := recover()
+		if cause == nil {
+			return
+		}
+		code = opmexit.ExitGeneralError
+		fmt.Fprintln(stderr, "opm stopped on an internal error, in opm or in the CUE evaluator; run the command again with --verbose for the trace to report")
+		if verbose, err := root.PersistentFlags().GetBool("verbose"); err == nil && verbose {
+			fmt.Fprintf(stderr, "panic: %v\n%s\n", cause, debug.Stack())
+		}
+	}()
+	return exitCode(root.Execute(), stderr)
 }
 
 // newRunnableRoot builds the command tree as Run executes it on args.
