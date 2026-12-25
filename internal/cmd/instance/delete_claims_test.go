@@ -68,7 +68,7 @@ func newClaimScenario() *claimScenario {
 		}}},
 	}}
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
 		cm.DeepCopy(), claim.DeepCopy(), mi.DeepCopy())
 	return &claimScenario{
 		fake:   fake,

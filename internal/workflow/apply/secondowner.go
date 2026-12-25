@@ -27,7 +27,7 @@ func refuseSecondOwner(ctx context.Context, req Request, nothingChanged bool) er
 	}
 	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 		"instance %q in namespace %q is installed by ModulePackage %s already: a second owner would hold the same objects, and a delete of either would remove them for both\n"+
-			"%s. Change the instance at the source of the package. To move it away from the package, delete the ModulePackage first; with spec.prune set, that removes its objects",
+			"%s. Change the instance at the source of the package. To move it away from the package without downtime, set spec.prune to false on the ModulePackage, delete it, then apply",
 		name, namespace, strings.Join(quoted(packages), ", "), stopped)}
 }
 

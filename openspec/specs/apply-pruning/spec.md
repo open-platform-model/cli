@@ -1003,3 +1003,12 @@ Before it writes, and on a dry run, `opm instance apply` and `opm module apply` 
 
 - **WHEN** the list of packages answers Forbidden or NotFound
 - **THEN** the apply goes on
+
+### Requirement: A delete leaves an instance that a ModulePackage installs
+
+`opm instance delete` of an instance of the CLI SHALL delete nothing and exit 2 when a `ModulePackage` in the namespace has its identity, name the package and say how to remove one owner with `spec.prune` set to `false`. A dry run SHALL refuse in the same way.
+
+#### Scenario: Two owners
+
+- **WHEN** a package installs the instance that is deleted
+- **THEN** no resource and no record is deleted

@@ -310,11 +310,39 @@ func deleteResolvedInstance(ctx context.Context, k8sClient *kubernetes.Client, r
 			forcedProvider{Force: flags.ForceProvider, Claims: use.Claims})
 	}
 
+	if err := guardPackageDelete(ctx, k8sClient, inv); err != nil {
+		return err
+	}
 	if !confirm(controllerClaims{}) {
 		instanceLog.Info("deletion canceled")
 		return nil
 	}
 	return deleteCLIOwned(ctx, k8sClient, rsf, namespace, inv, use, liveResources, unreadable, flags, instanceLog)
+}
+
+// guardPackageDelete refuses the delete of a CLI-owned instance that a
+// ModulePackage in its namespace installs too: the objects the record lists are
+// the package's as well, and deleting them removes the app of the package.
+func guardPackageDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) error {
+	var packages []string
+	for _, id := range []string{inv.InstanceUUID, inv.PreviousInstanceUUID} {
+		names, err := inventory.PackagesOfInstance(ctx, k8sClient, inv.Namespace, id)
+		if err != nil {
+			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+		}
+		packages = append(packages, names...)
+	}
+	if len(packages) == 0 {
+		return nil
+	}
+	name := packages[0]
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+		"instance %q in namespace %q is installed by ModulePackage %q too: deleting its resources would remove the app of the package\n"+
+			"Nothing was deleted. To remove the app, set spec.prune to false on the ModulePackage, delete it, then delete the instance:\n"+
+			"  kubectl patch modulepackage %s -n %s --type=merge -p '{\"spec\":{\"prune\":false}}'\n"+
+			"  kubectl delete modulepackage %s -n %s\n"+
+			"To keep the package and remove only this record: kubectl delete moduleinstance %s -n %s",
+		inv.Name, inv.Namespace, name, name, inv.Namespace, name, inv.Namespace, inv.Name, inv.Namespace)}
 }
 
 // guardControllerInstanceDelete refuses to delete an instance that deploys the

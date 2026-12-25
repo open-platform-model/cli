@@ -34,7 +34,7 @@ import (
 
 func emptyClusterClient() *kubernetes.Client {
 	listKinds := map[schema.GroupVersionResource]string{
-		inventory.ModuleInstanceGVR: "ModuleInstanceList",
+		inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
 	}
 	return &kubernetes.Client{
 		Resources: kubetest.Resources(),
@@ -108,7 +108,7 @@ func runningControllerObjects() []runtime.Object {
 // list kind registered so a cluster-wide list works on an empty fixture.
 func fakeClusterClient(objs ...runtime.Object) (*kubernetes.Client, *fakedynamic.FakeDynamicClient) {
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, objs...)
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList", inventory.ModulePackageGVR: "ModulePackageList"}, objs...)
 	return &kubernetes.Client{Resources: kubetest.Resources(), Dynamic: fake}, fake
 }
 
@@ -205,7 +205,7 @@ func TestExecuteInstanceDelete_LeavesNamespaceBehind(t *testing.T) {
 		t.Run(fmt.Sprintf("dryRun=%v", dryRun), func(t *testing.T) {
 			ctx := context.Background()
 			fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"},
+				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList", inventory.ModulePackageGVR: "ModulePackageList"},
 				cm.DeepCopy(), foreign.DeepCopy(), ns.DeepCopy(), mi.DeepCopy())
 			client := &kubernetes.Client{Resources: kubetest.Resources(), Dynamic: fake}
 
@@ -264,7 +264,7 @@ func TestExecuteInstanceDelete_ReadErrorKeepsModuleInstance(t *testing.T) {
 		t.Run(fmt.Sprintf("dryRun=%v", dryRun), func(t *testing.T) {
 			ctx := context.Background()
 			dyn := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"},
+				map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList", inventory.ModulePackageGVR: "ModulePackageList"},
 				cm.DeepCopy(), mi.DeepCopy())
 			dyn.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
 				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "web", errors.New("denied"))
