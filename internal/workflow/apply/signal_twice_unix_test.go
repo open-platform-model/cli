@@ -25,7 +25,10 @@ func TestExecute_SecondSignalEndsTheProcess(t *testing.T) {
 	if os.Getenv(secondSignalChild) != "" {
 		withReleasedCLIVersion(t)
 		cluster := newApplyCluster()
-		cluster.dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			if isDryRun(action) {
+				return false, nil, nil
+			}
 			for range 2 {
 				require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT))
 				time.Sleep(300 * time.Millisecond)

@@ -50,7 +50,8 @@ func (s *claimScenario) requests() []string {
 // requests (no read after the delete), and exit 0. This file also compiles and
 // passes on the commit before --wait, which is how the pin was taken. One
 // request was added since: every delete reads the registration of the
-// instance's name, to refuse to delete a provider that others use.
+// instance's name, to refuse to delete a provider that others use. A second:
+// it lists the ModulePackages, to refuse to delete what one installs too.
 const noWaitOutput = `INFO m:demo: deleting resources in namespace "apps"
 INFO m:demo: r:ConfigMap/apps/web                              - deleted
 INFO m:demo: r:PersistentVolumeClaim/apps/data                 = kept
@@ -68,6 +69,7 @@ var noWaitRequests = []string{
 	"get moduleinstances",
 	"get persistentvolumeclaims",
 	"get transformerregistrations",
+	"list modulepackages",
 	"delete configmaps",
 	"delete moduleinstances",
 }

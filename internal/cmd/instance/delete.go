@@ -96,6 +96,12 @@ controller-managed instance the command always waits, bounded by --timeout,
 until the ModuleInstance is gone, with or without --wait; it does not check
 the resources the controller prunes.
 
+For a controller-managed instance with spec.prune, the controller must have
+taken the instance over (finalizer opmodel.dev/cleanup). When it has not, delete
+waits for it up to --timeout, and then refuses with exit code 2 and deletes
+nothing. After the cleanup, only resources that are gone are counted as pruned;
+each other one is listed.
+
 Deleting an instance that deploys the controller (the instance opm-controller in
 opm-system, any instance of the controller module, or one whose
 inventory holds the controller's CRDs) is refused in two cases, dry runs
@@ -160,7 +166,7 @@ Examples:
 	c.Flags().BoolVar(&waitFlag, "wait", false,
 		"Wait until every resource this run deleted is gone before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
-		"Bound on the --wait wait, and on the controller-cleanup wait of a controller-managed instance")
+		"Bound on the --wait wait, and on each of the two waits of a controller-managed instance: for the controller to take it over, and for its cleanup")
 
 	return c
 }
@@ -304,11 +310,39 @@ func deleteResolvedInstance(ctx context.Context, k8sClient *kubernetes.Client, r
 			forcedProvider{Force: flags.ForceProvider, Claims: use.Claims})
 	}
 
+	if err := guardPackageDelete(ctx, k8sClient, inv); err != nil {
+		return err
+	}
 	if !confirm(controllerClaims{}) {
 		instanceLog.Info("deletion canceled")
 		return nil
 	}
 	return deleteCLIOwned(ctx, k8sClient, rsf, namespace, inv, use, liveResources, unreadable, flags, instanceLog)
+}
+
+// guardPackageDelete refuses the delete of a CLI-owned instance that a
+// ModulePackage in its namespace installs too: the objects the record lists are
+// the package's as well, and deleting them removes the app of the package.
+func guardPackageDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) error {
+	var packages []string
+	for _, id := range []string{inv.InstanceUUID, inv.PreviousInstanceUUID} {
+		names, err := inventory.PackagesOfInstance(ctx, k8sClient, inv.Namespace, id)
+		if err != nil {
+			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+		}
+		packages = append(packages, names...)
+	}
+	if len(packages) == 0 {
+		return nil
+	}
+	name := packages[0]
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+		"instance %q in namespace %q is installed by ModulePackage %q too: deleting its resources would remove the app of the package\n"+
+			"Nothing was deleted. To remove the app, set spec.prune to false on the ModulePackage, delete it, then delete the instance:\n"+
+			"  kubectl patch modulepackage %s -n %s --type=merge -p '{\"spec\":{\"prune\":false}}'\n"+
+			"  kubectl delete modulepackage %s -n %s\n"+
+			"To keep the package and remove only this record: kubectl delete moduleinstance %s -n %s",
+		inv.Name, inv.Namespace, name, name, inv.Namespace, name, inv.Namespace, inv.Name, inv.Namespace)}
 }
 
 // guardControllerInstanceDelete refuses to delete an instance that deploys the
@@ -373,15 +407,9 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	if len(provider) > 0 {
 		p = provider[0]
 	}
-	crd, err := controller.ReadyModuleInstanceCRD(ctx, k8sClient)
+	crd, err := readyForControllerDelete(ctx, k8sClient, inv)
 	if err != nil {
-		var notReady *controller.NotReadyError
-		if errors.As(err, &notReady) {
-			notReady.Hint = fmt.Sprintf(
-				"instance %q is controller-managed, and deleting its ModuleInstance now would wedge it in Terminating on the %s finalizer with its workloads orphaned",
-				inv.Name, inventory.CleanupFinalizer)
-		}
-		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+		return err
 	}
 
 	claims := controllerClaimsOf(inv, crd)
@@ -400,17 +428,19 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	// takes the PersistentVolumeClaims too, for a controller that has the
 	// field; claims carries what opm could read about that.
 	entries := len(inv.Inventory.Entries)
+	// Without the controller's finalizer the CR goes at once and nothing is
+	// pruned, so there is no one to delegate to yet.
+	takeover := inv.Prune && entries > 0 && !inv.ControllerHolds()
 	if dryRun {
-		if inv.Prune {
-			instanceLog.Info(fmt.Sprintf(
-				"dry run complete: ModuleInstance %q would be deleted and the controller would prune its %d tracked resource(s)%s",
-				inv.Name, entries, claims.outcome()))
-		} else {
-			instanceLog.Info(fmt.Sprintf(
-				"dry run complete: ModuleInstance %q would be deleted; its %d tracked resource(s) would be left running (spec.prune is not set)",
-				inv.Name, entries))
-		}
+		previewControllerDelete(inv, claims, takeover, instanceLog)
 		return nil
+	}
+
+	if takeover {
+		if inv, err = waitForTakeover(ctx, k8sClient, inv, timeout, instanceLog); err != nil {
+			return err
+		}
+		entries = len(inv.Inventory.Entries)
 	}
 
 	if inv.Prune {
@@ -432,20 +462,24 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	}
 
 	instanceLog.Info("waiting for the controller to finish cleanup")
-	if err := inventory.WaitForAbsence(ctx, k8sClient, inv.Name, inv.Namespace, timeout); err != nil {
-		if held := workflowapply.HeldMessage(ctx, k8sClient, inv, p.Claims); held != "" {
-			err = fmt.Errorf("%w\nThe controller holds the deletion: %s", err, held)
-		}
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+	if err := waitForCleanup(ctx, k8sClient, inv, p.Claims, timeout); err != nil {
+		return err
 	}
 
 	// The CR's disappearance proves the finalizer completed; it does not prove
 	// anything was pruned. Report only what was actually established.
 	if inv.Prune {
-		reportControllerPrune(inv, claims, instanceLog)
+		reportControllerPrune(ctx, k8sClient, inv, claims, instanceLog)
 		return nil
 	}
 
+	reportOrphaned(inv)
+	return nil
+}
+
+// reportOrphaned closes a delete whose resources the controller left running.
+func reportOrphaned(inv *inventory.Record) {
+	entries := len(inv.Inventory.Entries)
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"ModuleInstance deleted — %d resource(s) left running", entries)))
 	output.Details(fmt.Sprintf(
@@ -454,7 +488,52 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 			"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"prune\":true}}'\n"+
 			"Otherwise remove them yourself with 'kubectl delete'.",
 		inv.Name, inv.Namespace))
-	return nil
+}
+
+// previewControllerDelete is the dry run of a controller-managed delete.
+func previewControllerDelete(inv *inventory.Record, claims controllerClaims, takeover bool, instanceLog *log.Logger) {
+	if takeover {
+		instanceLog.Info(fmt.Sprintf("the controller has not taken over this instance yet (no %s finalizer): the delete would wait for it", inventory.CleanupFinalizer))
+	}
+	entries := len(inv.Inventory.Entries)
+	if inv.Prune {
+		instanceLog.Info(fmt.Sprintf(
+			"dry run complete: ModuleInstance %q would be deleted and the controller would prune its %d tracked resource(s)%s",
+			inv.Name, entries, claims.outcome()))
+		return
+	}
+	instanceLog.Info(fmt.Sprintf(
+		"dry run complete: ModuleInstance %q would be deleted; its %d tracked resource(s) would be left running (spec.prune is not set)",
+		inv.Name, entries))
+}
+
+// readyForControllerDelete returns the ModuleInstance CRD of a controller
+// that is ready to clean up after a delete, and else the refusal.
+func readyForControllerDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) (*unstructured.Unstructured, error) {
+	crd, err := controller.ReadyModuleInstanceCRD(ctx, k8sClient)
+	if err != nil {
+		var notReady *controller.NotReadyError
+		if errors.As(err, &notReady) {
+			notReady.Hint = fmt.Sprintf(
+				"instance %q is controller-managed, and deleting its ModuleInstance now would wedge it in Terminating on the %s finalizer with its workloads orphaned",
+				inv.Name, inventory.CleanupFinalizer)
+		}
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
+	}
+	return crd, nil
+}
+
+// waitForCleanup waits until the ModuleInstance is gone, and says what holds
+// it when it does not go in time.
+func waitForCleanup(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record, claims []*unstructured.Unstructured, timeout time.Duration) error {
+	err := inventory.WaitForAbsence(ctx, k8sClient, inv.Name, inv.Namespace, timeout)
+	if err == nil {
+		return nil
+	}
+	if held := workflowapply.HeldMessage(ctx, k8sClient, inv, claims); held != "" {
+		err = fmt.Errorf("%w\nThe controller holds the deletion: %s", err, held)
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 }
 
 // executeInstanceDelete deletes the instance's tracked workloads, then the
@@ -629,14 +708,22 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 // does not say that everything was pruned, and does not say that the claims
 // are still there either: it names them, says which controller keeps them, and
 // prints the commands that show and delete them.
-func reportControllerPrune(inv *inventory.Record, claims controllerClaims, instanceLog *log.Logger) {
+func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record, claims controllerClaims, instanceLog *log.Logger) {
+	left := readLeftAfterPrune(ctx, k8sClient, inv, claims)
+	total := len(inv.Inventory.Entries)
 	if fate := claims.fate(); fate == claimsNone || fate == claimsDeleted {
 		instanceLog.Info(deleteRequested)
-		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted — controller pruned %d resources", len(inv.Inventory.Entries))))
+		if left.gone == total {
+			output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted — controller pruned %d resources", total)))
+			return
+		}
+		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted: the controller finished its cleanup, and %d of %d tracked resource(s) are gone", left.gone, total)))
+		left.log(instanceLog)
 		return
 	}
 
 	output.Println(output.FormatCheckmark("Instance deleted: the controller finished its cleanup"))
+	left.log(instanceLog)
 	var b strings.Builder
 	fmt.Fprintf(&b, "The instance tracked %d PersistentVolumeClaim(s). A controller that has spec.dataPolicy keeps them\n", len(claims.tracked))
 	fmt.Fprintf(&b, "and the data on them (%s), and OPM no longer tracks them.\n", describeDataPolicy(claims.dataPolicy))

@@ -34,9 +34,9 @@ type DeletionOptions struct {
 	// error and no second request is sent.
 	Unreadable map[ownership.Object]error
 
-	// AlsoOwner is a second identity of the plan's instance: an object that
+	// AlsoOwners are further identities of the plan's instance: an object that
 	// carries it is judged as carrying the plan's own.
-	AlsoOwner string
+	AlsoOwners []string
 
 	// OnStep, when set, is called for each step as it finishes, in plan
 	// order, so a caller prints its lines while the run goes on.
@@ -200,7 +200,9 @@ func (p *performer) read(ctx context.Context, entry k8sinventory.Entry) (*unstru
 	if err != nil {
 		return nil, err
 	}
-	AsOwnedBy(live, p.opts.AlsoOwner, p.owner)
+	for _, also := range p.opts.AlsoOwners {
+		AsOwnedBy(live, also, p.owner)
+	}
 	return live, nil
 }
 

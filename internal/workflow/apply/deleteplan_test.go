@@ -50,7 +50,7 @@ func planCluster(entries []string, live ...string) (*dynamicfake.FakeDynamicClie
 		rec.Inventory.Entries = append(rec.Inventory.Entries, k8sinventory.Entry{Version: "v1", Kind: "ConfigMap", Namespace: "apps", Name: name})
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, objs...)
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"}, objs...)
 	return dyn, rec, liveObjs
 }
 

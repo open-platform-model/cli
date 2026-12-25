@@ -81,6 +81,12 @@ const (
 	AnnotationSkippedContracts = "module-instance.opmodel.dev/skipped-contracts"
 )
 
+// AnnotationExpiringJobs records the Jobs of the last apply that the cluster
+// deletes some time after they finish, as sorted "<namespace>/<name>" pairs
+// joined with commas, so that status does not call a finished one missing.
+// Absent when the last apply had none.
+const AnnotationExpiringJobs = "module-instance.opmodel.dev/expiring-jobs"
+
 // LabelInstanceUUID is the label the render stamps on every resource carrying
 // the deterministic instance UUID; status.instanceUUID is extracted from it.
 const LabelInstanceUUID = opmlabels.ModuleInstanceUUID
@@ -105,4 +111,11 @@ var PlatformGVR = schema.GroupVersionResource{
 	Group:    GroupOpmodel,
 	Version:  VersionV1Alpha1,
 	Resource: ResourcePlatforms,
+}
+
+// ModulePackageGVR is the ModulePackage CRD's GroupVersionResource.
+var ModulePackageGVR = schema.GroupVersionResource{
+	Group:    GroupOpmodel,
+	Version:  VersionV1Alpha1,
+	Resource: "modulepackages",
 }

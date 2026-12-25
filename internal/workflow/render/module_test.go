@@ -320,7 +320,7 @@ func TestFromModule_RendersAgainstModuleDeps(t *testing.T) {
 	assert.Equal(t, "module_with_debug_values", result.Module.Name)
 	assert.Equal(t, "example.com/modules/module_with_debug_values@v0", result.Module.ModulePath)
 	assert.Equal(t, "0.1.0", result.Module.Version)
-	assert.Equal(t, map[string]any{"replicas": float64(2), "image": "nginx:1.28"}, result.Values)
+	assert.Equal(t, map[string]any{"replicas": int64(2), "image": "nginx:1.28"}, result.Values)
 }
 
 // TestFromModule_AbsentClusterPlatformFallsBackToModuleDeps covers "module

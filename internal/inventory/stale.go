@@ -159,7 +159,7 @@ func runPrune(ctx context.Context, client *kubernetes.Client, stale []k8sinvento
 	_, err = kubernetes.RunDeletion(ctx, client, plan, kubernetes.DeletionOptions{
 		DryRun:                 dryRun,
 		StopOnDiscoveryFailure: true,
-		AlsoOwner:              firstOf(also),
+		AlsoOwners:             also,
 		OnStep: func(step kubernetes.StepResult) {
 			entry := step.Entry
 			switch {

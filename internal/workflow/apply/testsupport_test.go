@@ -37,9 +37,9 @@ func recordingDynamicClient(objs ...*unstructured.Unstructured) (*kubernetes.Cli
 		runtimeObjs[i] = o
 	}
 	listKinds := map[schema.GroupVersionResource]string{
-		inventory.ModuleInstanceGVR: "ModuleInstanceList",
-		inventory.PlatformGVR:       "PlatformList",
-		crdGVR:                      "CustomResourceDefinitionList",
+		inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+		inventory.PlatformGVR: "PlatformList",
+		crdGVR:                "CustomResourceDefinitionList",
 	}
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, listKinds, runtimeObjs...)
 
