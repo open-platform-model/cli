@@ -338,11 +338,10 @@ func guardPackageDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *
 	name := packages[0]
 	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 		"instance %q in namespace %q is installed by ModulePackage %q too: deleting its resources would remove the app of the package\n"+
-			"Nothing was deleted. To remove the app, set spec.prune to false on the ModulePackage, delete it, then delete the instance:\n"+
-			"  kubectl patch modulepackage %s -n %s --type=merge -p '{\"spec\":{\"prune\":false}}'\n"+
-			"  kubectl delete modulepackage %s -n %s\n"+
-			"To keep the package and remove only this record: kubectl delete moduleinstance %s -n %s",
-		inv.Name, inv.Namespace, name, name, inv.Namespace, name, inv.Namespace, inv.Name, inv.Namespace)}
+			"Nothing was deleted. To remove only the record of the CLI and leave the resources to the package:\n"+
+			"  kubectl delete moduleinstance %s -n %s\n"+
+			"To remove the app as well, first set spec.prune to false on the ModulePackage and delete it, then delete the instance",
+		inv.Name, inv.Namespace, name, inv.Name, inv.Namespace)}
 }
 
 // guardControllerInstanceDelete refuses to delete an instance that deploys the
