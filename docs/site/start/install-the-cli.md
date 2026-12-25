@@ -182,7 +182,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **`opm controller install` now installs controller 1.3.0.** Read its [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first: a finished task that changed is replaced, keys and fields that a module no longer renders are removed, and a second owner of an instance is refused.
 
-**The order of an upgrade:** first `opm`, then the controller, and the catalog 4.10.0 last.
+**The order of an upgrade:** first `opm`, then the controller, and the catalog 4.10.1 last.
 
 **Commands on a controller-managed instance are stricter.** Check scripts that apply or delete such an instance.
 
