@@ -30,17 +30,18 @@ func expiringJobs(result *workflowrender.Result) []string {
 }
 
 // WithoutFinishedTasks leaves out of resources each Job that is gone because
-// it finished and the cluster cleaned it up: the record lists it, the last
-// apply finished, and it applied this same render. Creating it again would run
-// the task a second time. Its entry stays in the record. A Job that cannot be
-// read is left in.
+// it finished and the cluster cleaned it up: it sets a TTL, the record lists
+// it, and it did not change since it was applied. Creating it again would run
+// the task a second time. A Job that is gone without a TTL was deleted by
+// somebody, to run it again. A Job that cannot be read is left in. cleaned are
+// the ones left out; their entries stay in the record.
 func WithoutFinishedTasks(ctx context.Context, client *kubernetes.Client, resources []*unstructured.Unstructured,
-	rec *inventory.Record, renderDigest string, instanceLog *log.Logger) []*unstructured.Unstructured {
-	if rec == nil || renderDigest == "" || rec.LastAppliedRenderDigest != renderDigest {
-		return resources
+	rec *inventory.Record, renderDigest string, instanceLog *log.Logger) (kept, cleaned []*unstructured.Unstructured) {
+	if rec == nil {
+		return resources, nil
 	}
-	return slices.DeleteFunc(slices.Clone(resources), func(obj *unstructured.Unstructured) bool {
-		if !health.ExpiresAfterFinish(obj) {
+	kept = slices.DeleteFunc(slices.Clone(resources), func(obj *unstructured.Unstructured) bool {
+		if !health.ExpiresAfterFinish(obj) || !TaskUnchanged(rec, obj, renderDigest) {
 			return false
 		}
 		entry := k8sinventory.NewEntry(obj)
@@ -56,6 +57,8 @@ func WithoutFinishedTasks(ctx context.Context, client *kubernetes.Client, resour
 		}
 		instanceLog.Info(output.FormatResourceLine(entry.Kind, entry.Namespace, entry.Name, output.StatusUnchanged),
 			"reason", "the task finished and was cleaned up; it does not run again")
+		cleaned = append(cleaned, obj)
 		return true
 	})
+	return kept, cleaned
 }

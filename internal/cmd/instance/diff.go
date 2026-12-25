@@ -74,6 +74,8 @@ Examples:
 type removalFlags struct {
 	NoPrune    bool
 	DeleteData bool
+	// RenderDigest is the digest of the whole render, not a flag.
+	RenderDigest string
 }
 
 // runInstanceDiff executes the instance diff command.
@@ -127,9 +129,10 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 	// A finished task the cluster cleaned up is not created again.
 	resources := result.Resources
 	if rec, err := inventory.GetRecord(ctx, k8sClient, result.Instance.Name, result.Instance.Namespace); err == nil {
-		resources = workflowapply.WithoutFinishedTasks(ctx, k8sClient, resources, rec, result.RenderDigest, instanceLog)
+		resources, _ = workflowapply.WithoutFinishedTasks(ctx, k8sClient, resources, rec, result.RenderDigest, instanceLog)
 	}
 
+	flags.RenderDigest = result.RenderDigest
 	return executeInstanceDiff(ctx, k8sClient, resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog, flags)
 }
 
@@ -204,6 +207,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 		}
 	}
 
+	dropUnchangedTasks(diffResult, rec, removal.RenderDigest)
 	warnPartial(diffResult, instanceLog)
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))
 
@@ -384,4 +388,17 @@ func applyManager(byController bool) string {
 		return opmlabels.ManagedByController
 	}
 	return opmlabels.ManagedByCLI
+}
+
+// dropUnchangedTasks counts as unchanged each task whose update the cluster
+// refuses although it did not change: the apply leaves it as it is.
+func dropUnchangedTasks(diffResult *kubernetes.DiffResult, rec *inventory.Record, renderDigest string) {
+	for i := range diffResult.Resources {
+		rd := &diffResult.Resources[i]
+		if rd.Refused != nil && workflowapply.TaskUnchanged(rec, rd.Object, renderDigest) {
+			rd.State, rd.Refused, rd.Diff = kubernetes.ResourceUnchanged, nil, ""
+			diffResult.Modified--
+			diffResult.Unchanged++
+		}
+	}
 }

@@ -252,6 +252,9 @@ type StatusInput struct {
 	// written, so that it clears an earlier value; nil omits the field, for a
 	// CRD that does not have it.
 	RequiredContracts []string
+	// Tasks is the record of applied tasks, written as required contracts
+	// are: empty clears it, nil omits the field.
+	Tasks []Task
 }
 
 // ApplyStatus server-side-applies the CLI-owned status subset on the status
@@ -277,6 +280,10 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 			contracts = append(contracts, fqn)
 		}
 		status["requiredContracts"] = contracts
+	}
+
+	if in.Tasks != nil {
+		status["tasks"] = tasksToWire(in.Tasks)
 	}
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
@@ -426,6 +433,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Inventory = Inventory{Entries: []k8sinventory.Entry{}}
 	}
 
+	rec.Tasks = tasksFromUnstructured(obj)
 	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {
 		rec.SourceLocal = true

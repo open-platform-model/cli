@@ -1042,9 +1042,32 @@ When the live object holds fields applied by `opm-controller`, a real apply of t
 
 ### Requirement: A finished task that was cleaned up does not run again
 
-A Job with `ttlSecondsAfterFinished` that the record lists and the cluster no longer has SHALL NOT be created again while the render digest equals the recorded one of a finished apply. `instance status` SHALL show it as `Complete`, for an instance of the CLI.
+A Job with `ttlSecondsAfterFinished` that the record lists and the cluster no longer has SHALL NOT be created again while the task did not change. `instance status` SHALL show it as `Complete`, for an instance of the CLI.
 
-#### Scenario: Second apply of the same render
+#### Scenario: Second apply of the same task
 
-- **WHEN** the Job was deleted after it finished and nothing changed
+- **WHEN** the Job was deleted after it finished and its spec did not change
 - **THEN** the apply does not create it
+
+#### Scenario: A task deleted by hand
+
+- **WHEN** a Job without a TTL is gone
+- **THEN** the apply creates it
+
+### Requirement: The record holds what was applied of each task
+
+Where the CRD has `status.tasks`, the CLI SHALL record for each Job of the instance the render digest of its identity and spec, after it was created or updated without error, and keep the entry over an apply that did not touch the Job. A Job whose digest is unchanged and whose update the API server refuses SHALL be left as it is and counted as unchanged. Without an entry, the task counts as unchanged when the digest of the whole render is the last applied one.
+
+#### Scenario: A policy rewrote the Job at creation
+
+- **WHEN** the API server refuses the update of a Job whose spec did not change
+- **THEN** the Job is not deleted and not run again
+
+### Requirement: A hand-back says what it removes
+
+A dry run and `instance diff` SHALL name each field that a real apply removes only because it takes over what the controller applied.
+
+#### Scenario: A key only the controller's fields still hold
+
+- **WHEN** the controller applied a key that the render no longer holds
+- **THEN** both outputs name it

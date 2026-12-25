@@ -98,11 +98,11 @@ func keptEntries(req Request, entries []k8sinventory.Entry) []k8sinventory.Entry
 	return k8sinventory.StaleSet(entries, CurrentInventoryEntries(sent))
 }
 
-// relabelBeforeRecord relabels what the record keeps beyond the render and
-// returns the identity it must still name as the earlier one. A ModuleInstance
-// CRD without status.previousInstanceUUID keeps one identity alone, so nothing
-// is relabelled then.
-func relabelBeforeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, entries []k8sinventory.Entry, instanceLog *log.Logger) string {
+// relabelAfterRecord relabels what the written record keeps beyond the render
+// and returns the identity an object still carries that could not be patched.
+// A ModuleInstance CRD without status.previousInstanceUUID keeps one identity
+// alone, so nothing is relabelled then.
+func relabelAfterRecord(ctx context.Context, req Request, prevRecord *inventory.Record, entries []k8sinventory.Entry, instanceLog *log.Logger) string {
 	if req.omitPreviousIdentity {
 		return ""
 	}
@@ -114,4 +114,23 @@ func relabelBeforeRecord(ctx context.Context, req Request, prevRecord *inventory
 		}
 	}
 	return relabelKept(ctx, req.K8sClient, keptEntries(req, entries), current, earlier, instanceLog)
+}
+
+// nameStuckIdentity writes the record again with stuck as its earlier
+// identity, when the record names another one. The record of an unfinished
+// apply keeps what it has: there the identity of the running objects comes
+// first.
+func nameStuckIdentity(ctx context.Context, req Request, written inventory.StatusInput, stuck string, instanceLog *log.Logger) {
+	if stuck == "" || stuck == written.PreviousInstanceUUID || written.ClearDigests {
+		return
+	}
+	rec, err := inventory.GetRecord(ctx, req.K8sClient, written.Name, written.Namespace)
+	if err == nil && rec != nil && rec.Inventory.Digest == written.Inventory.Digest {
+		written.PreviousInstanceUUID = stuck
+		written.ResourceVersion = rec.ResourceVersion
+		err = inventory.ApplyStatus(ctx, req.K8sClient, written)
+	}
+	if err != nil {
+		instanceLog.Warn("failed to record the identity of the kept object; apply again", "error", err)
+	}
 }

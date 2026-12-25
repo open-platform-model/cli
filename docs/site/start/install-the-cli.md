@@ -203,7 +203,7 @@ To upgrade, install the new version over the old one. These versions need a look
 - A key that your module no longer has is removed from the `Secret`, and `apply` prints `removes key`. Before, it stayed. Check that nothing still reads an old key.
 - A workload that stops rendering its replica count, for example when autoscaling is turned on, keeps the count it has. Before, it fell to 1.
 - After you take an instance back from the controller (`spec.owner: cli`), a field that your module drops is removed. Before, it stayed.
-- A finished task that the cluster cleaned up does not run again while nothing changed, and `status` shows it as `Complete`. `status` knows this only after one apply with this version, and only for an instance that `opm` applies. A failed task that was cleaned up counts the same way: change the module to run it again.
+- A finished task that the cluster cleaned up does not run again while the task itself did not change, and `status` shows it as `Complete`. `status` knows this only after one apply with this version, and only for an instance that `opm` applies. A failed task that was cleaned up counts the same way: change the module to run it again.
 
 **`--split` refuses files that are not its own.** `opm module build --split` and `opm instance build --split` replace a file only when it holds the same object (kind, API group and name) and OPM manages that object. A file that you changed to hold other content, a second object or a link stops the build with exit code 2. Then nothing is written. Move the file away, or choose another `--out-dir`.
 
@@ -220,7 +220,13 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **`apply` asks the cluster about every object before it writes.** It sends each object as a server-side dry run first. When the cluster refuses one, the apply stops with exit code 1 and nothing is written. Before, the other objects were applied, which could take an app offline, for example when a label of a component changed the selector of a running workload. Some objects cannot be asked alone, such as a custom resource whose definition the same apply creates. The apply goes on for them as before.
 
-**A finished one-time task that changed is replaced.** Kubernetes cannot change the pod template of a `Job`. When a `Job` of the instance has finished, `apply` now deletes it and its pods, and creates the new one, so **the task runs again**. It prints the line `replaced`. `--dry-run` and `diff` say `would replace`. A task that still runs is never touched: the apply stops and names it. A task that did not change is never run again. Before you upgrade, check which tasks of your modules must not run a second time, for example a database migration: a change to such a task now runs it.
+**A finished one-time task that changed is replaced.** Kubernetes cannot change the pod template of a `Job`. When a `Job` of the instance has finished and its spec changed, `apply` now deletes it and its pods, and creates the new one, so **the task runs again**. It prints the line `replaced`. `--dry-run` and `diff` say `would replace`. A task that still runs is never touched: the apply stops and names it. `apply` records what it applied of each task, so a task that did not change is never run again, with these exceptions:
+
+- A task that somebody deleted and that sets no time to live is created again. That is the way to run it again.
+- A record that an older version wrote has no entry for the task yet. Then `apply` treats the task as unchanged only when nothing in the whole instance changed. Otherwise a finished task that the cluster cleaned up is created again, and a task that an admission policy rewrote can be replaced.
+- The record needs a controller of version 1.3.0 or later, which defines the field. With an older one, the same holds as for an old record.
+
+Before you upgrade, check which tasks of your modules must not run a second time, for example a database migration: a change to such a task now runs it.
 
 **`opm instance diff` compares with what the apply would store.** It now shows added and removed fields, and no longer shows differences that only the server writes, such as `1Gi` for `1024Mi`. It names the keys of a `Secret` that change and never prints a value. This needs the right to patch the objects. Without it, `diff` warns and compares as before. A script that reads `No differences found` can now see differences that were there before.
 

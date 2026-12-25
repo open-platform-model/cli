@@ -135,3 +135,47 @@ func fieldsV1(raw string) *metav1.FieldsV1 {
 	}
 	return out
 }
+
+// After a hand-back the dry run of the apply still holds what only the
+// take-over lets the apply remove: the diff names it and drops it.
+func TestDiff_NamesWhatATakeOverRemoves(t *testing.T) {
+	live := clusterObject("v1", "ConfigMap", "apps", "c")
+	live.Object["data"] = map[string]any{"a": "1", "b": "2", "c": "3"}
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{
+		managedEntry("opm-controller", `{"f:data":{"f:a":{},"f:b":{},"f:c":{}}}`),
+		managedEntry("kubectl", `{"f:data":{"f:c":{}}}`),
+	})
+	rendered := clusterObject("v1", "ConfigMap", "apps", "c")
+	rendered.Object["data"] = map[string]any{"a": "1"}
+	client, _ := dryRunCluster(t, func(string, *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+		return live.DeepCopy(), nil
+	}, live)
+
+	result, err := Diff(context.Background(), client, []*unstructured.Unstructured{rendered}, "i", NewComparer(), DiffOptions{FieldManager: "opm-cli"})
+
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Modified)
+	assert.Equal(t, []string{"would remove data.b, which the controller applied"}, result.Resources[0].Notes)
+	assert.Contains(t, result.Resources[0].Diff, "b")
+
+	_, notes, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), rendered, live, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"would remove data.b, which the controller applied"}, notes)
+}
+
+func TestTakenOverRemovals_ListItems(t *testing.T) {
+	live := clusterObject("apps/v1", "Deployment", "apps", "web")
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{managedEntry("opm-controller",
+		`{"f:spec":{"f:containers":{"k:{\"name\":\"a\"}":{".":{},"f:image":{},"f:args":{}},"k:{\"name\":\"b\"}":{".":{}}}}}`)})
+	rendered := clusterObject("apps/v1", "Deployment", "apps", "web")
+	rendered.Object["spec"] = map[string]any{"containers": []any{map[string]any{"name": "a", "image": "i"}}}
+	applied := clusterObject("apps/v1", "Deployment", "apps", "web")
+	applied.Object["spec"] = map[string]any{"containers": []any{
+		map[string]any{"name": "a", "image": "i", "args": []any{"x"}}, map[string]any{"name": "b"},
+	}}
+
+	removed := takenOverRemovals(live, rendered, applied)
+
+	assert.Equal(t, []string{`spec.containers[{"name":"a"}].args`, `spec.containers[{"name":"b"}]`}, removed)
+	assert.Equal(t, rendered.Object["spec"], applied.Object["spec"])
+}

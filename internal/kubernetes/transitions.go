@@ -62,7 +62,11 @@ const transitionAttempts = 3
 // the object must not be applied.
 func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured, dryRun bool) (changed bool, notes []string, err error) {
 	if dryRun {
-		return false, removedKeyNotes(RemovedSecretKeys(live, rendered), true), nil
+		notes = removedKeyNotes(RemovedSecretKeys(live, rendered), true)
+		for _, field := range takenOverRemovals(live, rendered, nil) {
+			notes = append(notes, "would remove "+field+", which the controller applied")
+		}
+		return len(notes) > 0, notes, nil
 	}
 	for attempt := 1; ; attempt++ {
 		var did bool
@@ -82,6 +86,9 @@ func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rende
 
 func transition(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured) (changed bool, notes []string, err error) {
 	if merged, ok := takeOverControllerFields(live); ok {
+		for _, field := range takenOverRemovals(live, rendered, nil) {
+			notes = append(notes, "removes "+field+", which the controller applied")
+		}
 		live, err = mergePatch(ctx, resources, live, map[string]any{"metadata": map[string]any{"managedFields": merged}})
 		if err != nil {
 			return false, nil, fmt.Errorf("taking over the fields the controller applied: %w", err)
@@ -97,7 +104,7 @@ func transition(ctx context.Context, resources dynamic.ResourceInterface, render
 		if err != nil {
 			return changed, nil, fmt.Errorf("removing %s from the Secret: %w", strings.Join(keys, ", "), err)
 		}
-		changed, notes = true, removedKeyNotes(keys, false)
+		changed, notes = true, append(notes, removedKeyNotes(keys, false)...)
 	}
 	if handover, ok := KeptReplicas(live, rendered); ok {
 		data, err := json.Marshal(handover.Apply)

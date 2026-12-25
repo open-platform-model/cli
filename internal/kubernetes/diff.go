@@ -423,6 +423,9 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 		var notes []string
 		if diffOpts.FieldManager != "" {
 			notes = removedKeyNotes(RemovedSecretKeys(live, res), true)
+			for _, field := range takenOverRemovals(live, res, nil) {
+				notes = append(notes, "would remove "+field+", which the controller applied")
+			}
 		}
 
 		diffOutput, refused, err := compareLive(ctx, client, comparer, res, live, diffOpts.FieldManager, result)
@@ -582,6 +585,7 @@ func maskSecret(before, after *unstructured.Unstructured) {
 // applyTransitions makes the dry run of an apply say what the apply does
 // around it: the Secret keys it removes first, and the replica count it keeps.
 func applyTransitions(applied, live, rendered *unstructured.Unstructured) {
+	takenOverRemovals(live, rendered, applied)
 	for _, key := range RemovedSecretKeys(live, rendered) {
 		unstructured.RemoveNestedField(applied.Object, "data", key)
 	}

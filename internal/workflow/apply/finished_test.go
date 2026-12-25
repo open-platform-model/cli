@@ -25,7 +25,8 @@ func TestWithoutFinishedTasks(t *testing.T) {
 	}
 	run := func(rec *inventory.Record, digest string) int {
 		cluster := newApplyCluster()
-		return len(WithoutFinishedTasks(context.Background(), cluster.client, []*unstructured.Unstructured{job}, rec, digest, output.InstanceLogger("demo")))
+		kept, _ := WithoutFinishedTasks(context.Background(), cluster.client, []*unstructured.Unstructured{job}, rec, digest, output.InstanceLogger("demo"))
+		return len(kept)
 	}
 
 	assert.Equal(t, 0, run(rec, "sha256:a"))

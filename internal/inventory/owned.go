@@ -12,13 +12,6 @@ import (
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
-func firstOf(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-	return values[0]
-}
-
 // OwnedStale is the stale entries that are still the instance's, in input
 // order: what the delete verdict of a prune would delete, the protected kinds
 // and claims that are the instance's too, and every entry that could not be
@@ -41,7 +34,9 @@ func OwnedStale(ctx context.Context, client *kubernetes.Client, stale []k8sinven
 			continue
 		}
 		if err == nil {
-			kubernetes.AsOwnedBy(live, firstOf(also), instanceUUID)
+			for _, id := range also {
+				kubernetes.AsOwnedBy(live, id, instanceUUID)
+			}
 			// The object is named without its kind, so that the protection of
 			// the kind does not answer before its ownership is judged.
 			object := ownership.Object{Namespace: e.Namespace, Name: e.Name}
