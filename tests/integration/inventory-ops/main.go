@@ -148,7 +148,7 @@ func main() {
 		InventoryRecordExists: readInv67 != nil,
 	})
 	check("deleting with inventory for 6.7", err)
-	check("deleting ModuleInstance CR for 6.7", inventory.DeleteCR(ctx, client, instanceName, namespace))
+	check("deleting ModuleInstance CR for 6.7", inventory.DeleteCR(ctx, client, instanceName, namespace, ""))
 
 	// Only cm-a and svc-a should be deleted (not auto-generated Endpoints).
 	if deleteResult67.Deleted != 2 {
@@ -399,7 +399,7 @@ func cleanup(ctx context.Context, client *kubernetes.Client) {
 		_ = client.ResourceClient(serviceGVR, namespace).Delete(ctx, name, metav1.DeleteOptions{})
 		waitForServiceDeleted(ctx, client, name)
 	}
-	_ = inventory.DeleteCR(ctx, client, instanceName, namespace)
+	_ = inventory.DeleteCR(ctx, client, instanceName, namespace, "")
 	waitForCRDeleted(ctx, client, instanceName, namespace)
 }
 

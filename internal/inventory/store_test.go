@@ -146,13 +146,13 @@ func TestFindRecordByInstanceUUID(t *testing.T) {
 func TestDeleteCR_NotFoundIsSuccess(t *testing.T) {
 	ctx := context.Background()
 	client := newDynamicClient()
-	require.NoError(t, DeleteCR(ctx, client, "missing", "demo"))
+	require.NoError(t, DeleteCR(ctx, client, "missing", "demo", ""))
 }
 
 func TestDeleteCR_RemovesExisting(t *testing.T) {
 	ctx := context.Background()
 	client := newDynamicClient(moduleInstanceObj("a", "uuid-a"))
-	require.NoError(t, DeleteCR(ctx, client, "a", "demo"))
+	require.NoError(t, DeleteCR(ctx, client, "a", "demo", ""))
 	rec, err := GetRecord(ctx, client, "a", "demo")
 	require.NoError(t, err)
 	assert.Nil(t, rec)

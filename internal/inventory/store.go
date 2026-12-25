@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -125,6 +126,17 @@ type SpecInput struct {
 // This is the single writer for the CLI-owned spec. Targeted single-field
 // variants are not possible with this field manager — see SpecInput.
 func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (int64, error) {
+	rec, err := ApplySpecRecord(ctx, client, in)
+	if err != nil {
+		return 0, err
+	}
+	return rec.Generation, nil
+}
+
+// ApplySpecRecord is ApplySpec that returns the record as the API server holds
+// it after the write. Its status is what the cluster holds, so a caller sees
+// there whether another command wrote the inventory since it read the record.
+func ApplySpecRecord(ctx context.Context, client *kubernetes.Client, in SpecInput) (*Record, error) {
 	spec := map[string]any{
 		"module": moduleRef(in.ModulePath, in.ModuleVersion),
 	}
@@ -151,10 +163,10 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 		var err error
 		values, err = jsonNormalizeMap(in.Values)
 		if err != nil {
-			return 0, fmt.Errorf("normalizing spec.values for ModuleInstance %q: %w", in.Name, err)
+			return nil, fmt.Errorf("normalizing spec.values for ModuleInstance %q: %w", in.Name, err)
 		}
 		if err := unstructured.SetNestedMap(obj.Object, values, "spec", "values"); err != nil {
-			return 0, fmt.Errorf("setting spec.values for ModuleInstance %q: %w", in.Name, err)
+			return nil, fmt.Errorf("setting spec.values for ModuleInstance %q: %w", in.Name, err)
 		}
 	}
 
@@ -164,7 +176,7 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 
 	applied, err := ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	// The same merge stores an empty map nested in the values as null when
 	// the map had keys before. Applying the same document again restores it.
@@ -172,12 +184,12 @@ func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (in
 		stored, _, _ := unstructured.NestedFieldNoCopy(applied.Object, "spec", "values") //nolint:errcheck // a missing field differs below
 		if !reflect.DeepEqual(stored, any(values)) {
 			if applied, err = ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace); err != nil {
-				return 0, err
+				return nil, err
 			}
 		}
 	}
 	output.Debug("applied ModuleInstance spec", "name", in.Name, "namespace", in.Namespace, "owner", in.Owner)
-	return applied.GetGeneration(), nil
+	return recordFromUnstructured(applied), nil
 }
 
 // holdsEmptyMap reports whether a map nested in v, at any depth of maps, has
@@ -212,8 +224,11 @@ func specAnnotations(in SpecInput) map[string]string {
 // The CLI never writes conditions, observedGeneration, lastAttempted*,
 // failureCounters, history, or nextRetryAt (enhancement 0006).
 type StatusInput struct {
-	Name                    string
-	Namespace               string
+	Name      string
+	Namespace string
+	// ResourceVersion, when set, makes the write fail with a Conflict if the
+	// CR changed since it had that version.
+	ResourceVersion         string
 	Inventory               Inventory
 	InstanceUUID            string
 	PreviousInstanceUUID    string
@@ -265,6 +280,9 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 		},
 		"status": status,
 	}}
+	if in.ResourceVersion != "" {
+		obj.SetResourceVersion(in.ResourceVersion)
+	}
 
 	if err := ssaApply(ctx, client, obj, in.Name, in.Namespace, "status"); err != nil {
 		return err
@@ -274,14 +292,51 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 }
 
 // DeleteCR deletes the ModuleInstance CR. NotFound is treated as success
-// (idempotent delete).
-func DeleteCR(ctx context.Context, client *kubernetes.Client, name, namespace string) error {
-	err := client.ResourceClient(ModuleInstanceGVR, namespace).Delete(ctx, name, metav1.DeleteOptions{})
+// (idempotent delete). With a resourceVersion the delete fails with a Conflict
+// when the CR changed since it had that version; "" deletes it as it is.
+func DeleteCR(ctx context.Context, client *kubernetes.Client, name, namespace, resourceVersion string) error {
+	opts := metav1.DeleteOptions{}
+	if resourceVersion != "" {
+		opts.Preconditions = &metav1.Preconditions{ResourceVersion: &resourceVersion}
+	}
+	err := client.ResourceClient(ModuleInstanceGVR, namespace).Delete(ctx, name, opts)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("deleting ModuleInstance %q: %w", name, err)
 	}
 	output.Debug("deleted ModuleInstance CR", "name", name, "namespace", namespace)
 	return nil
+}
+
+// ErrRecordChanged reports that another command wrote the inventory of the
+// record while this one ran.
+var ErrRecordChanged = errors.New("another opm command changed the record while this one ran")
+
+// deleteAttempts bounds how often DeleteUnchanged reads a record again that
+// changed in fields other than the inventory.
+const deleteAttempts = 5
+
+// DeleteUnchanged deletes the ModuleInstance CR that rec was read from, unless
+// another command wrote its inventory since: then the CR stays, because it can
+// list objects the caller never saw, and the error is ErrRecordChanged.
+// NotFound is treated as success.
+func DeleteUnchanged(ctx context.Context, client *kubernetes.Client, rec *Record) error {
+	resourceVersion := rec.ResourceVersion
+	for attempt := 1; ; attempt++ {
+		err := DeleteCR(ctx, client, rec.Name, rec.Namespace, resourceVersion)
+		if err == nil || !apierrors.IsConflict(err) || attempt == deleteAttempts {
+			return err
+		}
+		current, err := GetRecord(ctx, client, rec.Name, rec.Namespace)
+		switch {
+		case err != nil:
+			return err
+		case current == nil:
+			return nil
+		case current.ChangedSince(rec):
+			return fmt.Errorf("deleting ModuleInstance %q: %w", rec.Name, ErrRecordChanged)
+		}
+		resourceVersion = current.ResourceVersion
+	}
 }
 
 func ssaApply(ctx context.Context, client *kubernetes.Client, obj *unstructured.Unstructured, name, namespace string, subresources ...string) error {
@@ -314,6 +369,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		Name:                    obj.GetName(),
 		Namespace:               obj.GetNamespace(),
 		UID:                     string(obj.GetUID()),
+		ResourceVersion:         obj.GetResourceVersion(),
 		LastAppliedVersion:      nestedString(obj.Object, "status", "lastAppliedVersion"),
 		Owner:                   nestedString(obj.Object, "spec", "owner"),
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),

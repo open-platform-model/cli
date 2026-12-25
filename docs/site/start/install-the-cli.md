@@ -178,6 +178,12 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.3.1
+
+**Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.
+
+An older version can have left such a resource. To find it, compare the output of `opm instance tree <name>` with the resources that carry the label `module-instance.opmodel.dev/name=<name>`. Delete with `kubectl` what the tree does not list and you no longer need.
+
 ### 1.3.0
 
 No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.

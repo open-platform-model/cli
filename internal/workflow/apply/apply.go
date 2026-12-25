@@ -15,7 +15,10 @@ import (
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -394,8 +397,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 
 		writeCtx, cancel := recordContext(ctx)
 		defer cancel()
-		if err := WriteInstanceRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, instanceLog); err != nil {
+		mixed, err := WriteInstanceRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, instanceLog)
+		if err != nil {
 			return err
+		}
+		if mixed {
+			err := fmt.Errorf("another opm command changed instance %q in namespace %q while this apply ran, so the cluster can hold a mix of both\n"+
+				"The resources of both are recorded. Run the apply you want to keep again, on its own", name, namespace)
+			instanceLog.Error(err.Error())
+			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 		}
 
 		if len(notPruned) > 0 {
@@ -705,10 +715,19 @@ func unreadableRecordError(name, namespace string, cause error, nothingChanged b
 }
 
 // WriteInstanceRecord writes the ModuleInstance CR spec, then its status subset
-// on the status subresource.
-func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, instanceLog *log.Logger) error {
+// on the status subresource. mixed reports that another command applied another
+// render since prevRecord was read; see writeRecord.
+func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, instanceLog *log.Logger) (mixed bool, err error) {
 	return writeRecord(ctx, req, prevRecord, currentEntries, manifestDigest, false, instanceLog)
 }
+
+// recordBackoff spaces the attempts to write a record that another command
+// writes at the same moment.
+var recordBackoff = wait.Backoff{Steps: 8, Duration: 10 * time.Millisecond, Factor: 2, Jitter: 1}
+
+// errStatusRaced marks a status write that failed because the record was
+// written or deleted after this apply wrote the spec.
+var errStatusRaced = errors.New("the record changed during the write")
 
 // writeRecord is WriteInstanceRecord. partial marks the record of an apply
 // that did not finish: it claims no digest of a full apply, keeps the time of
@@ -716,38 +735,99 @@ func WriteInstanceRecord(ctx context.Context, req Request, prevRecord *inventory
 // unfinished apply, or one that lists objects beyond the render, also keeps
 // the earlier identity of the instance, so that prune and delete accept the
 // objects that still carry it.
-func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) error {
+//
+// The status write carries the resourceVersion the spec write returned, so it
+// never replaces an inventory this apply has not seen. When another command
+// wrote the inventory since prevRecord was read, the record becomes the union
+// of both, so that no object is left out. If the other command applied another
+// render, the record is also one of an unfinished apply, and mixed is true.
+func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) (mixed bool, err error) {
 	result := req.Result
-	name := result.Instance.Name
-	namespace := result.Instance.Namespace
-	instanceID := result.Instance.UUID
+	modulePath, moduleVersion := workflowrender.CanonicalModuleRef(result.Module)
+	if req.omitRequiredContracts && len(result.RequiredContracts) > 0 {
+		instanceLog.Warn("the ModuleInstance CRD has no status.requiredContracts, so the contracts this instance requires are not recorded " +
+			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
+	}
 
+	err = retry.OnError(recordBackoff, func(err error) bool {
+		return errors.Is(err, errStatusRaced) && ctx.Err() == nil
+	}, func() error {
+		current, err := inventory.ApplySpecRecord(ctx, req.K8sClient, inventory.SpecInput{
+			Name:             result.Instance.Name,
+			Namespace:        result.Instance.Namespace,
+			Owner:            inventory.OwnerCLI,
+			ModulePath:       modulePath,
+			ModuleVersion:    moduleVersion,
+			Values:           result.Values,
+			SourceLocal:      result.SourceLocal,
+			SkippedContracts: SkippedContracts(result),
+		})
+		if err != nil {
+			instanceLog.Warn("failed to write ModuleInstance spec", "error", err)
+			return err
+		}
+
+		var in inventory.StatusInput
+		in, mixed = statusOver(req, prevRecord, current, currentEntries, manifestDigest, partial)
+
+		err = inventory.ApplyStatus(ctx, req.K8sClient, in)
+		switch {
+		case err == nil:
+			output.Debug("inventory written to ModuleInstance CR", "revision", in.Inventory.Revision)
+			return nil
+		case apierrors.IsConflict(err) || apierrors.IsNotFound(err):
+			output.Debug("the ModuleInstance changed during the write, trying again", "error", err)
+			return fmt.Errorf("%w: %w", errStatusRaced, err)
+		}
+		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, errStatusRaced) {
+			instanceLog.Warn("failed to write ModuleInstance status", "error", err)
+		}
+		return false, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
+	}
+	return mixed, nil
+}
+
+// statusOver is the status document to write over current, the record as the
+// cluster holds it, for an apply that read prevRecord at its start. It holds
+// what current lists too when another command wrote the inventory in between;
+// mixed reports that the other command applied another render.
+func statusOver(req Request, prevRecord, current *inventory.Record, entries []k8sinventory.Entry, manifestDigest string, partial bool) (in inventory.StatusInput, mixed bool) {
+	if !current.ChangedSince(prevRecord) {
+		in = recordStatus(req, prevRecord, entries, manifestDigest, partial)
+		in.ResourceVersion = current.ResourceVersion
+		return in, false
+	}
+	mixed = manifestDigest == "" || current.LastAppliedRenderDigest != manifestDigest
+	union, _ := mergeEntries(current.Inventory.Entries, entries)
+	in = recordStatus(req, current, union, manifestDigest, partial || mixed)
+	if in.PreviousInstanceUUID == "" && !req.omitPreviousIdentity {
+		// The other command's record may not name the identity that the
+		// objects this apply kept still carry.
+		in.PreviousInstanceUUID = unsettledIdentity(prevRecord, in.InstanceUUID)
+	}
+	in.ResourceVersion = current.ResourceVersion
+	return in, mixed
+}
+
+// recordStatus is the status document of a record that follows prevRecord and
+// lists entries; writeRecord says what partial changes.
+func recordStatus(req Request, prevRecord *inventory.Record, entries []k8sinventory.Entry, manifestDigest string, partial bool) inventory.StatusInput {
+	result := req.Result
 	modulePath, moduleVersion := workflowrender.CanonicalModuleRef(result.Module)
 	sent, _ := withoutRegistrations(result.Resources)
 
-	if _, err := inventory.ApplySpec(ctx, req.K8sClient, inventory.SpecInput{
-		Name:             name,
-		Namespace:        namespace,
-		Owner:            inventory.OwnerCLI,
-		ModulePath:       modulePath,
-		ModuleVersion:    moduleVersion,
-		Values:           result.Values,
-		SourceLocal:      result.SourceLocal,
-		SkippedContracts: SkippedContracts(result),
-	}); err != nil {
-		instanceLog.Warn("failed to write ModuleInstance spec", "error", err)
-		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
-	}
-
-	revision := nextRevision(prevRecord)
-	statusInput := inventory.StatusInput{
-		Name:      name,
-		Namespace: namespace,
+	in := inventory.StatusInput{
+		Name:      result.Instance.Name,
+		Namespace: result.Instance.Namespace,
 		Inventory: inventory.Inventory{
-			Revision: revision,
-			Digest:   k8sinventory.Digest(currentEntries),
-			Count:    len(currentEntries),
-			Entries:  currentEntries,
+			Revision: nextRevision(prevRecord),
+			Digest:   k8sinventory.Digest(entries),
+			Count:    len(entries),
+			Entries:  entries,
 		},
 		InstanceUUID:            inventory.ExtractInstanceUUID(sent),
 		LastAppliedRenderDigest: manifestDigest,
@@ -755,49 +835,39 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		LastAppliedConfigDigest: valuesDigest(result.Values),
 		LastAppliedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
-	if statusInput.InstanceUUID == "" {
-		statusInput.InstanceUUID = instanceID
+	if in.InstanceUUID == "" {
+		in.InstanceUUID = result.Instance.UUID
 	}
-	switch {
-	case !req.omitRequiredContracts:
-		statusInput.RequiredContracts = append([]string{}, result.RequiredContracts...)
-	case len(result.RequiredContracts) > 0:
-		instanceLog.Warn("the ModuleInstance CRD has no status.requiredContracts, so the contracts this instance requires are not recorded " +
-			"and it is not counted when a provider is upgraded or removed; run 'opm controller install --crds-only'")
+	if !req.omitRequiredContracts {
+		in.RequiredContracts = append([]string{}, result.RequiredContracts...)
 	}
 
 	if partial {
-		statusInput.LastAppliedRenderDigest = ""
-		statusInput.LastAppliedSourceDigest = ""
-		statusInput.LastAppliedConfigDigest = ""
-		statusInput.ClearDigests = true
-		statusInput.LastAppliedAt = ""
+		in.LastAppliedRenderDigest = ""
+		in.LastAppliedSourceDigest = ""
+		in.LastAppliedConfigDigest = ""
+		in.ClearDigests = true
+		in.LastAppliedAt = ""
 		if prevRecord != nil {
-			statusInput.LastAppliedAt = prevRecord.LastAppliedAt
-			if statusInput.RequiredContracts != nil {
-				statusInput.RequiredContracts = unionStrings(prevRecord.RequiredContracts, statusInput.RequiredContracts)
+			in.LastAppliedAt = prevRecord.LastAppliedAt
+			if in.RequiredContracts != nil {
+				in.RequiredContracts = unionStrings(prevRecord.RequiredContracts, in.RequiredContracts)
 			}
 		}
 	}
 
-	if partial || beyondRender(currentEntries, sent) {
-		switch other := unsettledIdentity(prevRecord, statusInput.InstanceUUID); {
+	if partial || beyondRender(entries, sent) {
+		switch other := unsettledIdentity(prevRecord, in.InstanceUUID); {
 		case other == "":
 		case req.omitPreviousIdentity:
 			// The CRD has no status.previousInstanceUUID: the record keeps
 			// the earlier identity alone.
-			statusInput.InstanceUUID = other
+			in.InstanceUUID = other
 		default:
-			statusInput.PreviousInstanceUUID = other
+			in.PreviousInstanceUUID = other
 		}
 	}
-
-	if err := inventory.ApplyStatus(ctx, req.K8sClient, statusInput); err != nil {
-		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
-		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
-	}
-	output.Debug("inventory written to ModuleInstance CR", "revision", revision)
-	return nil
+	return in
 }
 
 // beyondRender reports whether entries lists an object the render does not.

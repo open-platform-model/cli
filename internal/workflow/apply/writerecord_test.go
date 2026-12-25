@@ -84,7 +84,7 @@ func TestWriteInstanceRecord_StatusFailureFailsTheWrite(t *testing.T) {
 	}
 	currentEntries := []k8sinventory.Entry{{Kind: "ConfigMap", Name: "cm-a", Namespace: namespace}}
 
-	err := WriteInstanceRecord(ctx, req, nil, currentEntries, "sha256:deadbeef", req.Log)
+	_, err := WriteInstanceRecord(ctx, req, nil, currentEntries, "sha256:deadbeef", req.Log)
 	require.Error(t, err, "a failed status write must fail the record write")
 
 	// The spec write that preceded the failure carried the canonical module
@@ -123,7 +123,7 @@ func TestWriteInstanceRecord_RecordsSkippedContracts(t *testing.T) {
 		}
 		// The status write fails by design of the fake; the spec write
 		// before it is what this test reads.
-		_ = WriteInstanceRecord(context.Background(), req, nil, nil, "sha256:x", req.Log)
+		_, _ = WriteInstanceRecord(context.Background(), req, nil, nil, "sha256:x", req.Log)
 		require.NotNil(t, specPatch, "the spec apply must have been issued")
 		var applied struct {
 			Metadata struct {
@@ -198,7 +198,8 @@ func TestWriteInstanceRecord_StoresTheLibraryInventoryDigest(t *testing.T) {
 		K8sClient: client,
 		Log:       output.InstanceLogger("digest-test"),
 	}
-	require.NoError(t, WriteInstanceRecord(context.Background(), req, nil, entries, "sha256:render", req.Log))
+	_, err := WriteInstanceRecord(context.Background(), req, nil, entries, "sha256:render", req.Log)
+	require.NoError(t, err)
 	require.NotNil(t, statusPatch, "the status apply must have been issued")
 
 	var written struct {

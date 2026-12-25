@@ -53,28 +53,36 @@ func (p partialApply) record(ctx context.Context) recordState {
 	if p.result == nil || p.req.Result.Instance.UUID == "" || len(p.result.Objects) == 0 {
 		return recordUntouched
 	}
-	entries := append([]k8sinventory.Entry{}, p.prevEntries...)
-	changed := p.result.Created+p.result.Configured > 0
-	for _, applied := range CurrentInventoryEntries(p.result.Objects) {
-		i := slices.IndexFunc(entries, func(e k8sinventory.Entry) bool { return k8sinventory.SameObject(e, applied) })
-		if i < 0 {
-			entries = append(entries, applied)
-			changed = true
-			continue
-		}
-		entries[i] = applied
-	}
-	if !changed {
+	entries, added := mergeEntries(p.prevEntries, CurrentInventoryEntries(p.result.Objects))
+	if !added && p.result.Created+p.result.Configured == 0 {
 		return recordUntouched
 	}
 
 	writeCtx, cancel := recordContext(ctx)
 	defer cancel()
-	if err := writeRecord(writeCtx, p.req, p.prevRecord, entries, p.digest, true, p.log); err != nil {
+	// Whether another command wrote the record too makes no difference to the
+	// caller: this apply fails and asks for another run already.
+	if _, err := writeRecord(writeCtx, p.req, p.prevRecord, entries, p.digest, true, p.log); err != nil {
 		p.log.Error("the applied resources are not recorded, so status and delete do not see them; fix the cause and run apply again", "error", err)
 		return recordFailed
 	}
 	return recordWritten
+}
+
+// mergeEntries is the union of recorded and applied, each object once, in the
+// form applied gives it. added reports an object that recorded does not hold.
+func mergeEntries(recorded, applied []k8sinventory.Entry) (merged []k8sinventory.Entry, added bool) {
+	merged = append([]k8sinventory.Entry{}, recorded...)
+	for _, a := range applied {
+		i := slices.IndexFunc(merged, func(e k8sinventory.Entry) bool { return k8sinventory.SameObject(e, a) })
+		if i < 0 {
+			merged = append(merged, a)
+			added = true
+			continue
+		}
+		merged[i] = a
+	}
+	return merged, added
 }
 
 // outcome words what was applied and recorded.

@@ -427,7 +427,7 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		}
 	}
 
-	if err := inventory.DeleteCR(ctx, k8sClient, inv.Name, inv.Namespace); err != nil {
+	if err := inventory.DeleteCR(ctx, k8sClient, inv.Name, inv.Namespace, ""); err != nil {
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 
@@ -487,8 +487,13 @@ func executeInstanceDelete(ctx context.Context, k8sClient *kubernetes.Client, rs
 		if errors.As(err, &recordErr) {
 			instanceLog.Error(fmt.Sprintf("the tracked resources of ModuleInstance %s/%s were deleted, but the record remains",
 				recordErr.Namespace, recordErr.Name), "error", recordErr.Err)
-			output.Details("The ModuleInstance still lists resources that are gone.\n" +
-				"Fix the cause (for example missing RBAC) and re-run; re-running is safe.")
+			if errors.Is(err, inventory.ErrRecordChanged) {
+				output.Details("The record can list resources that this delete did not see.\n" +
+					"Run the delete again when no other opm command runs on the instance.")
+			} else {
+				output.Details("The ModuleInstance still lists resources that are gone.\n" +
+					"Fix the cause (for example missing RBAC) and re-run; re-running is safe.")
+			}
 		}
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
