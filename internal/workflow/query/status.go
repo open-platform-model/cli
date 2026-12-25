@@ -72,6 +72,7 @@ func ResolveInventory(
 		}
 		notFound := &kubernetes.InstanceNotFoundError{Name: name, Namespace: namespace}
 		instanceLog.Error("instance not found", "name", name, "namespace", namespace)
+		explainPackage(ctx, client, rsf, namespace, instanceLog)
 		err = &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: notFound, Printed: true}
 		return nil, nil, nil, nil, err
 	}
@@ -88,6 +89,25 @@ func ResolveInventory(
 	}
 
 	return inv, live, missing, unreadable, nil
+}
+
+// explainPackage says that a ModulePackage installs what was not found as a
+// ModuleInstance, when one does: an app that Flux installs has no
+// ModuleInstance.
+func explainPackage(ctx context.Context, client *kubernetes.Client, rsf *cmdutil.InstanceSelectorFlags, namespace string, instanceLog *log.Logger) {
+	var packages []string
+	if rsf.InstanceName != "" {
+		packages = inventory.PackagesByInstanceName(ctx, client, namespace, rsf.InstanceName)
+	} else {
+		var err error
+		if packages, err = inventory.PackagesOfInstance(ctx, client, namespace, rsf.InstanceID); err != nil {
+			instanceLog.Debug("ModulePackages not checked", "namespace", namespace, "error", err)
+		}
+	}
+	for _, p := range packages {
+		instanceLog.Error(fmt.Sprintf("it is installed by ModulePackage %s/%s, from a Flux source, and has no ModuleInstance; "+
+			"change it at that source, and see it with: kubectl get modulepackage %s -n %s -o yaml", namespace, p, p, namespace))
+	}
 }
 
 // WarnUnreadable logs one warning per tracked resource that could not be read,

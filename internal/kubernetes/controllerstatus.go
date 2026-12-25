@@ -9,6 +9,10 @@ import (
 // present spec of the instance.
 const waitingForController = "waiting for the controller to reconcile the latest change"
 
+// conditionDrifted is the condition the controller sets when the cluster
+// differs from what it applied.
+const conditionDrifted = "Drifted"
+
 // UnfinishedApply is what status says of an instance whose last apply by the
 // CLI did not finish.
 const UnfinishedApply = "the last apply did not finish; run 'opm instance apply' again"
@@ -84,7 +88,16 @@ func headerVersion(result *StatusResult) string {
 // writeControllerVerdict adds the reason of a verdict that is not Ready, and
 // the conditions, to the status header.
 func writeControllerVerdict(sb *strings.Builder, c *ControllerStatus) {
-	if c == nil || c.OK() {
+	if c == nil {
+		return
+	}
+	if c.OK() {
+		// Drift does not take Ready away, and the message names the objects.
+		for _, cond := range c.Conditions {
+			if cond.Type == conditionDrifted && cond.Status == conditionStatusTrue && !cond.Stale {
+				fmt.Fprintf(sb, "Drifted:    %s\n", cond.Message)
+			}
+		}
 		return
 	}
 	fmt.Fprintf(sb, "Reason:     %s\n", c.Summary())
