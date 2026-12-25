@@ -42,7 +42,7 @@ func clusterWith(forbidden string, namespaces ...string) *kubernetes.Client {
 		}})
 	}
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"}, objs...)
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"}, objs...)
 	fake.PrependReactor("get", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.GetNamespace() == forbidden {
 			return true, nil, apierrors.NewForbidden(inventory.ModuleInstanceGVR.GroupResource(), "web", errors.New("no"))

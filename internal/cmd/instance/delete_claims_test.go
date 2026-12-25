@@ -68,7 +68,7 @@ func newClaimScenario() *claimScenario {
 		}}},
 	}}
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
 		cm.DeepCopy(), claim.DeepCopy(), mi.DeepCopy())
 	return &claimScenario{
 		fake:   fake,
@@ -272,6 +272,8 @@ func (s *claimScenario) controllerManaged(t *testing.T, prune bool, dataPolicy s
 	obj := mi.(*unstructured.Unstructured)
 	require.NoError(t, unstructured.SetNestedField(obj.Object, inventory.OwnerController, "spec", "owner"))
 	require.NoError(t, unstructured.SetNestedField(obj.Object, prune, "spec", "prune"))
+	// The controller has taken the instance over.
+	obj.SetFinalizers([]string{inventory.CleanupFinalizer})
 	if dataPolicy != "" {
 		require.NoError(t, unstructured.SetNestedField(obj.Object, dataPolicy, "spec", "dataPolicy"))
 	}
@@ -522,6 +524,7 @@ func TestControllerManagedDeletePrompt_UnknownPolicyIsQuoted(t *testing.T) {
 func controllerClaimRecord(dataPolicy string) *inventory.Record {
 	return &inventory.Record{
 		Name: "demo", Namespace: "apps", Owner: inventory.OwnerController, Prune: true, DataPolicy: dataPolicy,
+		Finalizers: []string{inventory.CleanupFinalizer},
 		Inventory: inventory.Inventory{Entries: []k8sinventory.Entry{
 			{Group: "apps", Kind: "Deployment", Namespace: "apps", Name: "web"},
 			{Kind: "PersistentVolumeClaim", Namespace: "apps", Name: "data"},
@@ -626,7 +629,9 @@ func TestReportControllerPrune_UndecidedSaysWhy(t *testing.T) {
 	rec := controllerClaimRecord("")
 	claims := controllerClaimsOf(rec, nil)
 	require.Equal(t, claimsUndecided, claims.fate())
-	out := captureOutput(t, func() { reportControllerPrune(rec, claims, output.InstanceLogger(rec.Name)) })
+	out := captureOutput(t, func() {
+		reportControllerPrune(context.Background(), emptyClusterClient(), rec, claims, output.InstanceLogger(rec.Name))
+	})
 	assert.Contains(t, out, "A controller without spec.dataPolicy, or older than its CRDs, deleted them")
 	assert.Contains(t, out, "could not read")
 	assert.Contains(t, out, "kubectl delete pvc data -n apps")

@@ -42,7 +42,10 @@ type Options struct {
 	// PersistentVolumeClaims like any other stale resource. When false, a
 	// stale claim is kept in the cluster and in the written inventory. It has
 	// no effect on a controller-managed instance, which only gets a warning.
-	DeleteData             bool
+	DeleteData bool
+	// Platform is the command's --platform, which the render used. A
+	// controller-managed instance only gets a warning.
+	Platform               string
 	SuccessUpToDateMessage string
 	SuccessAppliedMessage  string
 
@@ -155,6 +158,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// resource applies that a controller-owned instance would never receive.
 	// --dry-run is server-side, so the client is connected and this read is safe.
 	nothingChanged := !req.Options.AfterCallerWrites
+
+	// A ModulePackage with the same identity already installs this instance.
+	// A missing namespace holds no package.
+	if !createNamespace {
+		if err := refuseSecondOwner(ctx, req, nothingChanged); err != nil {
+			return err
+		}
+	}
+
 	if dryRun && instanceID != "" && !createNamespace {
 		rec, err := inventory.GetRecord(ctx, req.K8sClient, name, namespace)
 		if err != nil {
