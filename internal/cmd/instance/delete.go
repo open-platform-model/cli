@@ -102,6 +102,12 @@ waits for it up to --timeout, and then refuses with exit code 2 and deletes
 nothing. After the cleanup, only resources that are gone are counted as pruned;
 each other one is listed.
 
+After spec.owner was set to cli, an apply that the controller began before the
+change may still be adding objects. Delete therefore waits, when a controller
+runs, until the controller has acknowledged the change, and only then reads the
+list of objects. For an instance the controller had taken over it waits up to
+--timeout and then deletes nothing; for any other it waits 10 seconds at most.
+
 Deleting an instance that deploys the controller (the instance opm-controller in
 opm-system, any instance of the controller module, or one whose
 inventory holds the controller's CRDs) is refused in two cases, dry runs
@@ -166,7 +172,7 @@ Examples:
 	c.Flags().BoolVar(&waitFlag, "wait", false,
 		"Wait until every resource this run deleted is gone before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
-		"Bound on the --wait wait, and on each of the two waits of a controller-managed instance: for the controller to take it over, and for its cleanup")
+		"Bound on the --wait wait, on the wait after a change of owner, and on each of the two waits of a controller-managed instance: for the controller to take it over, and for its cleanup")
 
 	return c
 }
@@ -224,6 +230,14 @@ func runInstanceDelete(ctx context.Context, identifier string, cfg *config.Globa
 // refuse the delete: nobody is asked about their data for a delete that the
 // command then refuses.
 func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cmdutil.InstanceSelectorFlags, namespace string, flags deleteFlags, in io.Reader, instanceLog *log.Logger) error {
+	// The list of objects is read only when no apply of the controller can
+	// still add to it. A dry run deletes nothing and does not wait.
+	if !flags.DryRun {
+		if err := awaitHandover(ctx, k8sClient, rsf, namespace, flags.Timeout, instanceLog); err != nil {
+			return err
+		}
+	}
+
 	inv, liveResources, _, unreadable, err := query.ResolveInventory(ctx, k8sClient, rsf, namespace, instanceLog)
 	if err != nil {
 		return err
@@ -254,6 +268,29 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	}
 
 	return deleteResolvedInstance(ctx, k8sClient, rsf, namespace, inv, liveResources, unreadable, confirm, flags, instanceLog)
+}
+
+// awaitHandover waits, for an instance the CLI owns, until the controller has
+// seen that it is not its to apply.
+func awaitHandover(ctx context.Context, k8sClient *kubernetes.Client, rsf *cmdutil.InstanceSelectorFlags, namespace string,
+	timeout time.Duration, instanceLog *log.Logger,
+) error {
+	read := func(ctx context.Context) (*inventory.Record, error) {
+		if rsf.InstanceID != "" {
+			return inventory.FindRecordByInstanceUUID(ctx, k8sClient, namespace, rsf.InstanceID)
+		}
+		return inventory.GetRecord(ctx, k8sClient, rsf.InstanceName, namespace)
+	}
+	warning, err := inventory.AwaitHandover(ctx, k8sClient, read, timeout, func() {
+		instanceLog.Info("waiting for the controller to see that it no longer applies this instance")
+	})
+	if err != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+	}
+	if warning != "" {
+		instanceLog.Warn(warning)
+	}
+	return nil
 }
 
 // confirmFunc asks whether the delete goes ahead. It is called once, after
