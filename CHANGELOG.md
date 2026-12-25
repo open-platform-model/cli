@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.0](https://github.com/open-platform-model/cli/compare/v1.3.1...v1.4.0) (2026-12-25)
+
+
+### Features
+
+* **apply:** ask the cluster about every object before writing ([#548](https://github.com/open-platform-model/cli/issues/548)) ([01eee4e](https://github.com/open-platform-model/cli/commit/01eee4e3809dbda533565e3ca4935b3905736a1f))
+* **cmd:** never delete or replace files that opm did not write ([#546](https://github.com/open-platform-model/cli/issues/546)) ([3b624e2](https://github.com/open-platform-model/cli/commit/3b624e2eeb73dd4eb89b71825f04939b626d7868))
+
+
+### Bug Fixes
+
+* **cmd:** report only what is true and remove nothing early ([#549](https://github.com/open-platform-model/cli/issues/549)) ([646b1ed](https://github.com/open-platform-model/cli/commit/646b1ed117a38666f4e28d7a52f968c6a85118fd))
+* **deps:** bump opm-controller to v1.3.0 and its module to v1.3.0 ([#551](https://github.com/open-platform-model/cli/issues/551)) ([18ce721](https://github.com/open-platform-model/cli/commit/18ce721d92ce908b2d6d3f88d3423985b51fe8c6))
+
 ## [1.3.1](https://github.com/open-platform-model/cli/compare/v1.3.0...v1.3.1) (2026-12-25)
 
 
