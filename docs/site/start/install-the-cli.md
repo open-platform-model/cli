@@ -180,6 +180,10 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.4.0
 
+**`opm controller install` now installs controller 1.3.0.** Read its [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first: a finished task that changed is replaced, keys and fields that a module no longer renders are removed, and a second owner of an instance is refused.
+
+**The order of an upgrade:** first `opm`, then the controller, and the catalog 4.10.0 last.
+
 **Commands on a controller-managed instance are stricter.** Check scripts that apply or delete such an instance.
 
 - `opm instance delete` of an instance with `spec.prune` now waits for the controller to take the instance over. Before, a delete right after a hand-over removed only the `ModuleInstance`, said that the controller pruned the resources, and left them running. If the controller does not take over within `--timeout`, the command exits 2 and deletes nothing. To look for leftovers of an earlier delete, use the label `module-instance.opmodel.dev/uuid`, as in the 1.3.1 note below.
