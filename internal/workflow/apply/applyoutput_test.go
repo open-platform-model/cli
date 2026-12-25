@@ -77,6 +77,19 @@ func TestExecute_ImmutableFieldIsOneShortLineWithTheCommand(t *testing.T) {
 	assert.Empty(t, cluster.deletes(), "apply never deletes it itself")
 }
 
+// A new StatefulSet with other disks starts on empty ones, so the line must
+// not carry the command that deletes the old one.
+func TestFixedFieldLine_TheDisksOfAStatefulSetAreNeverDeletedOnAdvice(t *testing.T) {
+	for _, fixed := range []string{"spec.volumeClaimTemplates", "spec.volumeClaimTemplates[0].spec", "spec"} {
+		line := fixedFieldLine("StatefulSet", "shop", "shop-db", fixed, "statefulset.apps")
+		assert.NotContains(t, line, "kubectl delete", line)
+		assert.Contains(t, line, "empty disk", line)
+		assert.Contains(t, line, "Move to catalog 5", line)
+	}
+	assert.Contains(t, fixedFieldLine("StatefulSet", "shop", "shop-db", "spec.selector", "statefulset.apps"),
+		"kubectl delete statefulset.apps shop-db -n shop", "the disks stay the same")
+}
+
 func TestExecute_PruneNamesWhatItRemovedAndTheClosingLineCountsIt(t *testing.T) {
 	withReleasedCLIVersion(t)
 	logBuf := captureLog(t)
