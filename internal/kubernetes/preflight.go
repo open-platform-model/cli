@@ -57,12 +57,16 @@ func Preflight(ctx context.Context, client *Client, resources []*unstructured.Un
 		return nil, 0, err
 	}
 
-	refused = &ApplyResult{}
+	refused = &ApplyResult{bringsWebhook: bringsWebhook(resources)}
 	all := append(append([]*unstructured.Unstructured(nil), definitions...), judged...)
 	for i, o := range append(outcomes, restOutcomes...) {
 		obj := all[i]
 		if o.fatal != nil {
 			return nil, 0, fmt.Errorf("checking %s/%s: %w", obj.GetKind(), obj.GetName(), o.fatal)
+		}
+		if o.unanswered && refused.NoVerdict(o.err) {
+			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", o.err)
+			continue
 		}
 		if o.err != nil {
 			refused.Errors = append(refused.Errors, resourceError{

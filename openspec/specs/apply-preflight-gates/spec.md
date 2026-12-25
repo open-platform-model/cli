@@ -238,12 +238,17 @@ When the dry run of the instance's own finished batch/v1 Job is refused only for
 
 ### Requirement: A check without an answer stops the apply
 
-When a dry run before the first write gets no response, a server error, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause.
+When a dry run before the first write gets no response, a server error of an app that brings no webhook, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause.
 
 #### Scenario: A failing admission webhook
 
 - **WHEN** the dry run of one object answers with a server error
 - **THEN** nothing is written, no Job is deleted and the command exits non-zero
+
+#### Scenario: The app brings the webhook
+
+- **WHEN** the render holds a webhook configuration, a CustomResourceDefinition with a conversion webhook or an APIService, and a dry run answers with a server error
+- **THEN** the apply goes on, and each removal waits for the turn of its own object
 
 ### Requirement: A Job is replaced only when the new one can follow
 

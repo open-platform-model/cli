@@ -48,7 +48,7 @@ func takeReplacements(ctx context.Context, client *kubernetes.Client, result *ku
 		if verdict == kubernetes.ReplaceFinished {
 			// The old Job goes only when the new one would be accepted.
 			probeErr := kubernetes.ProbeCreate(ctx, client, e.Object)
-			if probeErr == nil {
+			if probeErr == nil || result.NoVerdict(probeErr) {
 				replace = append(replace, live)
 				continue
 			}

@@ -77,6 +77,10 @@ type ApplyResult struct {
 	// again; they are part of Applied.
 	Replaced int
 
+	// bringsWebhook is set when the applied objects bring a service the API
+	// server calls; NoVerdict reads it.
+	bringsWebhook bool
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
@@ -145,7 +149,7 @@ type stageOutcome struct {
 // finishes, nothing further is sent, and ctx's error is returned with the
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
-	result := &ApplyResult{}
+	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
 	instanceLog := output.InstanceLogger(instanceName)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)

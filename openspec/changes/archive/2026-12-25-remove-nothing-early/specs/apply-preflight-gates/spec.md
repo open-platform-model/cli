@@ -2,7 +2,7 @@
 
 ### Requirement: A check without an answer stops the apply
 
-When a dry run before the first write gets no response, a server error, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause.
+When a dry run before the first write gets no response, a server error of an app that brings no webhook, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause.
 
 #### Scenario: A failing admission webhook
 
