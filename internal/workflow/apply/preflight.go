@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
@@ -26,28 +27,31 @@ func newNamespacesOf(create bool, namespace string) []string {
 // preflight stops the apply before the first write when the API server would
 // refuse one of resources, and names each refused object as the apply does.
 // It returns the finished tasks the apply replaces, whose refusal a new
-// object answers.
-func preflight(ctx context.Context, req Request, resources []*unstructured.Unstructured, newNamespaces, identities []string, nothingChanged bool) ([]*unstructured.Unstructured, error) {
+// object answers, and the unchanged tasks it leaves as they are.
+func preflight(ctx context.Context, req Request, resources []*unstructured.Unstructured, newNamespaces, identities []string,
+	prevRecord *inventory.Record, nothingChanged bool,
+) (replace, unchanged []*unstructured.Unstructured, err error) {
 	if len(resources) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	namespace := req.Result.Instance.Namespace
 	refused, sent, err := kubernetes.Preflight(ctx, req.K8sClient, resources, kubernetes.ApplyOptions{NewNamespaces: newNamespaces})
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
+		return nil, nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
-	replace, err := takeReplacements(ctx, req.K8sClient, refused, identities, req.Log)
+	unchanged = takeUnchangedTasks(refused, prevRecord, req.Result.RenderDigest)
+	replace, err = takeReplacements(ctx, req.K8sClient, refused, identities, req.Log)
 	if err != nil {
-		return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
+		return nil, nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
 	if len(refused.Errors) == 0 {
-		return replace, nil
+		return replace, unchanged, nil
 	}
 	logApplyErrors(refused, namespace, req.Log)
 	explainSelectors(ctx, req.K8sClient, refused, req.Log)
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
-	return nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
 }
 
 // explainSelectors adds, for each refused change of a selector that a changed

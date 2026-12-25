@@ -207,7 +207,7 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 	run, err := RunDeletion(ctx, client, plan, DeletionOptions{
 		DryRun:     opts.DryRun,
 		Unreadable: unreadable,
-		AlsoOwner:  opts.PreviousInstanceUUID,
+		AlsoOwners: []string{opts.PreviousInstanceUUID},
 		OnStep: func(step StepResult) {
 			if _, reported := unreadable[entryObject(step.Entry)]; reported {
 				return
