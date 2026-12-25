@@ -77,7 +77,7 @@ func TestRunModuleApply_UnpublishedPinExitsBeforeClusterConfig(t *testing.T) {
 	kf := &cmdutil.K8sFlags{Kubeconfig: filepath.Join(t.TempDir(), "missing-kubeconfig")}
 
 	err := runModuleApply([]string{"example.com/modules/web_app"}, cfg, &cmdutil.RenderFlags{}, kf, applyOpts{version: "9.9.9"})
-	requireExitCode(t, err, opmexit.ExitValidationError)
+	requireExitCode(t, err, opmexit.ExitNotFound)
 	assert.Contains(t, err.Error(), "no published version 9.9.9")
 }
 

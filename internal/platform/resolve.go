@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"cuelang.org/go/mod/modfile"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
 
@@ -169,6 +173,10 @@ var ErrClusterRead = errors.New("reading cluster Platform")
 // resolve.
 var ErrNoClusterPlatform = errors.New("no readable cluster Platform")
 
+// ErrClusterDenied marks, beside ErrNoClusterPlatform, a Platform that was
+// not read because the caller may not read it.
+var ErrClusterDenied = errors.New("the cluster denied the read")
+
 // ErrNoPlatformSource is returned when no step of the precedence yields a
 // platform: no argument, no --platform, no cluster Platform and no deps.
 var ErrNoPlatformSource = errors.New("no platform source available")
@@ -289,6 +297,9 @@ func resolveCluster(ctx context.Context, opts ResolveOptions) (dir string, res R
 	default:
 		unavailable = why
 	}
+	if opts.NoFallback && unavailable == deniedReason {
+		return "", Resolution{}, "", &deniedPlatformError{}
+	}
 	if opts.NoFallback {
 		return "", Resolution{}, "", fmt.Errorf("%w (%s)", ErrNoClusterPlatform, unavailable)
 	}
@@ -350,7 +361,11 @@ func resolveClusterCR(ctx context.Context, doc *ClusterPlatform, opts ResolveOpt
 		ModFiles: opts.ModFiles,
 	})
 	if err != nil {
-		return "", Resolution{}, fmt.Errorf("cluster Platform %q: %w", s.Name, err)
+		paths := []string{coreModule}
+		for _, e := range entries {
+			paths = append(paths, e.Path)
+		}
+		return "", Resolution{}, &GenerationError{Modules: paths, Err: fmt.Errorf("cluster Platform %q: %w", s.Name, err)}
 	}
 	return dir, Resolution{
 		Source:          SourceClusterCR,
@@ -372,7 +387,11 @@ func resolveModuleDeps(ctx context.Context, deps ModuleDeps, opts ResolveOptions
 		ModFiles: opts.ModFiles,
 	})
 	if err != nil {
-		return "", Resolution{}, err
+		var paths []string
+		if mf, parseErr := modfile.Parse(deps.ModFile, deps.ModFileName); parseErr == nil {
+			paths = slices.Sorted(maps.Keys(mf.Deps))
+		}
+		return "", Resolution{}, &GenerationError{Modules: paths, Err: err}
 	}
 	catalogs := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -414,6 +433,43 @@ func checkPlatformModuleDir(dir, what string) error {
 			return fmt.Errorf("%s is not a platform module: %s not found; %s", what, config.PlatformModuleFileName, shape)
 		}
 		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
+// deniedPlatformError is ErrNoClusterPlatform for a refused read, in the same
+// words, matching ErrClusterDenied too.
+type deniedPlatformError struct{}
+
+func (*deniedPlatformError) Error() string {
+	return ErrNoClusterPlatform.Error() + " (" + deniedReason + ")"
+}
+
+func (*deniedPlatformError) Unwrap() []error {
+	return []error{ErrNoClusterPlatform, ErrClusterDenied}
+}
+
+// coreModule is the module every generated platform depends on.
+const coreModule = "opmodel.dev/core"
+
+// GenerationError is a platform module that could not be generated, with the
+// modules the generation reads, so that a registry failure behind it can be
+// told apart as in every other load.
+type GenerationError struct {
+	Modules []string
+	Err     error
+}
+
+func (e *GenerationError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the cause.
+func (e *GenerationError) Unwrap() error { return e.Err }
+
+// ModulesOf is the modules a failed resolution read, none when it read none.
+func ModulesOf(err error) []string {
+	var generation *GenerationError
+	if errors.As(err, &generation) {
+		return generation.Modules
 	}
 	return nil
 }

@@ -118,6 +118,11 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 	flags applyFlags) error {
 	ctx := context.Background()
 
+	// The input is checked before the cluster is asked for anything.
+	if err := cmdutil.RequirePath("instance path", instanceFile); err != nil {
+		return err
+	}
+
 	k8sConfig, err := config.ResolveKubernetes(config.ResolveKubernetesOptions{
 		Config:         cfg,
 		KubeconfigFlag: kf.Kubeconfig,

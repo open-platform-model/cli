@@ -96,6 +96,9 @@ func isInstancePath(arg string) bool {
 // whose kind is not ModuleInstance, whose metadata.name or metadata.namespace
 // is not concrete, or that fails to build. Was: resolveReleaseArgFromFile.
 func resolveInstanceArgFromFile(ctx context.Context, arg string, cfg *config.GlobalConfig) (InstanceArg, error) {
+	if err := RequirePath("instance path", arg); err != nil {
+		return InstanceArg{}, err
+	}
 	dir, err := InstanceDir(arg)
 	if err != nil {
 		return InstanceArg{}, err

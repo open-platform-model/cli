@@ -50,10 +50,11 @@ Exit codes:
 
   0   the module was written
   1   <dir> is not empty and --force was not given; nothing was written
-  2   the recorded registry does not generate -- an unpublished pin, or a
-      cluster Platform predating the scalar-version subscription shape
-  3   the cluster could not be reached
-  5   no readable Platform CR: there is no cluster package to pull
+  2   the recorded registry does not generate, for example a cluster
+      Platform predating the scalar-version subscription shape
+  3   the cluster could not be reached, or the registry
+  4   the cluster or the registry refused access
+  5   no readable Platform CR, or a pinned version that is not published
 
 Examples:
   # Pull the cluster's platform module next to a repository
@@ -141,6 +142,9 @@ func RunPlatformPull(ctx context.Context, cfg *config.GlobalConfig, opts PullOpt
 		ModFiles:   opts.ModFiles,
 	})
 	if err != nil {
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, platform.ModulesOf(err)...); failed != nil && !errors.Is(err, platform.ErrClusterRead) {
+			return failed
+		}
 		return pullResolveError(err)
 	}
 
@@ -164,6 +168,9 @@ func RunPlatformPull(ctx context.Context, cfg *config.GlobalConfig, opts PullOpt
 // failing to generate.
 func pullResolveError(err error) error {
 	switch {
+	case errors.Is(err, platform.ErrClusterDenied):
+		return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: fmt.Errorf("cluster Platform %q may not be read with these rights: nothing to pull (%w)",
+			inventory.PlatformSingletonName, err)}
 	case errors.Is(err, platform.ErrNoClusterPlatform):
 		return &opmexit.ExitError{
 			Code: opmexit.ExitNotFound,
@@ -171,7 +178,7 @@ func pullResolveError(err error) error {
 				inventory.PlatformSingletonName, err),
 		}
 	case errors.Is(err, platform.ErrClusterRead):
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	default:
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err}
 	}

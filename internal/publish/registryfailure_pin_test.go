@@ -72,7 +72,10 @@ func refused(*testing.T) string { return cuemodtest.UnreachableRegistry }
 // answer names what a call answered, in exit-code terms.
 func answer(found bool, err error) string {
 	var connErr *ConnectivityError
+	var regErr *RegistryError
 	switch {
+	case errors.As(err, &regErr) && regErr.Unauthorized:
+		return "unauthorized"
 	case err == nil && found:
 		return "found"
 	case err == nil:
@@ -95,7 +98,7 @@ func TestFetchPublishedTree_Pinned(t *testing.T) {
 	}{
 		{"version not held", healthy, "v1.9.0", "not published"},
 		{"403 on every request", statusOnly(http.StatusForbidden), "v1.0.0", "not published"},
-		{"401", statusOnly(http.StatusUnauthorized), "v1.0.0", "connectivity"},
+		{"401", statusOnly(http.StatusUnauthorized), "v1.0.0", "unauthorized"},
 		{"429", statusOnly(http.StatusTooManyRequests), "v1.0.0", "connectivity"},
 		{"503", statusOnly(http.StatusServiceUnavailable), "v1.0.0", "connectivity"},
 		{"refused connection", refused, "v1.0.0", "connectivity"},

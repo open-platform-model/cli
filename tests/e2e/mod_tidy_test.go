@@ -80,6 +80,6 @@ func TestE2E_ModTidy_RegistryFlagRoutesResolution(t *testing.T) {
 	otherDir, _ := cuemodtest.NewConsumer(t)
 	_, stderr, err = runOPMPublish(t, otherDir, deadEnv, "module", "tidy")
 	require.Error(t, err)
-	assert.Equal(t, opmexit.ExitGeneralError, exitCode(t, err), "stderr: %s", stderr)
+	assert.Equal(t, opmexit.ExitConnectivityError, exitCode(t, err), "stderr: %s", stderr)
 	assert.Contains(t, stderr, "connection refused")
 }

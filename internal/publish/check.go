@@ -83,7 +83,7 @@ func (r *CheckReport) finding(f Refusal) { r.Findings = append(r.Findings, f) }
 // inventory per kind and apiVersion, and with Compat set it runs the
 // predecessor comparison for the fetched build.
 //
-// Transport failures return *ConnectivityError; a coordinate no build
+// Registry failures return *ConnectivityError or *RegistryError; a coordinate no build
 // answers to returns ErrNotPublished.
 func RegistryCheck(ctx context.Context, opts CheckOptions) (*CheckReport, error) {
 	if opts.Context == nil {
@@ -153,7 +153,7 @@ func checkCompat(ctx context.Context, opts CheckOptions, lopts Options, repo, ve
 	modPath := repo + "@" + semver.Major(version)
 	versions, err := client.ModuleVersions(ctx, modPath)
 	if err != nil {
-		return &ConnectivityError{Op: fmt.Sprintf("listing published versions of %s", modPath), Err: err}
+		return ReadFailure(fmt.Sprintf("listing published versions of %s", modPath), RegistryHost(opts.Registry, modPath), err)
 	}
 	preds := predecessorVersions(versions, version, semver.Major(version))
 	if err := compatScan(lopts, repo, preds, isReleasePrerelease(version), report.Members, &report.Gates, report.finding); err != nil {
@@ -228,7 +228,7 @@ func checkDeclaredIdentity(report *CheckReport, root cue.Value) {
 // machinery — the same on-disk cache every package load hits, so the build is
 // fetched once — and returns the extracted tree's directory. A version the
 // registry answers it does not hold is ErrNotPublished; every other registry
-// answer, or none, is a *ConnectivityError; a failure that asks no registry
+// answer is a *RegistryError and no answer a *ConnectivityError; a failure that asks no registry
 // (the registry mapping does not build) is a plain error.
 func fetchPublishedTree(ctx context.Context, registry, repo, version string) (string, error) {
 	reg, err := modconfig.NewRegistry(&modconfig.Config{Env: registryEnv(registry), Transport: registryhttp.Transport()})
@@ -248,7 +248,7 @@ func fetchPublishedTree(ctx context.Context, registry, repo, version string) (st
 		if cuemod.IsVersionNotHeld(err) {
 			return "", fmt.Errorf("%s@%s: %w", repo, version, ErrNotPublished)
 		}
-		return "", &ConnectivityError{Op: fmt.Sprintf("fetching %s", mv), Err: err}
+		return "", ReadFailure(fmt.Sprintf("fetching %s", mv), RegistryHost(registry, repo), err)
 	}
 	osfs, ok := loc.FS.(module.OSRootFS)
 	if !ok {

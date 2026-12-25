@@ -310,6 +310,12 @@ func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags i
 			return "", nil, ctrllib.Target{}, noReg
 		}
 		if err != nil {
+			var refusal interface{ Unserved() string }
+			if errors.As(err, &refusal) && refusal.Unserved() != "" {
+				if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
+					return "", nil, ctrllib.Target{}, denied
+				}
+			}
 			return "", nil, ctrllib.Target{}, catalogResolveError(err)
 		}
 	}
@@ -323,6 +329,12 @@ func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags i
 		return "", nil, ctrllib.Target{}, noReg
 	}
 	if err != nil {
+		var refusal interface{ Unserved() string }
+		if errors.As(err, &refusal) && refusal.Unserved() != "" {
+			if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
+				return "", nil, ctrllib.Target{}, denied
+			}
+		}
 		return "", nil, ctrllib.Target{}, installError(err)
 	}
 	output.Info(fmt.Sprintf("controller module %s %s (%s; deploys opm-controller %s)",
@@ -358,7 +370,11 @@ func installError(err error) error {
 	var refusalErr *modref.RefusalError
 	if errors.As(err, &refusalErr) {
 		cmdutil.PrintRefusals([]publish.Refusal{refusalErr.Refusal})
-		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
+		return &opmexit.ExitError{Code: cmdutil.RefusalCode(refusalErr.Refusal), Err: err, Printed: true}
+	}
+	var regErr *publish.RegistryError
+	if errors.As(err, &regErr) {
+		return cmdutil.PublishError(err)
 	}
 	var connErr *publish.ConnectivityError
 	if errors.As(err, &connErr) {
@@ -393,9 +409,8 @@ func catalogResolveError(err error) error {
 			Printed: true,
 		}
 	}
-	var connErr *publish.ConnectivityError
-	if errors.As(err, &connErr) {
-		return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: err}
+	if failed := cmdutil.PublishError(err); failed != nil {
+		return failed
 	}
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 }

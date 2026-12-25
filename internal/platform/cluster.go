@@ -30,7 +30,7 @@ func ClusterPlatformGetterFor(dyn dynamic.Interface) ClusterPlatformGetter {
 			case apierrors.IsNotFound(err):
 				return nil, "no Platform CR in the cluster", nil
 			case apierrors.IsForbidden(err):
-				return nil, "reading the Platform CR was denied by RBAC", nil
+				return nil, deniedReason, nil
 			default:
 				return nil, "", err
 			}
@@ -145,3 +145,6 @@ func EnsureClusterPlatformForCatalog(ctx context.Context, dyn dynamic.Interface,
 	}
 	return nil
 }
+
+// deniedReason is the getter's answer for a Platform read that RBAC refused.
+const deniedReason = "reading the Platform CR was denied by RBAC"

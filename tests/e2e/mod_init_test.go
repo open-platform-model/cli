@@ -220,7 +220,7 @@ func TestE2E_ModInit_TypoFailsInsideTheSegment(t *testing.T) {
 	require.Error(t, err)
 	var exitErr *exec.ExitError
 	require.True(t, errors.As(err, &exitErr))
-	assert.Equal(t, 2, exitErr.ExitCode(), "stdout: %s\nstderr: %s", stdout, stderr)
+	assert.Equal(t, 5, exitErr.ExitCode(), "stdout: %s\nstderr: %s", stdout, stderr)
 	assert.Contains(t, stderr, "opmodel.dev/templates/standrad", "the refusal names the expansion")
 	assert.NoDirExists(t, filepath.Join(tmpDir, "my_app"))
 }

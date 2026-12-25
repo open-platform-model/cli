@@ -100,7 +100,7 @@ func runInstanceBuild(buildArg string, cfg *config.GlobalConfig, rff *cmdutil.In
 
 	if _, statErr := os.Stat(buildArg); statErr != nil {
 		if os.IsNotExist(statErr) {
-			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("path %q not found", buildArg)}
+			return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf("instance path %q not found", buildArg)}
 		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("stat %q: %w", buildArg, statErr)}
 	}
