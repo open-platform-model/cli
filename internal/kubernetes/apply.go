@@ -80,6 +80,9 @@ type resourceError struct {
 	Name      string
 	Namespace string
 
+	// Object is the rendered object that was refused.
+	Object *unstructured.Unstructured
+
 	// Err is the error.
 	Err error
 }
@@ -224,6 +227,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 				Kind:      kind,
 				Name:      name,
 				Namespace: ns,
+				Object:    res,
 				Err:       err,
 			})
 			continue

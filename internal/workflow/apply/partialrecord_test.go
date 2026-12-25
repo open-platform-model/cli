@@ -21,11 +21,18 @@ var configMapGR = schema.GroupResource{Resource: "configmaps"}
 // refuseApply makes the cluster refuse the apply of one ConfigMap.
 func (c *applyCluster) refuseApply(name string, err error) {
 	c.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		if action.(k8stesting.PatchAction).GetName() == name {
+		// Only the write meets this refusal: the dry run before it passes.
+		if action.(k8stesting.PatchAction).GetName() == name && !isDryRun(action) {
 			return true, nil, err
 		}
 		return false, nil, nil
 	})
+}
+
+// isDryRun reports a server-side dry run.
+func isDryRun(action k8stesting.Action) bool {
+	patch, ok := action.(k8stesting.PatchActionImpl)
+	return ok && len(patch.PatchOptions.DryRun) > 0
 }
 
 // writtenSpec and writtenStatus are the bodies of the last record writes; nil
@@ -116,7 +123,10 @@ func TestExecute_CancelledApplyRecordsWhatWasApplied(t *testing.T) {
 	cluster := newApplyCluster(cliOwnedInstance("demo", "default", "stale"), renderedConfigMap("stale"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cluster.dyn.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+	cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if isDryRun(action) {
+			return false, nil, nil
+		}
 		cancel()
 		return false, nil, nil
 	})
