@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.1.0
+    module.opmodel.dev/version: 1.2.0
   name: transformerregistrations.opmodel.dev
 spec:
   group: opmodel.dev
@@ -39,6 +39,19 @@ spec:
     - jsonPath: .status.active
       name: Active
       type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].reason
+      name: Reason
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].message
+      name: Message
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:

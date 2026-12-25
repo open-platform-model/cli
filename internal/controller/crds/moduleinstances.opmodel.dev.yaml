@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.1.0
+    module.opmodel.dev/version: 1.2.0
   name: moduleinstances.opmodel.dev
 spec:
   group: opmodel.dev
@@ -42,6 +42,16 @@ spec:
     - jsonPath: .status.nextRetryAt
       name: Retry
       priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].reason
+      name: Reason
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].message
+      name: Message
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
       type: date
     name: v1alpha1
     schema:
@@ -456,6 +466,12 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: the name of a ModuleInstance must be at most 63 characters of lowercase
+            letters, digits and hyphens, starting and ending with a letter or digit,
+            for example my-app
+          rule: has(self.status) || (size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9-]+$')
+            && !self.metadata.name.startsWith('-') && !self.metadata.name.endsWith('-'))
     served: true
     storage: true
     subresources:

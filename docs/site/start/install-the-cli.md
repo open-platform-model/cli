@@ -182,6 +182,8 @@ To upgrade, install the new version over the old one. These versions need a look
 
 No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.
 
+**`opm controller install` now installs controller 1.2.0.** Read its [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first: condition and event messages are reworded, and two inputs that never worked are now refused.
+
 | Failure | Code now | Before |
 | --- | --- | --- |
 | A module or values file that does not parse or load (`module vet`, `module eval`) | 2 | 1 |
