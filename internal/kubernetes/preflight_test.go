@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -71,7 +73,17 @@ func TestPreflight_ReturnsEveryRefusedObject(t *testing.T) {
 		case "new-denied":
 			return nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, name, errors.New("policy"))
 		case "new-invalid":
-			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, name, nil)
+			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, name,
+				field.ErrorList{field.Invalid(field.NewPath("data"), "x", "bad key")})
+		case "new-policy":
+			// As the ValidatingAdmissionPolicy dispatcher of the API server
+			// builds it: a Forbidden with the reason and code of Invalid and
+			// one cause that holds only the message.
+			denied := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, name, errors.New("denied request"))
+			denied.ErrStatus.Reason = metav1.StatusReasonInvalid
+			denied.ErrStatus.Code = http.StatusUnprocessableEntity
+			denied.ErrStatus.Details.Causes = append(denied.ErrStatus.Details.Causes, metav1.StatusCause{Message: "denied request"})
+			return nil, denied
 		case "bad":
 			return nil, apierrors.NewInvalid(schema.GroupKind{Kind: "ConfigMap"}, name, nil)
 		case "denied":
@@ -84,16 +96,16 @@ func TestPreflight_ReturnsEveryRefusedObject(t *testing.T) {
 			return nil, apierrors.NewInternalError(errors.New("failed calling webhook"))
 		}
 		return sent, nil
-	}, clusterObject("v1", "ConfigMap", "apps", "denied"))
-	objs := make([]*unstructured.Unstructured, 0, 8)
-	for _, name := range []string{"ok", "bad", "denied", "no-namespace", "webhook", "down", "new-denied", "new-invalid"} {
+	}, clusterObject("v1", "ConfigMap", "apps", "denied"), clusterObject("v1", "ConfigMap", "apps", "bad"))
+	objs := make([]*unstructured.Unstructured, 0, 9)
+	for _, name := range []string{"ok", "bad", "denied", "no-namespace", "webhook", "down", "new-denied", "new-invalid", "new-policy"} {
 		objs = append(objs, clusterObject("v1", "ConfigMap", "apps", name))
 	}
 
 	refused, sent, err := Preflight(context.Background(), client, objs, ApplyOptions{})
 
 	require.NoError(t, err)
-	assert.Equal(t, 8, sent)
+	assert.Equal(t, 9, sent)
 	// An admission denial of an object that does not exist yet may be cured
 	// by an earlier object of the apply; a validation error may not.
 	assert.ElementsMatch(t, []string{"bad", "denied", "no-namespace", "new-invalid"}, refusedNames(refused))
