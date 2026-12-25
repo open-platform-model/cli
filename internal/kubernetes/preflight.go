@@ -66,7 +66,7 @@ func Preflight(ctx context.Context, client *Client, resources []*unstructured.Un
 		}
 		if o.err != nil {
 			refused.Errors = append(refused.Errors, resourceError{
-				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.err,
+				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.err, Unanswered: o.unanswered,
 			})
 		}
 	}
@@ -116,8 +116,10 @@ func preflightAll(ctx context.Context, client *Client, objs []*unstructured.Unst
 
 // preflightOutcome is what the dry run of one object said.
 type preflightOutcome struct {
-	// err is the refusal, nil when the object is accepted or not judged.
-	err error
+	// err is the refusal, nil when the object is accepted or not judged, or,
+	// with unanswered, why the cluster gave no answer.
+	err        error
+	unanswered bool
 	// fatal stops the check: the cluster cannot say where objects go.
 	fatal error
 	// absent and changed describe a definition, whose dependents are not
@@ -150,9 +152,12 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 	case IsDiscoveryFailure(err):
 		out.fatal = err
 	case err != nil:
-		if DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused && !mayBeCured(ctx, client, obj, live, err) {
+		switch {
+		case Unanswered(err):
+			out.err, out.unanswered = err, true
+		case DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused && !mayBeCured(ctx, client, obj, live, err):
 			out.err = err
-		} else {
+		default:
 			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
 			// What it did not say about a definition leaves its dependents
 			// unjudged.
@@ -190,6 +195,48 @@ func fieldError(err error) bool {
 		return c.Field != "" || c.Type != ""
 	})
 }
+
+// Unanswered reports a dry run that says nothing about the object for a
+// reason that the apply would meet as well: a request with no response, a
+// server or webhook that fails, too many requests, or credentials that are
+// not accepted. A kind that the cluster does not serve is not one.
+func Unanswered(err error) bool {
+	if IsKindNotServed(err) {
+		return false
+	}
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return true
+	}
+	code := int(status.Status().Code)
+	return code >= http.StatusInternalServerError || code == http.StatusTooManyRequests || code == http.StatusUnauthorized
+}
+
+// probeSuffix ends the name a new task is tried under.
+const probeSuffix = "-opm-check"
+
+// ProbeCreate asks the API server, by a dry run, whether it would create the
+// Job obj. The Job of its own name still exists, and an update of it is not
+// judged by what acts on creation only, so it is tried under another name.
+// Nothing is persisted.
+func ProbeCreate(ctx context.Context, client *Client, obj *unstructured.Unstructured) error {
+	probe := obj.DeepCopy()
+	name := probe.GetName()
+	if limit := jobNameLimit - len(probeSuffix); len(name) > limit {
+		name = strings.TrimRight(name[:limit], "-.")
+	}
+	probe.SetName(name + probeSuffix)
+	_, err := DryRunApply(ctx, client, probe, fieldManagerName)
+	// The exemptions of Preflight hold here too: a right that covers the
+	// Job's own name alone, and a webhook without dry-run support.
+	if err == nil || Unanswered(err) || DryRunVerdictOf(ctx, client, probe, err) == DryRunRefused {
+		return err
+	}
+	return nil
+}
+
+// jobNameLimit is the longest name of a Job, which its pods carry as a label.
+const jobNameLimit = 63
 
 // DryRunApply asks the API server what a forced server-side apply of obj by
 // manager would store. Nothing is persisted.

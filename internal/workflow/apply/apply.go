@@ -345,11 +345,6 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	timeout := inventory.ResolveTimeout(req.Options.Timeout)
 	budgetStart := now()
 
-	if err := replaceTasks(ctx, req.K8sClient, replace, timeout, instanceLog); err != nil {
-		instanceLog.Error("apply failed", "error", err)
-		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
-	}
-
 	// Tasks left alone count as applied for the record of applied tasks.
 	req.applied = append(append([]*unstructured.Unstructured{}, unchanged...), cleaned...)
 
@@ -361,6 +356,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			EstablishDeadline: budgetStart.Add(timeout),
 			BudgetStart:       budgetStart,
 			NewNamespaces:     newNamespaces,
+			Before:            replaceBefore(req.K8sClient, replace, timeout, instanceLog),
 		})
 		if applyResult != nil {
 			req.applied = append(req.applied, applyResult.Objects...)

@@ -46,8 +46,14 @@ func takeReplacements(ctx context.Context, client *kubernetes.Client, result *ku
 			return nil, fmt.Errorf("reading Job/%s/%s: %w", e.Namespace, e.Name, err)
 		}
 		if verdict == kubernetes.ReplaceFinished {
-			replace = append(replace, live)
-			continue
+			// The old Job goes only when the new one would be accepted.
+			probeErr := kubernetes.ProbeCreate(ctx, client, e.Object)
+			if probeErr == nil {
+				replace = append(replace, live)
+				continue
+			}
+			e.Err, e.Unanswered = probeErr, kubernetes.Unanswered(probeErr)
+			instanceLog.Error(fmt.Sprintf("Job/%s/%s: the finished task changed, but the cluster does not accept the new one, so the old one is kept", e.Namespace, e.Name))
 		}
 		if verdict == kubernetes.ReplaceRunning {
 			instanceLog.Error(runningTaskLine(e.Namespace, e.Name))
@@ -61,16 +67,27 @@ func takeReplacements(ctx context.Context, client *kubernetes.Client, result *ku
 	return replace, nil
 }
 
-// replaceTasks deletes each finished task, so that the apply that follows
-// creates the new one.
-func replaceTasks(ctx context.Context, client *kubernetes.Client, jobs []*unstructured.Unstructured, timeout time.Duration, instanceLog *log.Logger) error {
-	for _, job := range jobs {
-		if err := kubernetes.DeleteForReplace(ctx, client, job, timeout); err != nil {
-			return fmt.Errorf("replacing Job/%s/%s: %w", job.GetNamespace(), job.GetName(), err)
-		}
-		instanceLog.Info(output.FormatResourceLine("Job", job.GetNamespace(), job.GetName(), output.StatusReplaced), "reason", ReplacedReason)
+// replaceBefore deletes, in the turn of a Job that replaces a finished one,
+// the old Job, so that the apply that follows creates the new one.
+func replaceBefore(client *kubernetes.Client, jobs []*unstructured.Unstructured, timeout time.Duration, instanceLog *log.Logger) func(context.Context, *unstructured.Unstructured) error {
+	if len(jobs) == 0 {
+		return nil
 	}
-	return nil
+	return func(ctx context.Context, obj *unstructured.Unstructured) error {
+		if !kubernetes.IsJob(obj) {
+			return nil
+		}
+		for _, job := range jobs {
+			if job.GetNamespace() != obj.GetNamespace() || job.GetName() != obj.GetName() {
+				continue
+			}
+			if err := kubernetes.DeleteForReplace(ctx, client, job, timeout); err != nil {
+				return fmt.Errorf("replacing the finished task: %w", err)
+			}
+			instanceLog.Info(output.FormatResourceLine("Job", job.GetNamespace(), job.GetName(), output.StatusReplaced), "reason", ReplacedReason)
+		}
+		return nil
+	}
 }
 
 // logWouldReplace lists the tasks a real apply replaces.
