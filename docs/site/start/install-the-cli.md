@@ -197,6 +197,12 @@ To upgrade, install the new version over the old one. These versions need a look
 - `opm module init` refuses a target that exists, also a link to nothing, and does not remove it.
 - `opm module version set`, `opm catalog version set` and `opm registry login` keep a linked file as a link. They change the file that the link points to. Before, the link became a normal file and the other file stayed old.
 
+**`apply` asks the cluster about every object before it writes.** It sends each object as a server-side dry run first. When the cluster refuses one, the apply stops with exit code 1 and nothing is written. Before, the other objects were applied, which could take an app offline, for example when a label of a component changed the selector of a running workload. Some objects cannot be asked alone, such as a custom resource whose definition the same apply creates. The apply goes on for them as before.
+
+**A finished one-time task that changed is replaced.** Kubernetes cannot change the pod template of a `Job`. When a `Job` of the instance has finished, `apply` now deletes it and its pods, and creates the new one, so **the task runs again**. It prints the line `replaced`. `--dry-run` and `diff` say `would replace`. A task that still runs is never touched: the apply stops and names it. A task that did not change is never run again. Before you upgrade, check which tasks of your modules must not run a second time, for example a database migration: a change to such a task now runs it.
+
+**`opm instance diff` compares with what the apply would store.** It now shows added and removed fields, and no longer shows differences that only the server writes, such as `1Gi` for `1024Mi`. It names the keys of a `Secret` that change and never prints a value. This needs the right to patch the objects. Without it, `diff` warns and compares as before. A script that reads `No differences found` can now see differences that were there before.
+
 ### 1.3.1
 
 **Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two complete applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.

@@ -123,9 +123,9 @@ func waitExecuteRequest(persist bool, opts Options) Request {
 		configMapGVR:                "ConfigMapList",
 	}
 	fake := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, makeModuleInstanceCRD(true, true))
-	fake.PrependReactor("patch", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+	fake.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		cm := configMap()
-		if persist {
+		if persist && !isDryRun(action) {
 			if err := fake.Tracker().Add(cm); err != nil {
 				return true, nil, err
 			}

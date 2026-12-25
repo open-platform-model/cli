@@ -93,23 +93,40 @@ var immutableMessages = []string{
 // immutableField is the field of a refused change to a fixed field, and the
 // kubectl name of the object's resource when the error names it.
 func immutableField(err error) (field, resource string) {
-	var status apierrors.APIStatus
-	if !apierrors.IsInvalid(err) || !errors.As(err, &status) {
-		return "", ""
-	}
-	details := status.Status().Details
-	if details == nil {
-		return "", ""
-	}
-	i := slices.IndexFunc(details.Causes, func(c metav1.StatusCause) bool {
-		return slices.ContainsFunc(immutableMessages, func(m string) bool { return strings.Contains(c.Message, m) })
-	})
-	if i < 0 {
+	details, fixed := fixedCauses(err)
+	if len(fixed) == 0 {
 		return "", ""
 	}
 	resource = strings.ToLower(details.Kind)
 	if resource != "" && details.Group != "" {
 		resource += "." + details.Group
 	}
-	return details.Causes[i].Field, resource
+	return fixed[0].Field, resource
+}
+
+// onlyFixedFields reports a refusal whose every cause is a change to a fixed
+// field, so that a new object would be accepted.
+func onlyFixedFields(err error) bool {
+	details, fixed := fixedCauses(err)
+	return len(fixed) > 0 && len(fixed) == len(details.Causes)
+}
+
+// fixedCauses is the causes of err that refuse a change to a fixed field,
+// with the details that hold them.
+func fixedCauses(err error) (*metav1.StatusDetails, []metav1.StatusCause) {
+	var status apierrors.APIStatus
+	if !apierrors.IsInvalid(err) || !errors.As(err, &status) {
+		return nil, nil
+	}
+	details := status.Status().Details
+	if details == nil {
+		return nil, nil
+	}
+	var fixed []metav1.StatusCause
+	for _, c := range details.Causes {
+		if slices.ContainsFunc(immutableMessages, func(m string) bool { return strings.Contains(c.Message, m) }) {
+			fixed = append(fixed, c)
+		}
+	}
+	return details, fixed
 }

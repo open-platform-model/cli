@@ -111,6 +111,21 @@ func (c *applyCluster) writes() []string {
 	return out
 }
 
+// stored is writes without the server-side dry runs, which store nothing.
+func (c *applyCluster) stored() []string {
+	var out []string
+	for _, a := range c.dyn.Actions() {
+		if patch, ok := a.(k8stesting.PatchAction); ok && !isDryRun(a) {
+			res := a.GetResource().Resource
+			if a.GetSubresource() != "" {
+				res += "/" + a.GetSubresource()
+			}
+			out = append(out, "patch "+res+" "+patch.GetName())
+		}
+	}
+	return out
+}
+
 // writtenInventory is the inventory entries of the last status write, as
 // written, and whether a status write was issued at all.
 func (c *applyCluster) writtenInventory(t *testing.T) (entries []k8sinventory.Entry, written bool) {

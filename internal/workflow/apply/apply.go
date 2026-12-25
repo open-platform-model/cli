@@ -126,8 +126,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		return err
 	}
 	var newNamespaces []string
-	if createNamespace && dryRun {
-		newNamespaces = []string{namespace}
+	if dryRun {
+		newNamespaces = newNamespacesOf(createNamespace, namespace)
 	}
 
 	// The library's shared render digest, computed by the render workflow
@@ -184,10 +184,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	if prevRecord != nil && prevRecord.Terminating {
-		stopped := "apply stopped"
-		if nothingChanged {
-			stopped += " before any change"
-		}
+		stopped := stoppedLine(nothingChanged)
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"%s\n%s. Run the command again when the ModuleInstance is gone", beingDeleted(name, namespace), stopped)}
 	}
@@ -277,6 +274,16 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// Ask the API server about every object before the first write, so that
+	// a refusal does not leave the instance half applied.
+	identities := identitiesOf(instanceID, recordedIdentity(prevRecord), previousIdentity(prevRecord))
+	var replace []*unstructured.Unstructured
+	if !dryRun {
+		if replace, err = preflight(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), identities, nothingChanged); err != nil {
+			return err
+		}
+	}
+
 	// From the first write on, SIGINT and SIGTERM stop the apply instead of
 	// killing the process, so that what was applied is still recorded. A second
 	// signal kills it.
@@ -305,6 +312,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	timeout := inventory.ResolveTimeout(req.Options.Timeout)
 	budgetStart := now()
 
+	if err := replaceTasks(ctx, req.K8sClient, replace, timeout, instanceLog); err != nil {
+		instanceLog.Error("apply failed", "error", err)
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
+	}
+
 	var applyResult *kubernetes.ApplyResult
 	if len(applyResources) > 0 {
 		var err error
@@ -326,6 +338,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		case err != nil:
 			if applyResult != nil {
 				logApplyErrors(applyResult, namespace, instanceLog)
+				explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
 			}
 			instanceLog.Error("apply failed", "error", err)
 			if !dryRun && instanceID != "" {
@@ -334,7 +347,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 		}
 
+		if dryRun {
+			would, err := takeReplacements(ctx, req.K8sClient, applyResult, identities, instanceLog)
+			if err != nil {
+				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+			}
+			logWouldReplace(would, instanceLog)
+		}
 		logApplyErrors(applyResult, namespace, instanceLog)
+		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
 
 		if len(applyResult.Errors) > 0 && !dryRun {
 			return partial.refused(ctx, len(applyResources))
@@ -710,10 +731,7 @@ func LoadPreviousInventory(ctx context.Context, k8sClient *kubernetes.Client, na
 // write, the namespace create included, so it is false only when the caller
 // wrote before the apply (Options.AfterCallerWrites).
 func unreadableRecordError(name, namespace string, cause error, nothingChanged bool) error {
-	stopped := "apply stopped"
-	if nothingChanged {
-		stopped += " before any change"
-	}
+	stopped := stoppedLine(nothingChanged)
 	return &opmexit.ExitError{
 		Code: cmdutil.ExitCodeFromK8sError(cause),
 		Err: fmt.Errorf("cannot read the ModuleInstance record %q in namespace %q: %w\n"+
@@ -721,6 +739,14 @@ func unreadableRecordError(name, namespace string, cause error, nothingChanged b
 			"Check that you can read moduleinstances.%s in that namespace, then run the command again",
 			name, namespace, cause, stopped, inventory.GroupOpmodel),
 	}
+}
+
+// stoppedLine says that the apply stopped, and whether it had written.
+func stoppedLine(nothingChanged bool) string {
+	if nothingChanged {
+		return "apply stopped before any change"
+	}
+	return "apply stopped"
 }
 
 // recordBackoff spaces the attempts to write a record that another command

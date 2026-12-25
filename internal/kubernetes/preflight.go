@@ -1,0 +1,249 @@
+package kubernetes
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+
+	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/open-platform-model/cli/internal/output"
+	"github.com/open-platform-model/library/opm/k8s/object"
+)
+
+// preflightConcurrency bounds the dry-run requests Preflight has in flight.
+const preflightConcurrency = 8
+
+// Preflight sends every object of an apply as a server-side dry run, with the
+// field manager and force of the apply, and returns the objects the API
+// server refuses, so that the caller can stop before the first write. An
+// object the server cannot judge alone is not returned: a custom resource
+// whose CustomResourceDefinition this apply creates or changes, an object in
+// a namespace this apply creates (opts.NewNamespaces names one no rendered
+// Namespace does), a kind the cluster does not serve, an object a webhook
+// without dry-run support guards, one the caller may not send, and any answer
+// that is no verdict on the object. sent is the number of objects asked about.
+func Preflight(ctx context.Context, client *Client, resources []*unstructured.Unstructured, opts ApplyOptions) (refused *ApplyResult, sent int, err error) {
+	sorted := append([]*unstructured.Unstructured(nil), resources...)
+	SortObjects(sorted, object.Ascending)
+	definitions, rest := splitClusterDefinitions(sorted)
+
+	outcomes := make([]preflightOutcome, len(definitions))
+	for i, obj := range definitions {
+		outcomes[i] = preflightOne(ctx, client, obj, true)
+	}
+
+	skips := preflightSkips(definitions, outcomes, opts.NewNamespaces)
+
+	var judged []*unstructured.Unstructured
+	for _, obj := range rest {
+		if skips.reason(obj) == "" {
+			judged = append(judged, obj)
+		}
+	}
+	restOutcomes := preflightAll(ctx, client, judged)
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	refused = &ApplyResult{}
+	all := append(append([]*unstructured.Unstructured(nil), definitions...), judged...)
+	for i, o := range append(outcomes, restOutcomes...) {
+		obj := all[i]
+		if o.fatal != nil {
+			return nil, 0, fmt.Errorf("checking %s/%s: %w", obj.GetKind(), obj.GetName(), o.fatal)
+		}
+		if o.err != nil {
+			refused.Errors = append(refused.Errors, resourceError{
+				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.err,
+			})
+		}
+	}
+	return refused, len(all), nil
+}
+
+// preflightSkips is what the dry run of the definitions says about the rest:
+// the kinds and namespaces the apply creates or changes.
+func preflightSkips(definitions []*unstructured.Unstructured, outcomes []preflightOutcome, newNamespaces []string) dryRunSkips {
+	skips := dryRunSkips{kinds: map[schema.GroupKind]string{}, namespaces: map[string]struct{}{}}
+	for _, ns := range newNamespaces {
+		skips.namespaces[ns] = struct{}{}
+	}
+	for i := range outcomes {
+		o, obj := &outcomes[i], definitions[i]
+		gvk := obj.GroupVersionKind()
+		switch {
+		case isCRD(gvk) && (o.absent || o.changed):
+			group, _, _ := unstructured.NestedString(obj.Object, "spec", "group")        //nolint:errcheck // a malformed CRD is ignored
+			kind, _, _ := unstructured.NestedString(obj.Object, "spec", "names", "kind") //nolint:errcheck // a malformed CRD is ignored
+			skips.kinds[schema.GroupKind{Group: group, Kind: kind}] = obj.GetName()
+		case gvk.Group == "" && gvk.Kind == "Namespace" && o.absent:
+			skips.namespaces[obj.GetName()] = struct{}{}
+		}
+	}
+	return skips
+}
+
+// preflightAll asks about objs, preflightConcurrency at a time.
+func preflightAll(ctx context.Context, client *Client, objs []*unstructured.Unstructured) []preflightOutcome {
+	outcomes := make([]preflightOutcome, len(objs))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, preflightConcurrency)
+	for i, obj := range objs {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			outcomes[i] = preflightOne(ctx, client, obj, false)
+		}()
+	}
+	wg.Wait()
+	return outcomes
+}
+
+// preflightOutcome is what the dry run of one object said.
+type preflightOutcome struct {
+	// err is the refusal, nil when the object is accepted or not judged.
+	err error
+	// fatal stops the check: the cluster cannot say where objects go.
+	fatal error
+	// absent and changed describe a definition, whose dependents are not
+	// judged when this apply creates or changes it.
+	absent, changed bool
+}
+
+// preflightOne asks the API server about obj. The live object is read only
+// when the answer is needed for more than the verdict: a definition, and a
+// claim whose size the apply may keep.
+func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, definition bool) preflightOutcome {
+	var live *unstructured.Unstructured
+	var out preflightOutcome
+	isClaim := IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind())
+	if definition || isClaim {
+		existing, err := fetchLiveState(ctx, client, obj)
+		switch {
+		case err == nil:
+			live = existing
+		case apierrors.IsNotFound(err):
+			out.absent = true
+		}
+	}
+	if live != nil && isClaim {
+		obj, _ = keepClaimSize(ctx, client, obj, live)
+	}
+
+	result, err := DryRunApply(ctx, client, obj, fieldManagerName)
+	switch {
+	case IsDiscoveryFailure(err):
+		out.fatal = err
+	case err != nil:
+		if DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused {
+			out.err = err
+		} else {
+			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
+			// What it did not say about a definition leaves its dependents
+			// unjudged.
+			out.changed = true
+		}
+	case live != nil && result != nil:
+		out.changed = !dryRunUnchanged(live, result)
+	}
+	return out
+}
+
+// DryRunApply asks the API server what a forced server-side apply of obj by
+// manager would store. Nothing is persisted.
+func DryRunApply(ctx context.Context, client *Client, obj *unstructured.Unstructured, manager string) (*unstructured.Unstructured, error) {
+	resources, err := client.ResourceClientFor(ctx, obj.GroupVersionKind(), obj.GetNamespace())
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("marshaling resource: %w", err)
+	}
+	return resources.Patch(ctx, obj.GetName(), types.ApplyPatchType, data, metav1.PatchOptions{
+		FieldManager: manager,
+		Force:        output.BoolPtr(true),
+		DryRun:       []string{metav1.DryRunAll},
+	})
+}
+
+// DryRunVerdict is what a failed dry run says about the object.
+type DryRunVerdict int
+
+const (
+	// DryRunNoVerdict: the answer says nothing about what an apply would
+	// meet.
+	DryRunNoVerdict DryRunVerdict = iota
+	// DryRunRefused: the API server refuses the object.
+	DryRunRefused
+	// DryRunDenied: the caller may not patch the object, so may not dry run
+	// it.
+	DryRunDenied
+)
+
+// DryRunVerdictOf reads the error of a dry run of obj.
+func DryRunVerdictOf(ctx context.Context, client *Client, obj *unstructured.Unstructured, err error) DryRunVerdict {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return DryRunNoVerdict
+	}
+	code := int(status.Status().Code)
+	switch {
+	case apierrors.IsNotFound(err):
+		// A missing namespace that this apply does not create refuses the
+		// object; any other missing thing may come with the apply.
+		if d := status.Status().Details; d != nil && d.Group == "" && d.Kind == "namespaces" {
+			return DryRunRefused
+		}
+		return DryRunNoVerdict
+	case apierrors.IsForbidden(err) && !mayPatch(ctx, client, obj):
+		return DryRunDenied
+	case apierrors.IsBadRequest(err) && noDryRunWebhook(err):
+		return DryRunNoVerdict
+	case code == http.StatusUnauthorized, code == http.StatusConflict, code == http.StatusTooManyRequests:
+		return DryRunNoVerdict
+	case code >= http.StatusBadRequest && code < http.StatusInternalServerError:
+		return DryRunRefused
+	}
+	return DryRunNoVerdict
+}
+
+// noDryRunWebhook reports the refusal of a dry run because an admission
+// webhook does not support it. The API server gives it no reason or cause of
+// its own.
+func noDryRunWebhook(err error) bool {
+	return strings.Contains(err.Error(), "does not support dry run")
+}
+
+// mayPatch asks whether the caller may patch obj. It answers yes when it
+// cannot ask, so that a refusal is never read as a missing right by default.
+func mayPatch(ctx context.Context, client *Client, obj *unstructured.Unstructured) bool {
+	if client.Clientset == nil {
+		return true
+	}
+	gvr, err := client.ResourceFor(ctx, obj.GroupVersionKind())
+	if err != nil {
+		return true
+	}
+	review, err := client.Clientset.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
+		Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
+			Verb: "patch", Group: gvr.Group, Resource: gvr.Resource, Namespace: obj.GetNamespace(), Name: obj.GetName(),
+		}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return true
+	}
+	return review.Status.Allowed
+}

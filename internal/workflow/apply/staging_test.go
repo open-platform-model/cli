@@ -92,6 +92,9 @@ func TestExecute_CRDNotEstablishedSkipsPruneAndRecords(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		res := action.GetResource().Resource
+		if isDryRun(action) {
+			return true, renderedConfigMap("fresh"), nil
+		}
 		switch res {
 		case "customresourcedefinitions":
 			patched = append(patched, res)

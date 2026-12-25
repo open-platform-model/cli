@@ -31,6 +31,8 @@ import (
 //     objects, which belong to no instance and stay outside the guard.
 //   - internal/controller/uninstall.go: the finalizer removal on a
 //     ModuleInstance record during uninstall.
+//   - internal/kubernetes/preflight.go:DryRunApply: a server-side dry run,
+//     which stores nothing.
 var allowedApplySites = []string{
 	"internal/controller/install.go:Install",
 	"internal/controller/uninstall.go:removeOneCleanupFinalizer",
@@ -40,6 +42,7 @@ var allowedApplySites = []string{
 	"internal/kubernetes/apply.go:ApplyOne",
 	"internal/kubernetes/apply.go:applyOne",
 	"internal/kubernetes/apply.go:applyStage",
+	"internal/kubernetes/preflight.go:DryRunApply",
 	"internal/workflow/apply/apply.go:Execute",
 }
 
