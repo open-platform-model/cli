@@ -231,3 +231,29 @@ func TestStatus_NoDeploymentButAStampedPlatformIsAWarning(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "found no controller Deployment in this cluster"), logs.String())
 	assert.NotContains(t, out, "no opm controller is running")
 }
+
+// status says it too.
+func TestStatus_AControllerScaledToZeroIsAWarning(t *testing.T) {
+	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+	platform := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform",
+		"metadata": map[string]any{"name": "cluster"},
+		"status":   map[string]any{"controllerVersion": "v1.3.0"},
+	}}
+	client := makeCRClient(namedObject("v1", "ServiceAccount", "runner"), platform,
+		&unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "apps/v1", "kind": "Deployment",
+			"metadata": map[string]any{"name": "opm-controller-manager", "namespace": "opm-system"},
+			"spec":     map[string]any{"replicas": int64(0)},
+		}})
+	live, missing, unreadable, err := inventory.DiscoverResourcesFromInventory(context.Background(), client, rec)
+	require.NoError(t, err)
+	logs := captureLog(t)
+	opts := BuildStatusOptions("apps", &cmdutil.InstanceSelectorFlags{InstanceName: rec.Name}, output.FormatTable, false, rec, live, missing, unreadable)
+
+	out := captureStdout(t, func() { err = PrintInstanceStatus(context.Background(), client, opts, "demo") })
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "the opm controller is scaled to zero"), logs.String())
+	assert.NotContains(t, out, "no opm controller is running")
+}

@@ -342,7 +342,7 @@ func TestExitCodes_Cluster(t *testing.T) {
 			want    int
 			says    []string
 		}{
-			{"unreachable", func(*testing.T) string { return "https://127.0.0.1:1" }, opmexit.ExitConnectivityError, []string{"cannot reach the cluster at https://127.0.0.1:1"}},
+			{"unreachable", func(*testing.T) string { return "https://127.0.0.1:1" }, opmexit.ExitConnectivityError, []string{"cannot reach the cluster at https://127.0.0.1:1: connection refused", kubernetes.UnreachableHint}},
 			{"401", func(t *testing.T) string { return apiServer(t, http.StatusUnauthorized) }, opmexit.ExitPermissionDenied, nil},
 			{"403", func(t *testing.T) string { return apiServer(t, http.StatusForbidden) }, opmexit.ExitPermissionDenied, nil},
 		} {

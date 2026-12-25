@@ -58,13 +58,30 @@ func TestFindController(t *testing.T) {
 		{"a Platform that may not be read", forbid(newDynamicClient(), "platforms"), ControllerAssumed},
 		{"a Platform read that fails", unavailable(newDynamicClient(), "platforms"), ControllerAssumed},
 		{"the Deployment", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 1)), ControllerAssumed},
-		{"the Deployment, scaled to none", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 0)), ControllerAssumed},
+		{"the Deployment, scaled to none", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 0)), ControllerScaledToZero},
+		{"the earlier Deployment, scaled to none", newDynamicClient(deployment(EarlierControllerNamespace, EarlierControllerDeployment, 0)), ControllerScaledToZero},
+		{"one scaled to none beside one that runs", newDynamicClient(deployment(ControllerNamespace, ControllerDeploymentName, 0), deployment(EarlierControllerNamespace, EarlierControllerDeployment, 1)), ControllerAssumed},
 		{"the earlier Deployment", newDynamicClient(deployment(EarlierControllerNamespace, EarlierControllerDeployment, 1)), ControllerAssumed},
 		{"a stamped Platform, so a controller ran from somewhere", newDynamicClient(platform("v1.3.0")), ControllerNotFound},
 		{"Deployments that may not be read", forbid(newDynamicClient(), "deployments"), ControllerAssumed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, FindController(context.Background(), tc.client))
+			got, _ := FindController(context.Background(), tc.client)
+			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// The warning names the Deployment that is scaled to none.
+func TestFindController_ScaledToZeroNamesTheCommand(t *testing.T) {
+	client := newDynamicClient(&unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": ControllerDeploymentName, "namespace": ControllerNamespace},
+		"spec":     map[string]any{"replicas": int64(0)},
+	}})
+
+	_, warning := FindController(context.Background(), client)
+
+	assert.Equal(t, "the opm controller is scaled to zero, so nothing applies this change: "+
+		"kubectl -n opm-system scale deploy opm-controller-manager --replicas=1", warning)
 }

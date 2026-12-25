@@ -11,6 +11,8 @@ import (
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/findings"
+	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/output"
 )
 
 // Run executes the root command with args and returns the process exit code.
@@ -43,15 +45,19 @@ func exitCode(err error, stderr io.Writer) int {
 		return opmexit.ExitSuccess
 	}
 
+	code, printed := opmexit.ExitGeneralError, false
 	var exitErr *opmexit.ExitError
 	if errors.As(err, &exitErr) {
-		if !exitErr.Printed {
-			fmt.Fprintln(stderr, message(err, exitErr.Code))
-		}
-		return exitErr.Code
+		code, printed = exitErr.Code, exitErr.Printed
 	}
-	fmt.Fprintln(stderr, message(err, opmexit.ExitGeneralError))
-	return opmexit.ExitGeneralError
+	if !printed {
+		fmt.Fprintln(stderr, output.Plain(message(err, code)))
+	}
+	var unreachable *kubernetes.UnreachableError
+	if errors.As(err, &unreachable) {
+		fmt.Fprintln(stderr, kubernetes.UnreachableHint)
+	}
+	return code
 }
 
 // message is what an error that nothing printed yet says. An error of the
