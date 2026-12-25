@@ -13,9 +13,14 @@ import (
 )
 
 // WriteManifests writes resources to the writer in the specified format.
-// Resources are sorted by weight for consistent output.
+// Resources are sorted by weight for consistent output; none is written as an
+// empty list.
 func WriteManifests(resources []*unstructured.Unstructured, opts ManifestOptions) error {
 	if len(resources) == 0 {
+		// An empty list, which a script reads in both formats.
+		if _, err := fmt.Fprintln(opts.Writer, "[]"); err != nil {
+			return fmt.Errorf("writing the empty list: %w", err)
+		}
 		return nil
 	}
 
