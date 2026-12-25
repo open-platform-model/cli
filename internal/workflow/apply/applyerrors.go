@@ -49,7 +49,8 @@ func logApplyErrors(result *kubernetes.ApplyResult, instanceNamespace string, in
 
 // fixedFieldLine words a change to a field that is fixed once the object
 // exists. For a definition or a namespace it suggests no delete, which would
-// take everything of it along.
+// take everything of it along, and for the disks of a StatefulSet neither: the
+// new one would not find the data.
 func fixedFieldLine(kind, namespace, name, field, resource string) string {
 	object, where := kind+"/"+name, ""
 	if namespace != "" {
@@ -61,6 +62,12 @@ func fixedFieldLine(kind, namespace, name, field, resource string) string {
 		return line + "; deleting the CustomResourceDefinition would delete every object of that kind, so restore the field instead"
 	case "Namespace":
 		return line + "; deleting the Namespace would delete everything in it, so restore the field instead"
+	case "StatefulSet":
+		// An older server reports the whole spec, with no word on which field.
+		if field == "spec" || strings.HasPrefix(field, "spec.volumeClaimTemplates") {
+			return line + "; do not delete it and apply again yet: if its disks change, the application can start on a new, empty disk. " +
+				"The docs page \"Move to catalog 5\" says how to move or change a disk and keep the data"
+		}
 	}
 	line += fmt.Sprintf("; delete it and apply again: kubectl delete %s %s%s", resource, name, where)
 	if kind == "PersistentVolumeClaim" || kind == "PersistentVolume" {
