@@ -28,6 +28,12 @@ On `v1`:
   newer than its own. A user who upgrades the controller to a new minor also needs a cli of that
   minor.
 
+The cli and the controller it installs share their MAJOR.MINOR from `1.5` on: the pinned controller
+module must deploy a controller of the MAJOR.MINOR of the cli version that is released next (a
+`release-as` in `release-please-config.json` when set, else the manifest). `hack/controller-pin
+--check` refuses a release PR that does not; a patch may differ. `hack/controller-pin select` takes
+the same version as its upper bound.
+
 ## Release branches
 
 `release.yml` is one file for `main` and `v1`, and release-please works on the branch that was pushed.
