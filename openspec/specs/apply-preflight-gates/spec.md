@@ -186,7 +186,7 @@ The apply SHALL go on when the dry run can give no verdict: for a custom resourc
 
 #### Scenario: No verdict from the cluster
 
-- **WHEN** the kind is not served, a webhook does not support dry run, the caller may not patch the object, or the answer is no verdict on the object
+- **WHEN** the kind is not served, a webhook does not support dry run, the caller may not patch the object, or the answer names a missing thing that the same apply may create
 - **THEN** the apply goes on
 
 #### Scenario: A denial that an earlier object may cure
@@ -226,3 +226,35 @@ When the dry run of the instance's own finished batch/v1 Job is refused only for
 
 - **WHEN** the API server accepts the dry run of a Job
 - **THEN** the Job is not replaced
+
+### Requirement: A missing service account is named
+
+`opm instance apply` and `opm module apply` SHALL warn once for each service account that a rendered pod asks for, that is not `default`, is not rendered and is not in the namespace. The warning SHALL NOT fail the command. When the account cannot be read, there SHALL be no warning.
+
+#### Scenario: An account nothing creates
+
+- **WHEN** a workload names a service account that neither the module nor the cluster holds
+- **THEN** the apply warns and goes on
+
+### Requirement: A check without an answer stops the apply
+
+When a dry run before the first write gets no response, a server error of an app that brings no webhook, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause.
+
+#### Scenario: A failing admission webhook
+
+- **WHEN** the dry run of one object answers with a server error
+- **THEN** nothing is written, no Job is deleted and the command exits non-zero
+
+#### Scenario: The app brings the webhook
+
+- **WHEN** the render holds a webhook configuration, a CustomResourceDefinition with a conversion webhook or an APIService, and a dry run answers with a server error
+- **THEN** the apply goes on, and each removal waits for the turn of its own object
+
+### Requirement: A Job is replaced only when the new one can follow
+
+Before it deletes a finished Job, the apply SHALL ask the API server by a dry run under another name whether it would create the new one, and SHALL keep the old Job when the server refuses or gives no answer. It SHALL delete the old Job in its own turn, directly before it creates the new one. A Job that the server stored although the answer was lost SHALL be recorded as applied.
+
+#### Scenario: A policy that refuses the new task
+
+- **WHEN** the server would not create the new Job
+- **THEN** the old Job stays and nothing is written
