@@ -22,6 +22,9 @@ func logApplyErrors(result *kubernetes.ApplyResult, instanceNamespace string, in
 	var missing []string
 	for i := range result.Errors {
 		e := &result.Errors[i]
+		if e.Said {
+			continue
+		}
 		if ns := missingNamespace(e.Err); ns != "" {
 			if !slices.Contains(missing, ns) {
 				missing = append(missing, ns)

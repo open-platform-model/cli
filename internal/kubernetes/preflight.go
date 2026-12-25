@@ -28,8 +28,9 @@ const preflightConcurrency = 8
 // server refuses, so that the caller can stop before the first write. An
 // object the server cannot judge alone is not returned: a custom resource
 // whose CustomResourceDefinition this apply creates or changes, an object in
-// a namespace this apply creates (opts.NewNamespaces names one no rendered
-// Namespace does), a kind the cluster does not serve, an object a webhook
+// a namespace this apply creates or changes (opts.NewNamespaces names one it
+// creates and no rendered Namespace does), an object that does not exist yet
+// and that an admission policy denies, a kind the cluster does not serve, an object a webhook
 // without dry-run support guards, one the caller may not send, and any answer
 // that is no verdict on the object. sent is the number of objects asked about.
 func Preflight(ctx context.Context, client *Client, resources []*unstructured.Unstructured, opts ApplyOptions) (refused *ApplyResult, sent int, err error) {
@@ -86,7 +87,8 @@ func preflightSkips(definitions []*unstructured.Unstructured, outcomes []preflig
 			group, _, _ := unstructured.NestedString(obj.Object, "spec", "group")        //nolint:errcheck // a malformed CRD is ignored
 			kind, _, _ := unstructured.NestedString(obj.Object, "spec", "names", "kind") //nolint:errcheck // a malformed CRD is ignored
 			skips.kinds[schema.GroupKind{Group: group, Kind: kind}] = obj.GetName()
-		case gvk.Group == "" && gvk.Kind == "Namespace" && o.absent:
+		case gvk.Group == "" && gvk.Kind == "Namespace" && (o.absent || o.changed):
+			// A policy may judge what is in a namespace by its labels.
 			skips.namespaces[obj.GetName()] = struct{}{}
 		}
 	}
@@ -147,7 +149,7 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 	case IsDiscoveryFailure(err):
 		out.fatal = err
 	case err != nil:
-		if DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused {
+		if DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused && !mayBeCured(ctx, client, obj, live, err) {
 			out.err = err
 		} else {
 			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
@@ -159,6 +161,19 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 		out.changed = !dryRunUnchanged(live, result)
 	}
 	return out
+}
+
+// mayBeCured reports a refusal that an earlier object of the same apply can
+// lift: an admission policy that denies an object that does not exist yet, for
+// example for the lack of a label on its namespace or of a ConfigMap that
+// comes first. A validation error stays one whatever is written before it, and
+// so does a namespace that does not exist and that the apply does not create.
+func mayBeCured(ctx context.Context, client *Client, obj, live *unstructured.Unstructured, err error) bool {
+	if live != nil || apierrors.IsInvalid(err) || apierrors.IsNotFound(err) {
+		return false
+	}
+	_, readErr := fetchLiveState(ctx, client, obj)
+	return apierrors.IsNotFound(readErr)
 }
 
 // DryRunApply asks the API server what a forced server-side apply of obj by

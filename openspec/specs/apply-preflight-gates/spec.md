@@ -177,7 +177,7 @@ Before the first write of a real apply, `opm instance apply` and `opm module app
 
 ### Requirement: An object that cannot be judged alone does not stop the apply
 
-The apply SHALL go on when the dry run can give no verdict: for a custom resource whose definition the same apply creates or changes, and for an object in a namespace the same apply creates.
+The apply SHALL go on when the dry run can give no verdict: for a custom resource whose definition the same apply creates or changes, and for an object in a namespace the same apply creates or changes.
 
 #### Scenario: A custom resource comes with its definition
 
@@ -188,6 +188,11 @@ The apply SHALL go on when the dry run can give no verdict: for a custom resourc
 
 - **WHEN** the kind is not served, a webhook does not support dry run, the caller may not patch the object, or the answer is no verdict on the object
 - **THEN** the apply goes on
+
+#### Scenario: A denial that an earlier object may cure
+
+- **WHEN** an admission policy denies the dry run of an object that does not exist yet
+- **THEN** the apply goes on, while a validation error of such an object stops it
 
 ### Requirement: A refused selector change names the label
 

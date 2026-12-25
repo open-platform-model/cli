@@ -365,6 +365,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 			}
 			logWouldReplace(would, instanceLog)
+			applyResult.Applied += len(would)
+			applyResult.Replaced = len(would)
 		}
 		logApplyErrors(applyResult, namespace, instanceLog)
 		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
@@ -1172,6 +1174,9 @@ func unrecordedResourcesWarning(existing, rendered int, instanceName, instanceID
 // would be applied and, when any were skipped, how many and why.
 func FormatDryRunSummary(r *kubernetes.ApplyResult) string {
 	summary := fmt.Sprintf("dry run complete: %d resources would be applied", r.Applied)
+	if r.Replaced > 0 {
+		summary += fmt.Sprintf(", %d of them as a replaced task", r.Replaced)
+	}
 	if r.Skipped > 0 {
 		summary += fmt.Sprintf(", %d skipped (their CustomResourceDefinition or Namespace is created by this apply)", r.Skipped)
 	}
