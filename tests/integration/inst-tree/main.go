@@ -840,7 +840,7 @@ func cleanup(ctx context.Context, client *kubernetes.Client) {
 	}
 
 	// Delete inventory ModuleInstance CR.
-	_ = inventory.DeleteCR(ctx, client, instanceName, namespace)
+	_ = inventory.DeleteCR(ctx, client, instanceName, namespace, "")
 
 	// Delete namespace.
 	_ = client.Clientset.CoreV1().Namespaces().Delete(ctx, namespace, metav1.DeleteOptions{})

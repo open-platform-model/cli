@@ -151,7 +151,7 @@ func DeleteRecorded(ctx context.Context, req DeleteRequest) (*kubernetes.DeleteR
 	release := lifecycle.MayReleaseHold(deleteResult.Run.Plan, deleteResult.Run.State, lifecycle.HoldInput{}).Release &&
 		len(deleteResult.Errors) == 0 && len(deleteResult.Terminating) == 0
 	if !req.DryRun && req.Record != nil && release {
-		if err := inventory.DeleteCR(ctx, req.Client, req.Record.Name, req.Record.Namespace); err != nil {
+		if err := inventory.DeleteUnchanged(ctx, req.Client, req.Record); err != nil {
 			return nil, &RecordDeleteError{Namespace: req.Record.Namespace, Name: req.Record.Name, Err: err}
 		}
 	}

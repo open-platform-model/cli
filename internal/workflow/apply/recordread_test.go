@@ -59,7 +59,7 @@ func newApplyCluster(objs ...*unstructured.Unstructured) *applyCluster {
 		return true, renderedConfigMap(action.(k8stesting.PatchAction).GetName()), nil
 	})
 	dyn.PrependReactor("patch", "moduleinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		return true, cliOwnedInstance(action.(k8stesting.PatchAction).GetName(), action.GetNamespace()), nil
+		return applyModuleInstance(dyn.Tracker(), action.(k8stesting.PatchAction))
 	})
 
 	clientset := k8sfake.NewClientset()
