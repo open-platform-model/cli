@@ -344,3 +344,24 @@ func TestInit_NeverNestsAModuleInTheCurrentOne(t *testing.T) {
 		assert.Contains(t, err.Error(), "no registry is configured")
 	})
 }
+
+// A repair that creates cue.mod also writes the dependencies the module
+// imports, so that the module loads afterwards.
+func TestInit_RepairWritesTheDependencies(t *testing.T) {
+	cuemodtest.ColdCache(t)
+	registry := cuemodtest.Registry(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "identity"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "identity", "identity.cue"),
+		[]byte("package identity\n\nModulePath: \"example.com/modules/app@v1\"\nVersion: \"1.0.0\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "module.cue"),
+		[]byte("package app\n\nimport d \"example.com/dep@v0\"\n\nv: d.version\n"), 0o600))
+
+	cmd := NewModuleInitCmd(&config.GlobalConfig{Registry: registry})
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--dir", dir, "--yes"})
+	require.NoError(t, cmd.Execute())
+
+	assert.Contains(t, cuemodtest.ReadModule(t, dir), "example.com/dep@v0")
+}

@@ -2,6 +2,8 @@ package output
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -78,4 +80,16 @@ func TestWriteManifests_OrdersOutput(t *testing.T) {
 			assert.NotContains(t, docs[i], "namespace:", "document %d", i)
 		}
 	}
+}
+
+// A split into a folder that holds other manifests names them, and only them.
+func TestOtherManifests(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"deployment-web.yaml", "service-old.yaml", "notes.txt"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
+	}
+	resources := []*unstructured.Unstructured{{Object: map[string]any{"kind": "Deployment", "metadata": map[string]any{"name": "web"}}}}
+
+	assert.Equal(t, []string{"service-old.yaml"}, OtherManifests(resources, SplitOptions{OutDir: dir, Format: FormatYAML}))
+	assert.Empty(t, OtherManifests(resources, SplitOptions{OutDir: filepath.Join(dir, "missing"), Format: FormatYAML}))
 }

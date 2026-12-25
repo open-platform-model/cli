@@ -123,7 +123,7 @@ func TestInstanceDepsOf_NoModuleRootIsAnError(t *testing.T) {
 	_, err := instanceDepsOf(dir, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), dir)
-	assert.Contains(t, err.Error(), "under no CUE module")
+	assert.Contains(t, err.Error(), "holds no instance package")
 }
 
 // TestInstanceDepsOf_CarriesThePackageReplacements asserts the instance

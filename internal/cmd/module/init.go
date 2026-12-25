@@ -1,6 +1,7 @@
 package modulecmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -327,6 +328,9 @@ func runRepair(c *cobra.Command, cfg *config.GlobalConfig, dir, pathArg string, 
 		return err
 	}
 	output.Println(fmt.Sprintf("Repaired %s to %s.", dir, plan.ModulePath))
+	if plan.CreatesCueMod() {
+		tidyRepaired(c.Context(), cfg, dir)
+	}
 	output.Println(fmt.Sprintf("Full conformance check:  opm module vet %s", dir))
 	return nil
 }
@@ -384,4 +388,16 @@ func initError(err error) error {
 		return failed
 	}
 	return err
+}
+
+// tidyRepaired writes the dependencies of a cue.mod that the repair created:
+// without them the module does not load. A registry that cannot answer leaves
+// the repair done and names the command that finishes it.
+func tidyRepaired(ctx context.Context, cfg *config.GlobalConfig, dir string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, err := cuemod.Tidy(ctx, dir, cuemod.TidyOptions{Registry: cfg.Registry}); err != nil {
+		output.Warn(fmt.Sprintf("the dependencies are not written yet; run: opm module tidy %s", dir), "error", err)
+	}
 }

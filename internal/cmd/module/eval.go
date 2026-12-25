@@ -73,6 +73,9 @@ func runModuleEval(ctx context.Context, out io.Writer, cfg *config.GlobalConfig,
 	k := config.NewKernel(cfg.Registry)
 	mod, err := k.AcquireModuleFromDir(ctx, modulePath)
 	if err != nil {
+		if rootErr := cmdutil.RequireModuleRoot(modulePath); rootErr != nil {
+			return rootErr
+		}
 		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(modulePath)...); failed != nil {
 			return failed
 		}

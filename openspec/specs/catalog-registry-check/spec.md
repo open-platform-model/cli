@@ -114,3 +114,12 @@ The CLI SHALL take the not-held decision from the library's typed fetch classifi
 
 - **WHEN** the check runs with no registry configured and the central registry does not serve the named version
 - **THEN** the check exits 2 with the no-registry message
+
+### Requirement: A coordinate that is not one version names the wanted form
+
+A coordinate without a version, or with one that is not `X.Y.Z` (with an optional `v`), SHALL be refused naming the form `<path>@X.Y.Z`.
+
+#### Scenario: A major alone
+
+- **WHEN** the check is given `<path>@v0`
+- **THEN** it names `<path>@X.Y.Z` as the form it wants
