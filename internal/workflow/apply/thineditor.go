@@ -187,7 +187,7 @@ func guardThinEdit(req Request, rec *inventory.Record) error {
 	}
 	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
 		return fmt.Errorf(
-			"render produced 0 resources but previous inventory has %d entries \u2014 the controller would prune all resources; use --force to proceed", tracked)
+			"render produced 0 resources but previous inventory has %d entries: the controller would prune all resources; use --force to proceed", tracked)
 	}
 	return nil
 }
