@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.2.0
+    module.opmodel.dev/version: 1.3.0
   name: platforms.opmodel.dev
 spec:
   group: opmodel.dev
@@ -262,9 +262,9 @@ spec:
                 type: integer
               packageIdentity:
                 description: |-
-                  packageIdentity identifies the generated platform package by the two
-                  inputs it is a function of: this CR's
-                  generation and the sorted set of active claims' catalog coordinates.
+                  packageIdentity identifies the generated platform package by the
+                  inputs it is a function of: this object (its UID), its generation and
+                  the sorted set of active claims' catalog coordinates.
                   The same inputs always produce the same value and any change to either
                   produces a different one.
 

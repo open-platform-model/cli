@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.2.0
+    module.opmodel.dev/version: 1.3.0
   name: moduleinstances.opmodel.dev
 spec:
   group: opmodel.dev
@@ -199,6 +199,15 @@ spec:
           status:
             description: status defines the observed state of ModuleInstance
             properties:
+              applyStartedAt:
+                description: |-
+                  applyStartedAt is set before the first write of an apply and cleared
+                  when an apply and its prune have succeeded. While it is set the cluster
+                  may hold a mix of two renders: status.inventory lists what can exist, and
+                  every reconcile applies the whole render, also one that equals the last
+                  successful render.
+                format: date-time
+                type: string
               conditions:
                 description: |-
                   conditions represent the current state of the ModuleInstance resource.
@@ -462,6 +471,33 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: atomic
+              tasks:
+                description: |-
+                  tasks records what was applied of each batch/v1 Job. A Job that the
+                  cluster removed after it finished is not created again while its digest
+                  stays the same.
+                items:
+                  description: TaskRecord says what was applied of one batch/v1 Job.
+                  properties:
+                    digest:
+                      description: |-
+                        digest is the digest of the Job's apiVersion, kind, name, namespace and
+                        whole spec, as the module rendered them.
+                      type: string
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - digest
+                  - name
+                  - namespace
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - namespace
+                - name
+                x-kubernetes-list-type: map
             type: object
         required:
         - spec
