@@ -289,3 +289,45 @@ func TestThinEditor_AControllerElsewhereIsAWarningOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), "found no controller Deployment in this cluster; if no controller runs, nothing applies this change: opm controller install"), logs.String())
 }
+
+// A controller Deployment that asks for no replicas is said at once, and apply
+// goes on to wait.
+func TestThinEditor_AControllerScaledToZeroIsAWarning(t *testing.T) {
+	result := &workflowrender.Result{
+		Instance: module.InstanceMetadata{Name: "hello", Namespace: "demo"},
+		Module: module.ModuleMetadata{
+			ModulePath: "testing.opmodel.dev/modules/cli/podinfo@v0", Name: "podinfo", Version: "0.1.4",
+		},
+	}
+	instance := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
+		"metadata": map[string]any{"name": "hello", "namespace": "demo", "generation": int64(2)},
+		"status": map[string]any{"observedGeneration": int64(2), "conditions": []any{map[string]any{
+			"type": "Ready", "status": "True", "reason": "ReconciliationSucceeded", "observedGeneration": int64(2),
+		}}},
+	}}
+	platform := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform",
+		"metadata": map[string]any{"name": "cluster"},
+		"status":   map[string]any{"controllerVersion": "v1.3.0"},
+	}}
+	scaled := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": "opm-controller-manager", "namespace": "opm-system"},
+		"spec":     map[string]any{"replicas": int64(0)},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), platform, scaled)
+	dyn.PrependReactor("*", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, instance.DeepCopy(), nil
+	})
+	logs := captureLog(t)
+	req := controllerOwnedRequest(result)
+	req.Log = output.InstanceLogger("hello")
+	req.K8sClient = &kubernetes.Client{Dynamic: dyn}
+	req.Options.Timeout = time.Minute
+
+	err := executeThinEditor(context.Background(), req, &inventory.Record{Owner: inventory.OwnerController, Name: "hello", Namespace: "demo"})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "the opm controller is scaled to zero, so nothing applies this change"), logs.String())
+}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
+	"syscall"
 
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 )
@@ -18,7 +20,24 @@ type UnreachableError struct {
 }
 
 func (e *UnreachableError) Error() string {
-	return "cannot reach the cluster at " + e.Server + ": " + e.Err.Error()
+	return "cannot reach the cluster at " + e.Server + ": " + cause(e.Err)
+}
+
+// UnreachableHint is the one line a command adds when it fails because the
+// cluster gave no answer.
+const UnreachableHint = "Hint: check the server address in the kubeconfig, or that the cluster runs"
+
+// cause is why no answer came, without the addresses the dialer repeats.
+func cause(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return dns.Err
+	}
+	return err.Error()
 }
 
 // Unwrap returns the cause.
