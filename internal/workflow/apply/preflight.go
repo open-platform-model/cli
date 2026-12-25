@@ -47,11 +47,35 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	if len(refused.Errors) == 0 {
 		return replace, unchanged, nil
 	}
+	if refused.OnlyUnanswered() {
+		return nil, nil, noAnswer(req.Log, refused, sent, nothingChanged)
+	}
 	logApplyErrors(refused, namespace, req.Log)
 	explainSelectors(ctx, req.K8sClient, refused, req.Log)
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+}
+
+// noAnswer is the failure of a check that got no answer about some objects:
+// nothing is removed or written on the strength of it. The exit code is that
+// of the cause, a connectivity one before a general one.
+func noAnswer(instanceLog *log.Logger, result *kubernetes.ApplyResult, sent int, nothingChanged bool) error {
+	code := opmexit.ExitGeneralError
+	for i := range result.Errors {
+		e := &result.Errors[i]
+		instanceLog.Error(e.Error())
+		if c := cmdutil.ExitCodeFromK8sError(e.Err); c != opmexit.ExitGeneralError && code == opmexit.ExitGeneralError {
+			code = c
+		}
+	}
+	written := ""
+	if nothingChanged {
+		written = " and nothing was written"
+	}
+	failure := fmt.Errorf("%s%s: the cluster gave no answer about %d of %d resource(s); try again", stoppedLine(nothingChanged), written, len(result.Errors), sent)
+	instanceLog.Error(failure.Error())
+	return &opmexit.ExitError{Code: code, Err: failure, Printed: true}
 }
 
 // explainSelectors adds, for each refused change of a selector that a changed

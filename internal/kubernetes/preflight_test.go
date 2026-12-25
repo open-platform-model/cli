@@ -108,7 +108,12 @@ func TestPreflight_ReturnsEveryRefusedObject(t *testing.T) {
 	assert.Equal(t, 9, sent)
 	// An admission denial of an object that does not exist yet may be cured
 	// by an earlier object of the apply; a validation error may not.
-	assert.ElementsMatch(t, []string{"bad", "denied", "no-namespace", "new-invalid"}, refusedNames(refused))
+	// An answer that says nothing about the object, "down", is reported as
+	// such and not as a refusal.
+	assert.ElementsMatch(t, []string{"bad", "denied", "no-namespace", "new-invalid", "down"}, refusedNames(refused))
+	for i := range refused.Errors {
+		assert.Equal(t, refused.Errors[i].Name == "down", refused.Errors[i].Unanswered, refused.Errors[i].Name)
+	}
 }
 
 func TestPreflight_AMissingRightIsNoVerdict(t *testing.T) {

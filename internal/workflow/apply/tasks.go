@@ -73,7 +73,7 @@ func takeUnchangedTasks(result *kubernetes.ApplyResult, rec *inventory.Record, r
 	var unchanged []*unstructured.Unstructured
 	kept := result.Errors[:0]
 	for i := range result.Errors {
-		if e := result.Errors[i]; TaskUnchanged(rec, e.Object, renderDigest) {
+		if e := result.Errors[i]; !e.Unanswered && TaskUnchanged(rec, e.Object, renderDigest) {
 			unchanged = append(unchanged, e.Object)
 			continue
 		}
