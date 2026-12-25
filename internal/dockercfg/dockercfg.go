@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/open-platform-model/cli/internal/fsatomic"
 )
 
 // Path returns the credential file a write must land in, mirroring the read
@@ -33,7 +35,7 @@ func Path() (string, error) {
 // as raw messages, so credsStore, credHelpers, foreign hosts, and any key
 // this package has never heard of survive the rewrite. A file that is not
 // valid JSON is refused rather than rewritten. The write is a same-directory
-// temp file plus atomic rename; docker itself takes no file lock, and the
+// temp file plus atomic rename, behind a link when path is one; docker itself takes no file lock, and the
 // rename bounds concurrent damage the same way.
 func Upsert(path, host, user, secret string) error {
 	top := map[string]json.RawMessage{}
@@ -90,33 +92,17 @@ func Upsert(path, host, user, secret string) error {
 	return writeAtomic(path, append(out, '\n'), mode)
 }
 
-// writeAtomic lands data at path via a same-directory temp file and rename,
-// creating the directory when absent.
+// writeAtomic lands data at path in one step, creating the directory when
+// absent. A linked credential file is written where it really is, a dangling
+// link included, and the link stays.
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
+	target, err := fsatomic.Resolve(path)
+	if err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
-	tmp, err := os.CreateTemp(dir, ".config-*.json")
-	if err != nil {
-		return fmt.Errorf("staging write to %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return fmt.Errorf("setting permissions on %s: %w", path, err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("replacing %s: %w", path, err)
-	}
-	return nil
+	return fsatomic.WriteFile(target, data, mode)
 }

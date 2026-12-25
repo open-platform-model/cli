@@ -34,8 +34,8 @@ Checks performed:
 No platform is built or loaded. A platform/ directory left next to the
 config file by an earlier release is no longer read by any command: vet
 warns about it and passes. Check a platform module directory with
-'opm platform check <dir>'. A legacy data-only platform.cue fails
-validation: re-run 'opm config init --force' to remove it.
+'opm platform check <dir>'. A data-only platform.cue beside the default
+config file is not read either: vet names it in a notice and passes.
 
 The config path is resolved using precedence:
   --config flag > OPM_CONFIG env > ~/.opm/config.cue
@@ -107,31 +107,11 @@ func runConfigVet(_ *cobra.Command, _ []string, cfg *config.GlobalConfig) error 
 	}
 	output.Println(output.FormatVetCheck("Config schema validation passed", ""))
 
-	// A leftover pre-0019 data file fails loudly; a leftover platform
-	// module directory only warns: no command reads either.
-	// Only the default config file has one: beside a named file, a
-	// platform.cue is the user's own.
-	legacy := config.LegacyPlatformFilePath(configPath)
-	switch _, err := os.Stat(legacy); {
-	case !config.IsDefaultConfigPath(configPath):
-	case err == nil:
-		return &opmexit.ExitError{
-			Code: opmexit.ExitValidationError,
-			Err: &oerrors.DetailError{
-				Type:     "validation failed",
-				Message:  "legacy data-only platform file found; no command reads it",
-				Location: legacy,
-				Hint:     "Run 'opm config init --force' to remove it",
-				Cause:    oerrors.ErrValidation,
-			},
-		}
-	case !os.IsNotExist(err):
-		// Anything but "absent" is reported as what it is, never mistaken
-		// for the legacy file being present.
-		return &opmexit.ExitError{
-			Code: opmexit.ExitGeneralError,
-			Err:  fmt.Errorf("checking for a legacy platform file at %s: %w", legacy, err),
-		}
+	// Leftovers of an earlier release, which no command reads: say so and
+	// pass. Only the default config file has a data file: beside a named
+	// file, a platform.cue is the user's own.
+	if legacy := config.LegacyPlatformFilePath(configPath); config.IsDefaultConfigPath(configPath) && fileExists(legacy) {
+		output.Println(output.FormatNotice(legacyPlatformNotice(legacy)))
 	}
 	if platformDir := config.LegacyPlatformDirPath(configPath); dirExists(platformDir) {
 		output.Warn(platformDir + " is no longer read by any command; pass it with --platform <dir> or delete it")

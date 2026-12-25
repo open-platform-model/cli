@@ -53,22 +53,6 @@ The command creates:
 - **THEN** existing files are overwritten
 - **THEN** success message lists created files
 
-### Requirement: `opm config init` writes no platform module or platform file
-
-The `opm config init` command SHALL NOT write a platform module or any platform file: no `~/.opm/platform/` directory and no data-only `~/.opm/platform.cue`.
-An existing `~/.opm/platform/` directory SHALL be left untouched, with `--force` or without.
-When a legacy data-only `~/.opm/platform.cue` exists, `--force` SHALL remove it with a printed note.
-
-#### Scenario: An existing platform directory is left alone
-
-- **WHEN** `opm config init --force` is run and `~/.opm/platform/` exists from an earlier release
-- **THEN** the directory and its contents SHALL be unchanged afterwards
-
-#### Scenario: Legacy data-only platform file is removed
-
-- **WHEN** `opm config init --force` is run and a legacy data-only `~/.opm/platform.cue` exists
-- **THEN** the legacy file is removed, and the output notes the removal
-
 ### Requirement: `opm config init` remains offline
 
 The `opm config init` command SHALL remain normatively offline: it SHALL NOT run `cue mod tidy` or any registry operation.
@@ -112,16 +96,6 @@ When a `platform/` directory exists beside the config file, vet SHALL pass and S
 - **THEN** a warning SHALL say the directory is no longer read, can be passed with `--platform`, and is safe to delete
 - **THEN** the directory SHALL NOT be built or loaded
 
-### Requirement: `opm config vet` fails on a leftover legacy `~/.opm/platform.cue`
-
-A leftover legacy data-only `~/.opm/platform.cue` SHALL fail vet naming the file, with the hint to re-run `opm config init --force`.
-
-#### Scenario: Legacy platform file fails with migration hint
-
-- **WHEN** `opm config vet` is run and a data-only `~/.opm/platform.cue` exists
-- **THEN** validation SHALL fail naming the legacy file
-- **AND** the hint SHALL say to re-run `opm config init --force`
-
 ### Requirement: `opm config vet` prints a styled line for each passing check
 
 Each check SHALL print a styled line to stdout using `FormatVetCheck` as it passes; on failure, previously-passing checks SHALL remain visible.
@@ -136,7 +110,7 @@ Each check SHALL print a styled line to stdout using `FormatVetCheck` as it pass
 
 ### Requirement: `opm config init` writes the config file that was named
 
-`opm config init` SHALL write the file of `--config`, else of `OPM_CONFIG`, else `~/.opm/config.cue`, creating its directory, and SHALL leave every other file untouched. A leading `~` SHALL name the home directory. The rules of the default file for an existing file and `--force` SHALL apply to the named file.
+`opm config init` SHALL write the file of `--config`, else of `OPM_CONFIG`, else `~/.opm/config.cue`, creating its directory, and SHALL change no other file but a saved copy. A leading `~` SHALL name the home directory. An existing named file SHALL need `--force`, and SHALL also be an opm config.
 
 #### Scenario: A named file is written
 
@@ -146,7 +120,7 @@ Each check SHALL print a styled line to stdout using `FormatVetCheck` as it pass
 
 ### Requirement: The legacy platform file rules apply to the default config path only
 
-The legacy `platform.cue` rules of `opm config init` and `opm config vet` SHALL apply beside the default config file only: a `platform.cue` beside another config file is the user's own.
+The legacy `platform.cue` notices of `opm config init` and `opm config vet` SHALL apply beside the default config file only: a `platform.cue` beside another config file is the user's own.
 
 #### Scenario: A platform file beside a named config file is kept
 
@@ -161,3 +135,58 @@ A command that a hint of a config error names SHALL carry the `--config` that th
 
 - **WHEN** `opm config vet --config <file>` finds no file
 - **THEN** the hint is `opm config init --config <file>`
+
+### Requirement: `opm config init` writes no platform and deletes no file
+
+`opm config init` SHALL NOT write a platform module or platform file and SHALL NOT delete any file. It SHALL leave a `~/.opm/platform/` directory and a data-only `~/.opm/platform.cue` as they are. For the latter it SHALL print one notice that no command reads the file and that the user can delete it.
+
+#### Scenario: An existing platform directory is left alone
+
+- **WHEN** `opm config init --force` is run and `~/.opm/platform/` exists from an earlier release
+- **THEN** the directory and its contents SHALL be unchanged afterwards
+
+#### Scenario: A legacy platform file is left alone
+
+- **WHEN** `opm config init --force` is run and a data-only `~/.opm/platform.cue` exists
+- **THEN** the file SHALL remain, and the output SHALL name it in a notice
+
+### Requirement: `opm config vet` names a leftover legacy platform file and passes
+
+A data-only `~/.opm/platform.cue` SHALL NOT fail `opm config vet`. The command SHALL print one notice that no command reads the file and that the user can delete it.
+
+#### Scenario: A legacy platform file is a notice
+
+- **WHEN** `opm config vet` is run with a valid config and a data-only `~/.opm/platform.cue`
+- **THEN** it SHALL exit 0 and name the file
+
+### Requirement: `--force` replaces a named file only when it is an opm config
+
+A file named by `--config` or `OPM_CONFIG`, other than the default path, SHALL be replaced only when it has the package clause `config` or starts with `// OPM CLI Configuration`. Else `init` SHALL name the file, change nothing and exit 2. At the default path any regular file may be replaced.
+
+#### Scenario: A file of something else is named
+
+- **WHEN** `opm config init --config <file> --force` names a file of another package
+- **THEN** it SHALL exit 2 and `<file>` SHALL be unchanged
+
+#### Scenario: A broken default config
+
+- **WHEN** `opm config init --force` is run and the default config file does not parse
+- **THEN** it SHALL be replaced
+
+### Requirement: `--force` saves the old config before it replaces it
+
+Before `init` replaces a config file with other content, it SHALL save the old content with mode 0600 to the first free name of `<file>.bak`, `<file>.bak.1`, `<file>.bak.2` and print that path. It SHALL NOT replace an earlier copy. When the content is equal, it SHALL save none.
+
+#### Scenario: A copy exists already
+
+- **WHEN** `<file>.bak` exists and `--force` replaces `<file>`
+- **THEN** the old content SHALL be in `<file>.bak.1` and `<file>.bak` SHALL be unchanged
+
+### Requirement: `opm config init` writes a linked config behind the link
+
+When the config path is a symbolic link, `init` SHALL write the file that the link points to and SHALL keep the link.
+
+#### Scenario: A linked config
+
+- **WHEN** `--force` runs on a config path that is a link to an opm config
+- **THEN** the link SHALL remain and its target SHALL hold the new config
