@@ -36,6 +36,10 @@ Never merge `main` into `v1`.
   never its text.
 - One deletion function in `internal/kubernetes/` deletes the objects of an instance, following the
   library's deletion plan. A test in that folder lists the only functions that may send a DELETE.
+- opm deletes or replaces a local file only when it can prove that it wrote it; else it refuses
+  before the first write and names the file. The one exception is a file the user asks it to edit
+  (`module version set`, `registry login`). Write through `internal/fsatomic/`; a test in that
+  folder lists the only functions that may delete, rename, create or truncate a local file.
 - `internal/cuemod` is the only site of `os.Chdir` and `os.Setenv`. `cmd/cue` reads the module root
   from the working directory and the registry from `CUE_REGISTRY`, so `Tidy` sets both under a
   package mutex and restores them on every return path.
@@ -68,6 +72,7 @@ internal/cueedit/          surgical authoring-file rewrites (Version, ModulePath
 internal/cueprint/         prints exported CUE syntax so that it parses again (the quoted label `try`)
 internal/cuemod/           in-process `cue mod tidy [--check]`; `cuemodtest/` is a hermetic registry harness
 internal/dockercfg/        read-modify-write of the docker credential file (`registry login`)
+internal/fsatomic/         writes files and new folders in one step, through links where an edit asks for it
 internal/findings/         prints a kernel or CUE error as findings
 internal/exit/             exit codes: 0 ok, 1 general, 2 validation, 3 connectivity, 4 permission, 5 not found
 internal/instinit/         the `opm instance init` package generator

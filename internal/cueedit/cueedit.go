@@ -20,6 +20,8 @@ import (
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+
+	"github.com/open-platform-model/cli/internal/fsatomic"
 	"golang.org/x/mod/semver"
 )
 
@@ -302,31 +304,16 @@ func loadIdentity(dir string) (path string, data []byte, field *ast.Field, err e
 	return path, data, field, err
 }
 
-// writeFileAtomic replaces path's content via a same-directory temp file and
-// rename, so a crash mid-write can never leave the committed file truncated —
-// this rewrites a file the author did not touch themselves.
+// writeFileAtomic replaces path's content in one step, so a crash mid-write
+// can never leave the committed file truncated: this rewrites a file the
+// author did not touch themselves. A linked file is rewritten where it really
+// is, and stays a link.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".cueedit-*.tmp")
+	target, err := fsatomic.Resolve(path)
 	if err != nil {
-		return fmt.Errorf("staging rewrite of %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf("staging rewrite of %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("staging rewrite of %s: %w", path, err)
-	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		return fmt.Errorf("staging rewrite of %s: %w", path, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	return nil
+	return fsatomic.WriteFile(target, data, perm)
 }
 
 // topLevelField returns the top-level field with the given identifier label,

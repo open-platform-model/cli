@@ -19,6 +19,7 @@ import (
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/cueedit"
+	"github.com/open-platform-model/cli/internal/fsatomic"
 	"github.com/open-platform-model/cli/internal/publish"
 )
 
@@ -36,6 +37,9 @@ func initialVersionOf(modulePath string) string {
 	}
 	return strings.TrimPrefix(major, "v") + ".0.0"
 }
+
+// stagingPrefix names the sibling folder a module is staged in.
+const stagingPrefix = ".opm-module-init-"
 
 // maxNameLength is core's limit on metadata.name.
 const maxNameLength = 63
@@ -177,7 +181,9 @@ type Result struct {
 // acquire the module (the kernel's acquire runs the identity verification —
 // a tampered artifact refuses at fetch), copy the fetched tree into dest,
 // re-identify it wholesale, and assert the result still parses and derives.
-// dest must not exist; on any failure after creation it is removed.
+// Nothing may exist at dest: the tree is built in a staging folder beside it
+// and renamed onto it at the end, so a failure removes only what this call
+// created.
 func Run(ctx context.Context, k *kernel.Kernel, registry, newPath string, ref TemplateRef, dest string) (*Result, error) {
 	if err := ValidateNewModulePath(newPath); err != nil {
 		return nil, err
@@ -197,22 +203,21 @@ func Run(ctx context.Context, k *kernel.Kernel, registry, newPath string, ref Te
 		}
 	}
 
-	if _, err := os.Stat(dest); err == nil {
+	if _, err := os.Lstat(filepath.Clean(dest)); !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("directory already exists: %s", dest)
 	}
-	files, err := copyFetched(ctx, registry, templatePath, version, dest)
+	var files []string
+	err = fsatomic.NewDir(dest, stagingPrefix, func(staging string) error {
+		files, err = copyFetched(ctx, registry, templatePath, version, staging)
+		if err != nil {
+			return err
+		}
+		if err := Reidentify(staging, templatePath, newPath); err != nil {
+			return err
+		}
+		return assertDerives(ctx, k, staging, newPath)
+	}, nil)
 	if err != nil {
-		_ = os.RemoveAll(dest)
-		return nil, err
-	}
-
-	if err := Reidentify(dest, templatePath, newPath); err != nil {
-		_ = os.RemoveAll(dest)
-		return nil, err
-	}
-
-	if err := assertDerives(ctx, k, dest, newPath); err != nil {
-		_ = os.RemoveAll(dest)
 		return nil, err
 	}
 

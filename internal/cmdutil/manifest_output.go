@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -31,7 +32,12 @@ func WriteManifestOutput(resources []*unstructured.Unstructured, outputFormat ou
 	if split {
 		splitOpts := output.SplitOptions{OutDir: outDir, Format: outputFormat}
 		if err := output.WriteSplitManifests(resources, splitOpts); err != nil {
-			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("writing split manifests: %w", err)}
+			code := opmexit.ExitGeneralError
+			var foreign *output.ForeignFilesError
+			if errors.As(err, &foreign) {
+				code = opmexit.ExitValidationError
+			}
+			return &opmexit.ExitError{Code: code, Err: fmt.Errorf("writing split manifests: %w", err)}
 		}
 		instanceLog.Info(fmt.Sprintf("wrote %d resources to %s", len(resources), outDir))
 		if other := output.OtherManifests(resources, splitOpts); len(other) > 0 {

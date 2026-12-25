@@ -178,6 +178,25 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.4.0
+
+`opm` now deletes or replaces a local file only when it can show that it wrote the file. In all other cases it stops before it writes, and names the file. Check your scripts for these changes.
+
+**`opm platform pull <dir> --force` deletes nothing now.** Earlier versions deleted everything in `<dir>` before they wrote the two files. If you used `--force` on a folder that holds other files, make sure that those files are still there. Now the pull writes only `cue.mod/module.cue` and `platform.cue`. `--force` refreshes an earlier pull, or adds the two files to a folder that has neither of them. It stops with exit code 2 if one of the two files is not from a pull, or is a link. A script that used `--force` to empty the folder must do that itself.
+
+**`--split` refuses files that are not its own.** `opm module build --split` and `opm instance build --split` replace a file only when it holds the same object (kind, API group and name) and OPM manages that object. A file that you changed to hold other content, a second object or a link stops the build with exit code 2. Then nothing is written. Move the file away, or choose another `--out-dir`.
+
+**`opm config init` keeps your files.**
+
+- `--force` first saves the old config as `<file>.bak`, `<file>.bak.1` and so on. Delete the copies that you do not need. A copy can hold the same private data as the config.
+- With `--config` or `OPM_CONFIG`, `--force` replaces only an opm config: a file with `package config` or the `// OPM CLI Configuration` header.
+- `init` no longer deletes a `platform.cue` beside the default config. No command reads that file, and you can delete it. `opm config vet` now prints a notice and passes. Before, it failed.
+
+**Other changes:**
+
+- `opm module init` refuses a target that exists, also a link to nothing, and does not remove it.
+- `opm module version set`, `opm catalog version set` and `opm registry login` keep a linked file as a link. They change the file that the link points to. Before, the link became a normal file and the other file stayed old.
+
 ### 1.3.1
 
 **Two applies of one instance at the same moment can now fail.** Before, both could exit 0 and leave a resource that no record listed, so that no later apply or delete removed it. Now the apply that ends last records the resources of both, exits 1 and asks you to run it again. Two complete applies of the same content both succeed. `opm instance delete` keeps the record in the same way when an apply finishes while it runs: run the delete again.

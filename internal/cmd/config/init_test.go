@@ -146,9 +146,9 @@ func TestConfigInit_ConfigContent(t *testing.T) {
 	assert.NotContains(t, configStr, "import")
 }
 
-func TestConfigInit_RemovesLegacyPlatformFile(t *testing.T) {
-	// A pre-0019 data-only ~/.opm/platform.cue is removed, whether init is
-	// fresh or forced.
+func TestConfigInit_KeepsLegacyPlatformFile(t *testing.T) {
+	// A data-only ~/.opm/platform.cue of an earlier release stays, whether
+	// init is fresh or forced.
 	tests := []struct {
 		name       string
 		withConfig bool
@@ -174,7 +174,7 @@ func TestConfigInit_RemovesLegacyPlatformFile(t *testing.T) {
 			cmd.SetErr(&bytes.Buffer{})
 			require.NoError(t, cmd.Execute())
 
-			assert.NoFileExists(t, legacy, "legacy platform.cue must be removed")
+			assert.FileExists(t, legacy, "init deletes no file")
 			assert.NoDirExists(t, filepath.Join(opmDir, "platform"), "init writes no platform module")
 		})
 	}
@@ -224,4 +224,93 @@ func TestConfigInit_OutputMessage(t *testing.T) {
 	// Verify files exist (command worked correctly)
 	opmDir := filepath.Join(tmpHome, ".opm")
 	assert.FileExists(t, filepath.Join(opmDir, "config.cue"))
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(data)
+}
+
+func TestConfigInit_ForceRefusesAForeignNamedFile(t *testing.T) {
+	for _, named := range []string{"flag", "env"} {
+		t.Run(named, func(t *testing.T) {
+			setTempHome(t)
+			path := filepath.Join(t.TempDir(), "notes.cue")
+			writeFile(t, path, "package notes\n\nimportant: true\n")
+			flag := path
+			t.Setenv("OPM_CONFIG", "")
+			if named == "env" {
+				flag = ""
+				t.Setenv("OPM_CONFIG", path)
+			}
+
+			err := runConfigInit(flag, true)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), path)
+			assert.Equal(t, "package notes\n\nimportant: true\n", readFile(t, path))
+			assert.NoFileExists(t, path+".bak")
+		})
+	}
+}
+
+func TestConfigInit_ForceBacksUpAnOpmConfig(t *testing.T) {
+	for name, old := range map[string]string{
+		"package config": "package config\n\nconfig: {registry: \"mine\"}\n",
+		"broken":         "package config\n\nconfig: {\n",
+		"header only":    "// OPM CLI Configuration\nconfig: {\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			setTempHome(t)
+			t.Setenv("OPM_CONFIG", "")
+			path := filepath.Join(t.TempDir(), "my.cue")
+			writeFile(t, path, old)
+			writeFile(t, path+".bak", "an older backup\n")
+
+			require.NoError(t, runConfigInit(path, true))
+			assert.Equal(t, opmconfig.DefaultConfigTemplate, readFile(t, path))
+			assert.Equal(t, "an older backup\n", readFile(t, path+".bak"))
+			assert.Equal(t, old, readFile(t, path+".bak.1"))
+			info, err := os.Stat(path + ".bak.1")
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+			// The same content again needs no backup.
+			require.NoError(t, runConfigInit(path, true))
+			assert.NoFileExists(t, path+".bak.2")
+		})
+	}
+}
+
+func TestConfigInit_ForceReplacesABrokenDefaultFile(t *testing.T) {
+	home := setTempHome(t)
+	t.Setenv("OPM_CONFIG", "")
+	path := filepath.Join(home, ".opm", "config.cue")
+	writeFile(t, path, "{{{ not CUE")
+
+	require.NoError(t, runConfigInit("", true))
+	assert.Equal(t, "{{{ not CUE", readFile(t, path+".bak"))
+}
+
+func TestConfigInit_WritesBehindALink(t *testing.T) {
+	setTempHome(t)
+	t.Setenv("OPM_CONFIG", "")
+	behind := filepath.Join(t.TempDir(), "real.cue")
+	writeFile(t, behind, "package config\n")
+	link := filepath.Join(t.TempDir(), "config.cue")
+	require.NoError(t, os.Symlink(behind, link))
+
+	require.NoError(t, runConfigInit(link, true))
+	got, err := os.Readlink(link)
+	require.NoError(t, err, "the link stays a link")
+	assert.Equal(t, behind, got)
+	assert.Equal(t, opmconfig.DefaultConfigTemplate, readFile(t, behind))
+	assert.Equal(t, "package config\n", readFile(t, link+".bak"))
 }
