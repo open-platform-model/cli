@@ -425,6 +425,15 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// stays in the record, so a later apply with the flag finds it stale.
 	removal := inventory.PlanRemoval(ctx, req.K8sClient, staleSet, req.Options.NoPrune, req.Options.DeleteData)
 	prunable, protected, keptClaims := removal.Prunable, removal.Protected, removal.KeptClaims
+	// An interrupt after the last object stops here, before any delete: a plan
+	// read with a canceled context is no plan.
+	if !dryRun && canceled(ctx) {
+		partial := partialApply{
+			req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
+			result: applyResult, digest: manifestDigest, log: instanceLog,
+		}
+		return partial.interrupted(ctx, len(applyResources), nil)
+	}
 
 	// The preview asks the verdict of the real prune, with the identity the
 	// record holds. A stale object it cannot read fails the dry run after
@@ -489,6 +498,10 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 		}
 
+		if len(notPruned) > 0 && canceled(ctx) {
+			return interrupted(instanceLog, fmt.Sprintf(
+				"everything was applied, %d stale resource(s) were not pruned and stay in the inventory; run apply again to finish", len(notPruned)))
+		}
 		if len(notPruned) > 0 {
 			err := fmt.Errorf("%d stale resource(s) could not be pruned and stay in the inventory; fix the cause and run apply again to retry", len(notPruned))
 			instanceLog.Error(err.Error())
@@ -509,6 +522,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 
 	if previewErr != nil {
 		return previewErr
+	}
+
+	// An interrupt that came after the last write is not lost: the command
+	// says so and does not exit 0, so that nothing after it goes on.
+	if !dryRun && canceled(ctx) {
+		return interrupted(instanceLog, "everything was applied and recorded before it stopped")
 	}
 
 	switch {
@@ -586,6 +605,11 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, namespace string
 	if !errors.As(err, &pruneErr) {
 		instanceLog.Error("pruning stale resources failed", "error", err)
 		return nil, pruned, exitCode, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+	}
+	// After an interrupt each delete fails for that one reason, which the
+	// caller says once.
+	if canceled(ctx) {
+		return pruneErr.Failed, pruned, exitCode, nil
 	}
 	for i, e := range pruneErr.Failed {
 		instanceLog.Error(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, statusPruneFailed), "error", pruneErr.Errs[i])
