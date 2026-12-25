@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/open-platform-model/cli/internal/output"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/object"
 )
 
@@ -41,6 +43,12 @@ type ApplyOptions struct {
 	// Namespace of its first stage whose pre-apply read returned NotFound.
 	// Ignored outside a dry run, and by ApplyOne.
 	NewNamespaces []string
+
+	// Before, when set, runs in the turn of each object, right before it is
+	// applied. It is where something is removed that the apply of the object
+	// needs gone, so that nothing can stop the apply in between. An error
+	// keeps the object from being applied.
+	Before func(ctx context.Context, obj *unstructured.Unstructured) error
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -69,6 +77,10 @@ type ApplyResult struct {
 	// again; they are part of Applied.
 	Replaced int
 
+	// bringsWebhook is set when the applied objects bring a service the API
+	// server calls; NoVerdict reads it.
+	bringsWebhook bool
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
@@ -77,12 +89,22 @@ type ApplyResult struct {
 	Objects []*unstructured.Unstructured
 }
 
+// OnlyUnanswered reports that every error is a dry run without an answer:
+// none is a refusal.
+func (r *ApplyResult) OnlyUnanswered() bool {
+	return !slices.ContainsFunc(r.Errors, func(e resourceError) bool { return !e.Unanswered })
+}
+
 // resourceError captures an error for a specific resource.
 type resourceError struct {
 	// Resource identifies the resource.
 	Kind      string
 	Name      string
 	Namespace string
+
+	// Unanswered reports that the dry run gave no answer about the object, as
+	// opposed to a refusal of it.
+	Unanswered bool
 
 	// Said reports that the reason was printed already, so that it is not
 	// printed again with another remedy.
@@ -127,7 +149,7 @@ type stageOutcome struct {
 // finishes, nothing further is sent, and ctx's error is returned with the
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
-	result := &ApplyResult{}
+	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
 	instanceLog := output.InstanceLogger(instanceName)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
@@ -222,6 +244,13 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 			continue
 		}
 
+		if opts.Before != nil {
+			if err := opts.Before(ctx, res); err != nil {
+				result.Errors = append(result.Errors, resourceError{Kind: kind, Name: name, Namespace: ns, Object: res, Err: err})
+				continue
+			}
+		}
+
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
 		reqCtx, cancel := Detached(ctx, cancelGrace)
@@ -234,6 +263,9 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 			return applied, fmt.Errorf("applying %s/%s: %w", kind, name, err)
 		}
 		if err != nil {
+			if absentBefore {
+				result.addStoredTask(ctx, client, res)
+			}
 			result.Errors = append(result.Errors, resourceError{
 				Kind:      kind,
 				Name:      name,
@@ -261,6 +293,23 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// addStoredTask counts obj, whose create failed, as created when it is a Job
+// that the cluster holds with the identity it was sent with: the server stored
+// it and the answer was lost. Without it in the record, the next apply could
+// run the task again.
+func (r *ApplyResult) addStoredTask(ctx context.Context, client *Client, obj *unstructured.Unstructured) {
+	if !IsJob(obj) {
+		return
+	}
+	readCtx, cancel := Detached(ctx, cancelGrace)
+	defer cancel()
+	live, err := fetchLiveState(readCtx, client, obj)
+	if err == nil && live.GetLabels()[opmlabels.ModuleInstanceUUID] == obj.GetLabels()[opmlabels.ModuleInstanceUUID] {
+		r.Created++
+		r.Objects = append(r.Objects, obj)
+	}
 }
 
 // cancelGrace is how long the requests of one object may still run after the

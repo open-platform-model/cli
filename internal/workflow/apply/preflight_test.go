@@ -58,7 +58,9 @@ func jobCluster(t *testing.T, live *unstructured.Unstructured) *applyCluster {
 	cluster := newApplyCluster(cliOwnedInstance("demo", "default"), live)
 	jobs := schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
 	cluster.dyn.PrependReactor("patch", "jobs", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		if _, err := cluster.dyn.Tracker().Get(jobs, "default", "migrate"); err == nil {
+		// An apply under another name creates, and so is accepted.
+		name := action.(k8stesting.PatchAction).GetName()
+		if _, err := cluster.dyn.Tracker().Get(jobs, "default", "migrate"); err == nil && name == "migrate" {
 			return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: "batch", Kind: "Job"}, "migrate", field.ErrorList{
 				field.Invalid(field.NewPath("spec", "template"), "x", "field is immutable"),
 			})
