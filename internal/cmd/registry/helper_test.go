@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestLogin_AHelperThatFailsIsNoSuccess(t *testing.T) {
 	dockercfg.HelperTimeout = 500 * time.Millisecond
 	t.Cleanup(func() { dockercfg.HelperTimeout = prev })
 	cases := map[string]struct{ script, config, says string }{
-		"missing":       {workingHelper, `{"credsStore":"absent"}`, "is not on PATH"},
+		"missing":       {workingHelper, `{"credHelpers":{"HOST":"absent"}}`, "is not on PATH"},
 		"fails":         {`cat; exit 1`, `{"credsStore":"desk"}`, "failed"},
 		"hangs":         {`sleep 30`, `{"credHelpers":{"HOST":"desk"}}`, "did not answer"},
 		"stores nought": {`cat >/dev/null; [ "$1" = store ] || { echo "credentials not found in native keychain"; exit 1; }`, `{"credsStore":"desk"}`, "reads back"},
@@ -80,9 +81,7 @@ func TestLogin_AHelperThatFailsIsNoSuccess(t *testing.T) {
 			host := basicAuthServer(t, testUser, testSecret).host
 			fakeHelper(t, tc.script)
 			body := tc.config
-			if name == "hangs" {
-				body = `{"credHelpers":{"` + host + `":"desk"}}`
-			}
+			body = strings.ReplaceAll(body, "HOST", host)
 			path := helperConfig(t, body)
 
 			err := login(context.Background(), path, target{host: host, insecure: true}, testUser, testSecret)
@@ -95,4 +94,18 @@ func TestLogin_AHelperThatFailsIsNoSuccess(t *testing.T) {
 			assert.Equal(t, body, string(data), "the file is untouched")
 		})
 	}
+}
+
+// A credsStore that is not installed gets the plain entry, which every reader
+// falls back to.
+func TestLogin_AMissingCredsStoreFallsBackToTheFile(t *testing.T) {
+	host := basicAuthServer(t, testUser, testSecret).host
+	path := helperConfig(t, `{"credsStore":"absent"}`)
+
+	require.NoError(t, login(context.Background(), path, target{host: host, insecure: true}, testUser, testSecret))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), host)
+	require.NoError(t, dockercfg.Verify(context.Background(), host, testUser, testSecret))
 }

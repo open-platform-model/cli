@@ -52,7 +52,7 @@ func podServiceAccount(obj *unstructured.Unstructured) string {
 	switch gvk := obj.GroupVersionKind(); {
 	case gvk.Group == "" && gvk.Kind == "Pod":
 		path = []string{"spec"}
-	case gvk.Group == "apps", gvk.Group == "batch" && gvk.Kind == "Job":
+	case gvk.Group == "apps", kubernetes.IsJob(obj):
 		path = []string{"spec", "template", "spec"}
 	case gvk.Group == "batch" && gvk.Kind == "CronJob":
 		path = []string{"spec", "jobTemplate", "spec", "template", "spec"}

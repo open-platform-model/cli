@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -57,7 +58,8 @@ file — the store OPM's push and pull both read, and the same file
 'docker login' writes. When that file names a credential helper for the host
 (credHelpers or credsStore), the helper stores the credential, and a plain
 copy of it in the file is removed. The command reads the credential back
-before it says that it worked. The credential is verified against the registry
+before it says that it worked. A credsStore helper that is not installed
+gets the plain entry in the file instead, with a warning. The credential is verified against the registry
 before anything is written; a rejected credential leaves the file
 untouched, and everything in the file outside the one host entry is
 preserved.
@@ -146,12 +148,12 @@ func runLogin(c *cobra.Command, cfg *config.GlobalConfig, args []string) error {
 		return err
 	}
 
-	helper, err := dockercfg.Helper(path, tgt.host)
+	helper, _, err := dockercfg.Helper(path, tgt.host)
 	if err != nil {
 		return err
 	}
 	where := path
-	if helper != "" {
+	if helper != "" && installed(helper) {
 		where = "the credential helper docker-credential-" + helper
 	}
 	output.Info(output.FormatCheckmark(fmt.Sprintf("Credential for %s written to %s", tgt.host, where)))
@@ -167,17 +169,25 @@ func login(ctx context.Context, path string, tgt target, user, secret string) er
 	if err := probeCredential(ctx, tgt, user, secret); err != nil {
 		return err
 	}
-	helper, err := dockercfg.Helper(path, tgt.host)
+	helper, named, err := dockercfg.Helper(path, tgt.host)
 	if err != nil {
 		return err
 	}
 	if helper == "" {
-		if err := dockercfg.Upsert(path, tgt.host, user, secret); err != nil {
+		return writePlain(ctx, path, tgt.host, user, secret)
+	}
+	err = dockercfg.Store(ctx, helper, tgt.host, user, secret)
+	// A credsStore that is not installed, as after Docker Desktop was removed:
+	// every reader falls back to the file.
+	if errors.Is(err, dockercfg.ErrHelperMissing) && !named {
+		if err := writePlain(ctx, path, tgt.host, user, secret); err != nil {
 			return err
 		}
-		return dockercfg.Verify(ctx, tgt.host, user, secret)
+		output.Warn(fmt.Sprintf("the docker config names the credential helper docker-credential-%s, which is not installed: "+
+			"the password for %s now stands in plain text in %s. Install the helper, or remove credsStore from that file", helper, tgt.host, path))
+		return nil
 	}
-	if err := dockercfg.Store(ctx, helper, tgt.host, user, secret); err != nil {
+	if err != nil {
 		return err
 	}
 	if err := dockercfg.Verify(ctx, tgt.host, user, secret); err != nil {
@@ -191,6 +201,20 @@ func login(ctx context.Context, path string, tgt target, user, secret string) er
 		output.Info(fmt.Sprintf("removed the plain copy of the credential for %s from %s", tgt.host, path))
 	}
 	return nil
+}
+
+// writePlain stores the credential in the file and reads it back.
+func writePlain(ctx context.Context, path, host, user, secret string) error {
+	if err := dockercfg.Upsert(path, host, user, secret); err != nil {
+		return err
+	}
+	return dockercfg.Verify(ctx, host, user, secret)
+}
+
+// installed reports whether the program of a credential helper is on PATH.
+func installed(helper string) bool {
+	_, err := exec.LookPath("docker-credential-" + helper)
+	return err == nil
 }
 
 // parseHostArg takes the host literally, docker-login style; the one piece

@@ -81,5 +81,10 @@ When the docker config names a credential helper for the host, `opm registry log
 
 #### Scenario: A helper that does not work
 
-- **WHEN** the helper is missing, fails, does not answer or does not return the credential
+- **WHEN** the helper fails, does not answer or does not return the credential, or a `credHelpers` helper is missing
 - **THEN** the command fails and reports no success
+
+#### Scenario: A credsStore that is not installed
+
+- **WHEN** the helper of `credsStore` is not on `PATH`
+- **THEN** the plain entry is written, read back and a warning says that the password stands in the file

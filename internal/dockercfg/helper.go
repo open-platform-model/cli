@@ -25,31 +25,37 @@ const helperPrefix = "docker-credential-"
 // host, as the docker-credential protocol has it.
 const credentialsNotFound = "credentials not found in native keychain"
 
+// ErrHelperMissing is the error of a helper that is not installed. It wraps
+// the error the reader of later commands knows, so that its fallback from a
+// missing credsStore to the file holds here too.
+var ErrHelperMissing = fmt.Errorf("the credential helper is not on PATH: %w", ociauth.ErrHelperNotFound)
+
 // Helper returns the credential helper the file at path names for host:
 // credHelpers[host], else credsStore; empty when it names none or does not
-// exist.
-func Helper(path, host string) (string, error) {
+// exist. Named reports the first: a reader falls back to the file only when
+// the missing helper is the credsStore.
+func Helper(path, host string) (helper string, named bool, err error) {
 	data, err := os.ReadFile(path)
 	switch {
 	case os.IsNotExist(err):
-		return "", nil
+		return "", false, nil
 	case err != nil:
-		return "", fmt.Errorf("reading %s: %w", path, err)
+		return "", false, fmt.Errorf("reading %s: %w", path, err)
 	}
 	var config struct {
 		CredsStore  string            `json:"credsStore"`
 		CredHelpers map[string]string `json:"credHelpers"`
 	}
 	if strings.TrimSpace(string(data)) == "" {
-		return "", nil
+		return "", false, nil
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return "", fmt.Errorf("%s is not valid JSON, refusing to rewrite it: %w", path, err)
+		return "", false, fmt.Errorf("%s is not valid JSON, refusing to rewrite it: %w", path, err)
 	}
 	if helper, ok := config.CredHelpers[host]; ok {
-		return helper, nil
+		return helper, true, nil
 	}
-	return config.CredsStore, nil
+	return config.CredsStore, false, nil
 }
 
 // Store hands the credential of host to the helper, by the store call of the
@@ -114,7 +120,7 @@ func runHelper(ctx context.Context, helper, action, input string) ([]byte, error
 	case err == nil:
 		return out, nil
 	case errors.Is(err, exec.ErrNotFound):
-		return nil, fmt.Errorf("the credential helper %s that the docker config names is not on PATH", name)
+		return nil, fmt.Errorf("%s, which the docker config names: %w", name, ErrHelperMissing)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return nil, fmt.Errorf("the credential helper %s did not answer %q within %s", name, action, HelperTimeout)
 	}
