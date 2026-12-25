@@ -178,6 +178,59 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.3.0
+
+No command and no flag is removed. Exit codes changed, so that the same failure gives the same code in every command. Check any script that tests an exit code.
+
+| Failure | Code now | Before |
+| --- | --- | --- |
+| A module or values file that does not parse or load (`module vet`, `module eval`) | 2 | 1 |
+| An instance path whose package does not load (`instance status`, `tree`, `events`, `delete`) | 2 | 1 |
+| A file where a directory is expected (`module vet`, `build`, `apply`) | 2 | 1 |
+| A `--platform` directory that is not a platform module (`module vet`, `build`, `apply`, `platform check`) | 2 | 1, or 5 in `platform check` |
+| A file or directory that does not exist, `-f` files and `--platform` included | 5 | 1 or 2 |
+| A module or version that is not published (`module build`, `module apply`, `module init`, `instance init`, `controller install --version`) | 5 | 2 |
+| A dependency version that is not published (`instance vet`, `build`, `apply`, `diff`, `platform check`, `platform pull`, `publish`) | 5 | 2 |
+| The same in `module vet`, `module eval`, `tidy`, and `instance status`, `tree`, `events` and `delete` with a file or directory | 5 | 1 |
+| A registry that refuses access (401 or 403) | 4 | 1, 2 or 3 |
+| `catalog registry check` with a 403 | 4 | 5 |
+| A registry that cannot be reached or fails: `module build` of a directory, `instance vet`, `build`, `apply`, `diff`, `platform check`, `platform pull` | 3 | 2 |
+| The same in `module eval`, `tidy`, `instance init`, and `instance status`, `tree`, `events` and `delete` with a file or directory | 3 | 1 |
+| The cluster cannot be reached (`apply`, `diff`, `module apply`, `status`) | 3 | 1 or 2 |
+| The cluster gives no answer during the rights check of `controller install` | 3 | 4 |
+| The cluster denies the read (`platform check`, `platform pull`) | 4 | 5 |
+
+A registry that answers 403 to a rate limit is not a login problem: the code is 3 and the message says to try again later.
+
+Also new:
+
+- A registry that refuses a module is no longer reported as "has no published versions". The message names the login command and shows the registry's answer. Some registries refuse a path that does not exist, so check the path too.
+- Before a publish, a registry that refuses to list the path gives a warning, not an error. The push gives the answer.
+- `module vet`, `module eval` and `publish` name the file and line of a syntax error.
+- Refusals name an instance by namespace and name, not by its UUID. JSON output now carries the name also when you address an instance by its UUID.
+- `apply` of a controller-managed instance exits 2 at once when the cluster certainly runs no controller: no controller Deployment, the one of the earlier install included, and no controller has ever reported on the Platform. The spec is still written. `status` says it too, and its JSON output can carry `notRunning`. When there is no controller Deployment but a controller has reported on the Platform, for example after `opm controller uninstall`, both print one warning that names `opm controller install` and go on as before. In every other case both behave as before.
+- `apply` and `status` of a controller-managed instance warn at once when the controller Deployment is scaled to zero, and name the `kubectl scale` command. `apply` then waits as before.
+- An unreachable cluster reads `cannot reach the cluster at <server>: <cause>` without the request that failed, and one hint line follows the failure.
+
+Error texts changed. Check any script that reads the text of an error.
+
+- **A refused value, a module or a platform that does not load, and a failed render print findings.** After a header with the count, each problem is one sentence that starts with the field, such as `values.replicas: got string "three", want int`, then your file and line, then at most one place in a module. The CUE message, its internal paths and its long list of positions are gone.
+- **A value of a field that the module marks as secret is not printed,** with `--verbose` too. A word without quotes in a value is not quoted back: the finding says to put text in quotes, or to check the name.
+- **The line about `values.cue` moved into the finding:** a `-f` file that conflicts says "one values file adds to another and cannot override it".
+- **A refused demand of a component** reads `components.db: needs the trait ...`, not `unresolved trait demand`.
+- **`opm controller install` names the file and line of a refused value,** or says that it is a recorded value.
+- The Go functions `GroupedErrorsFromError` and `GroupedError` of `pkg/errors` are deprecated. The CLI no longer uses them.
+
+The output changed too. Check these if a script of yours reads it.
+
+- **A publish dry run says `GO (dry run)`** and that nothing was pushed. It no longer says that it is pushing.
+- **`opm instance delete` without `--wait`** says that the cluster accepted the delete, not that all resources have been deleted.
+- **`opm platform check` prints the verdict first** and lists the defined contracts only with `--verbose`. Contracts that nothing implements are counted in one line; those that need a provider are still listed.
+- **The header of `opm instance tree`** reads `name (module path, version v1.2.3)`.
+- **Warnings are new** for `--out-dir` without `--split`, and for older files in the folder of a split.
+- **`opm module init` repairs more:** when it creates `cue.mod/module.cue`, it writes the dependencies too.
+- **The log line "connecting to cluster" before a connection error is gone.** The error itself is printed once.
+
 ### 1.2.0
 
 No command and no flag is removed. Check these if you publish modules or catalogs, keep a config file, scaffold modules from a script, or have a script that reads the output of `apply`, `status`, `list` or `diff`, passes values files or deletes a provider.

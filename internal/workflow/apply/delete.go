@@ -71,9 +71,9 @@ func (e *RecordDeleteError) Unwrap() error { return e.Err }
 
 // logDeleteResult prints one line for each object a delete left behind, kept
 // or failed on.
-func logDeleteResult(deleteResult *kubernetes.DeleteResult, instanceLog *log.Logger) {
+func logDeleteResult(ctx context.Context, deleteResult *kubernetes.DeleteResult, namer *inventory.OwnerNamer, instanceLog *log.Logger) {
 	for _, lb := range deleteResult.LeftBehind {
-		instanceLog.Warn(output.FormatResourceLine(lb.Kind, lb.Namespace, lb.Name, output.StatusLeftBehind), "reason", lb.Reason)
+		instanceLog.Warn(output.FormatResourceLine(lb.Kind, lb.Namespace, lb.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
 	}
 
 	// Kept on purpose, so an informational line and never a warning.
@@ -128,7 +128,7 @@ func DeleteRecorded(ctx context.Context, req DeleteRequest) (*kubernetes.DeleteR
 		return nil, err
 	}
 
-	logDeleteResult(deleteResult, instanceLog)
+	logDeleteResult(ctx, deleteResult, inventory.NewOwnerNamer(req.Client, req.Namespace), instanceLog)
 
 	// The wait of --wait comes after every line above, so that it is the
 	// last thing on screen while the command is silent. A dry run sent no

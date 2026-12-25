@@ -2,10 +2,12 @@ package query
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 
@@ -175,4 +177,57 @@ func TestStatus_AControllerOwnedRecordWithoutDigestsIsNotUnfinished(t *testing.T
 		require.NoError(t, err, "owner %q", owner)
 		assert.NotContains(t, out, "did not finish")
 	}
+}
+
+// Without a controller the last verdict still shows, and status says that
+// nothing applies the instance any more.
+func TestStatus_SaysThatNoControllerRuns(t *testing.T) {
+	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+
+	out, err := statusOf(t, rec, output.FormatTable)
+	require.NoError(t, err)
+	assert.Contains(t, out, "no opm controller is running in this cluster")
+	assert.Contains(t, out, "opm controller install")
+	assert.NotContains(t, out, "the controller reconciles it")
+}
+
+// An instance addressed by its UUID is named once its record is read.
+func TestResolveInventory_NamesAnInstanceAddressedByUUID(t *testing.T) {
+	record := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
+		"metadata": map[string]any{"name": "demo", "namespace": "apps"},
+		"status":   map[string]any{"instanceUUID": "86d3c4ad-1e90-526a-b6ff-48549872b1cd"},
+	}}
+	rsf := &cmdutil.InstanceSelectorFlags{InstanceID: "86d3c4ad-1e90-526a-b6ff-48549872b1cd"}
+	captureLog(t)
+
+	inv, live, _, _, err := ResolveInventory(context.Background(), makeCRClient(record), rsf, "apps", output.InstanceLogger("x"))
+
+	require.NoError(t, err)
+	assert.NotNil(t, inv)
+	assert.Empty(t, live)
+	assert.Equal(t, "demo", rsf.InstanceName)
+	assert.Equal(t, "demo", rsf.LogName())
+}
+
+// A Platform that a controller has stamped leaves it open whether one runs:
+// status warns once and does not claim that none does.
+func TestStatus_NoDeploymentButAStampedPlatformIsAWarning(t *testing.T) {
+	rec := controllerRecord(ready("True", "ReconciliationSucceeded", 2))
+	platform := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform",
+		"metadata": map[string]any{"name": "cluster"},
+		"status":   map[string]any{"controllerVersion": "v1.3.0"},
+	}}
+	client := makeCRClient(namedObject("v1", "ServiceAccount", "runner"), platform)
+	live, missing, unreadable, err := inventory.DiscoverResourcesFromInventory(context.Background(), client, rec)
+	require.NoError(t, err)
+	logs := captureLog(t)
+	opts := BuildStatusOptions("apps", &cmdutil.InstanceSelectorFlags{InstanceName: rec.Name}, output.FormatTable, false, rec, live, missing, unreadable)
+
+	out := captureStdout(t, func() { err = PrintInstanceStatus(context.Background(), client, opts, "demo") })
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logs.String(), "found no controller Deployment in this cluster"), logs.String())
+	assert.NotContains(t, out, "no opm controller is running")
 }
