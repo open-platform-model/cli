@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/open-platform-model/library/opm/k8s/health"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
@@ -129,6 +130,9 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 			Kind:      m.Kind,
 			Namespace: m.Namespace,
 			Name:      m.Name,
+			// Only a finished apply of the CLI says that the task was created.
+			Finished: m.Kind == "Job" && (inv.LastAppliedRenderDigest != "" || recordsTask(inv, m.Namespace, m.Name)) &&
+				slices.Contains(inv.ExpiringJobs, m.Namespace+"/"+m.Name),
 		})
 	}
 	return statusOpts
@@ -171,4 +175,9 @@ func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts ku
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %d resource(s) not ready", opts.InstanceName, result.Summary.NotReady), Printed: true}
 	}
 	return nil
+}
+
+// recordsTask reports that the record shows the Job as applied.
+func recordsTask(inv *inventory.Record, namespace, name string) bool {
+	return slices.ContainsFunc(inv.Tasks, func(t inventory.Task) bool { return t.Namespace == namespace && t.Name == name })
 }

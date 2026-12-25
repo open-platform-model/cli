@@ -108,6 +108,13 @@ type Request struct {
 	// omitPreviousIdentity is set when the installed ModuleInstance CRD has
 	// no status.previousInstanceUUID.
 	omitPreviousIdentity bool
+	// omitTasks is set when the installed ModuleInstance CRD has no
+	// status.tasks, or could not be read.
+	omitTasks bool
+	// applied are the objects this apply created or updated without error,
+	// with the tasks it left alone as unchanged: what the record of applied
+	// tasks takes its digests from.
+	applied []*unstructured.Unstructured
 }
 
 func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orchestration for apply flow spans gates, apply, prune, and CR spec+status writes
@@ -117,6 +124,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	name := result.Instance.Name
 	instanceID := result.Instance.UUID
 	dryRun := req.Options.DryRun
+
+	// A value that cannot be kept exactly would be recorded as another one.
+	if result.ValuesError != nil {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"%w\nthe values cannot be recorded; nothing was changed", result.ValuesError)}
+	}
 
 	// --create-namespace only reads here. The namespace is created after the
 	// last check that can refuse the apply, so that a refusal has changed
@@ -151,6 +164,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 		req.omitRequiredContracts = !fields.RequiredContracts
 		req.omitPreviousIdentity = !fields.PreviousInstanceUUID
+		req.omitTasks = !fields.Tasks
 	}
 
 	// Ownership has to be resolved on dry-run too: with no record the resolver
@@ -286,14 +300,19 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// A finished one-time task that the cluster has cleaned up is not run
+	// again while what would be applied is what the record shows as applied.
+	applyResources, cleaned := WithoutFinishedTasks(ctx, req.K8sClient, applyResources, prevRecord, manifestDigest, instanceLog)
+
 	// Ask the API server about every object before the first write, so that
 	// a refusal does not leave the instance half applied.
 	identities := identitiesOf(instanceID, recordedIdentity(prevRecord), previousIdentity(prevRecord))
-	var replace []*unstructured.Unstructured
+	var replace, unchanged []*unstructured.Unstructured
 	if !dryRun {
-		if replace, err = preflight(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), identities, nothingChanged); err != nil {
+		if replace, unchanged, err = preflight(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), identities, prevRecord, nothingChanged); err != nil {
 			return err
 		}
+		applyResources = withoutObjects(applyResources, unchanged)
 	}
 
 	// From the first write on, SIGINT and SIGTERM stop the apply instead of
@@ -329,6 +348,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
 
+	// Tasks left alone count as applied for the record of applied tasks.
+	req.applied = append(append([]*unstructured.Unstructured{}, unchanged...), cleaned...)
+
 	var applyResult *kubernetes.ApplyResult
 	if len(applyResources) > 0 {
 		var err error
@@ -338,6 +360,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			BudgetStart:       budgetStart,
 			NewNamespaces:     newNamespaces,
 		})
+		if applyResult != nil {
+			req.applied = append(req.applied, applyResult.Objects...)
+		}
 		// An apply that did not finish prunes nothing and records what it
 		// applied, on top of what the record held.
 		partial := partialApply{
@@ -360,6 +385,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 
 		if dryRun {
+			countUnchanged(applyResult, takeUnchangedTasks(applyResult, prevRecord, manifestDigest), instanceLog.Info)
 			would, err := takeReplacements(ctx, req.K8sClient, applyResult, identities, instanceLog)
 			if err != nil {
 				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
@@ -370,6 +396,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 		logApplyErrors(applyResult, namespace, instanceLog)
 		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
+		countUnchanged(applyResult, unchanged, instanceLog.Info)
 
 		if len(applyResult.Errors) > 0 && !dryRun {
 			return partial.refused(ctx, len(applyResources))
@@ -377,6 +404,10 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if !dryRun {
 			instanceLog.Info(FormatApplySummary(applyResult))
 		}
+	}
+	if len(applyResources) == 0 && len(unchanged) > 0 {
+		applyResult = &kubernetes.ApplyResult{}
+		countUnchanged(applyResult, unchanged, instanceLog.Info)
 	}
 	if allLetGo && dryRun {
 		instanceLog.Info("dry run complete: " + nothingAppliedLine(len(guard.LetGo), true))
@@ -395,7 +426,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	var previewErr error
 	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
-		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
+		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
@@ -413,7 +444,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				// Judged with the identity the record holds, the one that
 				// applied the stale objects; the write below is what moves
 				// the record to the render's identity.
-				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, namespace, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord))
+				notPruned, pruned, pruneExit, err = pruneStale(ctx, req.K8sClient, namespace, prunable, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
 				if err != nil {
 					partial := partialApply{
 						req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
@@ -432,7 +463,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				logKeptClaims(keptClaims, false, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
 			}
-		} else if skipped := inventory.OwnedStale(ctx, req.K8sClient, staleSet, recordedIdentity(prevRecord), previousIdentity(prevRecord)); len(skipped) > 0 {
+		} else if skipped := inventory.OwnedStale(ctx, req.K8sClient, staleSet, recordedIdentity(prevRecord), previousIdentity(prevRecord), instanceID); len(skipped) > 0 {
 			// What --no-prune skips and is still the instance's stays in the
 			// record, so that a later apply prunes it and a delete removes it.
 			logSkippedByNoPrune(skipped, instanceLog)
@@ -824,6 +855,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 	}
 
 	var found overlap
+	var written inventory.StatusInput
 	err := retry.OnError(recordBackoff, func(err error) bool {
 		return errors.Is(err, errStatusRaced) && ctx.Err() == nil
 	}, func() error {
@@ -836,6 +868,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 			Values:           result.Values,
 			SourceLocal:      result.SourceLocal,
 			SkippedContracts: SkippedContracts(result),
+			ExpiringJobs:     expiringJobs(result),
 		})
 		if err != nil {
 			instanceLog.Warn("failed to write ModuleInstance spec", "error", err)
@@ -845,6 +878,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		var in inventory.StatusInput
 		in, found = statusOver(req, prevRecord, current, currentEntries, manifestDigest, partial)
 
+		written = in
 		err = inventory.ApplyStatus(ctx, req.K8sClient, in)
 		switch {
 		case err == nil:
@@ -863,6 +897,9 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		}
 		return overlapNone, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
+	// Only now, when the record names both identities, may a kept object
+	// change the one it carries.
+	nameStuckIdentity(ctx, req, written, relabelAfterRecord(ctx, req, prevRecord, written.Inventory.Entries, instanceLog), instanceLog)
 	return found, nil
 }
 
@@ -934,6 +971,10 @@ func recordStatus(req Request, prevRecord *inventory.Record, entries []k8sinvent
 				in.RequiredContracts = unionStrings(prevRecord.RequiredContracts, in.RequiredContracts)
 			}
 		}
+	}
+
+	if !req.omitTasks {
+		in.Tasks = appliedTasks(prevRecord, req.applied, entries)
 	}
 
 	if partial || beyondRender(entries, sent) {

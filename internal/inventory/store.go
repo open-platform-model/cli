@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,6 +117,9 @@ type SpecInput struct {
 	// skipped-contracts annotation so server-side apply removes any prior
 	// value.
 	SkippedContracts []string
+	// ExpiringJobs are "<namespace>/<name>" of the Jobs the cluster deletes
+	// after they finish; empty omits the annotation.
+	ExpiringJobs []string
 }
 
 // ApplySpec server-side-applies the complete CLI-owned ModuleInstance spec
@@ -212,6 +216,10 @@ func specAnnotations(in SpecInput) map[string]string {
 	if in.SourceLocal {
 		annotations[AnnotationSource] = SourceLocal
 	}
+	if len(in.ExpiringJobs) > 0 {
+		jobs := slices.Sorted(slices.Values(in.ExpiringJobs))
+		annotations[AnnotationExpiringJobs] = strings.Join(jobs, ",")
+	}
 	if len(in.SkippedContracts) > 0 {
 		pairs := append([]string(nil), in.SkippedContracts...)
 		sort.Strings(pairs)
@@ -244,6 +252,9 @@ type StatusInput struct {
 	// written, so that it clears an earlier value; nil omits the field, for a
 	// CRD that does not have it.
 	RequiredContracts []string
+	// Tasks is the record of applied tasks, written as required contracts
+	// are: empty clears it, nil omits the field.
+	Tasks []Task
 }
 
 // ApplyStatus server-side-applies the CLI-owned status subset on the status
@@ -269,6 +280,10 @@ func ApplyStatus(ctx context.Context, client *kubernetes.Client, in StatusInput)
 			contracts = append(contracts, fqn)
 		}
 		status["requiredContracts"] = contracts
+	}
+
+	if in.Tasks != nil {
+		status["tasks"] = tasksToWire(in.Tasks)
 	}
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
@@ -418,6 +433,8 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Inventory = Inventory{Entries: []k8sinventory.Entry{}}
 	}
 
+	rec.Tasks = tasksFromUnstructured(obj)
+	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {
 		rec.SourceLocal = true
 	}
@@ -466,18 +483,52 @@ func setIfNotEmpty(m map[string]any, key, value string) {
 	}
 }
 
-// jsonNormalizeMap round-trips a map through JSON so every value is an
-// unstructured-safe type (string, bool, float64, nil, map[string]any, []any).
-// The unstructured converter panics on Go integer types that a CUE decode can
-// produce; JSON normalization eliminates them.
+// jsonNormalizeMap is in with every value of a type unstructured objects
+// hold: the converter panics on the other Go integer types. No number is
+// rounded; one that fits neither int64 nor float64 is refused.
 func jsonNormalizeMap(in map[string]any) (map[string]any, error) {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
 	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil {
+	if err := dec.Decode(&out); err != nil {
 		return nil, err
 	}
+	for key, value := range out {
+		out[key] = exactNumbers(value)
+	}
 	return out, nil
+}
+
+// exactNumbers replaces every json.Number below v: a whole number inside
+// int64 by that number, any other by its float64.
+func exactNumbers(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k := range t {
+			t[k] = exactNumbers(t[k])
+		}
+	case []any:
+		for i := range t {
+			t[i] = exactNumbers(t[i])
+		}
+	case json.Number:
+		if n, err := t.Int64(); err == nil {
+			return n
+		}
+		f, _ := t.Float64() //nolint:errcheck // json.Marshal wrote it, so it parses
+		return f
+	}
+	return v
+}
+
+// splitList is the parts of a comma-joined annotation value.
+func splitList(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return strings.Split(value, ",")
 }

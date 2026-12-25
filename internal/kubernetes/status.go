@@ -22,6 +22,9 @@ type MissingResource struct {
 	Kind      string
 	Namespace string
 	Name      string
+	// Finished says that the object is a Job the cluster deleted after it
+	// finished, as the record shows: it is complete, not missing.
+	Finished bool
 }
 
 // StatusOptions configures a status operation.
@@ -198,7 +201,7 @@ func GetInstanceStatus(ctx context.Context, client *Client, opts StatusOptions) 
 			Name:      m.Name,
 			Namespace: m.Namespace,
 			Component: opts.ComponentMap[m.Kind+"/"+m.Namespace+"/"+m.Name],
-			Status:    health.Missing,
+			Status:    missingStatus(m),
 			Age:       "<unknown>",
 		})
 	}
@@ -500,4 +503,9 @@ func FormatStatus(result *StatusResult, format output.Format) (string, error) {
 	default:
 		return FormatStatusTable(result), nil
 	}
+}
+
+// missingStatus is the status of a tracked resource that does not exist.
+func missingStatus(m MissingResource) health.Status {
+	return health.EvaluateMissing(health.MissingObject{ExpiresAfterFinish: m.Finished, Applied: m.Finished})
 }

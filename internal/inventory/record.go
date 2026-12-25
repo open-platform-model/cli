@@ -99,6 +99,13 @@ type Record struct {
 	// version the controller last applied. Controller-written.
 	LastAppliedVersion string
 
+	// Tasks is the CR's status.tasks, the record of applied tasks.
+	Tasks []Task
+
+	// ExpiringJobs are the Jobs of the last CLI apply that the cluster
+	// deletes after they finish (AnnotationExpiringJobs).
+	ExpiringJobs []string
+
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.
 	SourceLocal bool
