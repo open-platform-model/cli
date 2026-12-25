@@ -117,6 +117,9 @@ type SpecInput struct {
 	// skipped-contracts annotation so server-side apply removes any prior
 	// value.
 	SkippedContracts []string
+	// ExpiringJobs are "<namespace>/<name>" of the Jobs the cluster deletes
+	// after they finish; empty omits the annotation.
+	ExpiringJobs []string
 }
 
 // ApplySpec server-side-applies the complete CLI-owned ModuleInstance spec
@@ -212,6 +215,10 @@ func specAnnotations(in SpecInput) map[string]string {
 	annotations := map[string]string{}
 	if in.SourceLocal {
 		annotations[AnnotationSource] = SourceLocal
+	}
+	if len(in.ExpiringJobs) > 0 {
+		jobs := slices.Sorted(slices.Values(in.ExpiringJobs))
+		annotations[AnnotationExpiringJobs] = strings.Join(jobs, ",")
 	}
 	if len(in.SkippedContracts) > 0 {
 		pairs := append([]string(nil), in.SkippedContracts...)
@@ -418,6 +425,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Inventory = Inventory{Entries: []k8sinventory.Entry{}}
 	}
 
+	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {
 		rec.SourceLocal = true
 	}
@@ -506,4 +514,12 @@ func exactNumbers(v any) any {
 		return f
 	}
 	return v
+}
+
+// splitList is the parts of a comma-joined annotation value.
+func splitList(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return strings.Split(value, ",")
 }

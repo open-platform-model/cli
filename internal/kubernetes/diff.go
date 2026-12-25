@@ -47,6 +47,8 @@ type resourceDiff struct {
 	// Refused is the API server's refusal of the dry run of the apply; the
 	// Diff then compares only the fields the render holds.
 	Refused error
+	// Notes are lines that say what the apply does beside the difference.
+	Notes []string
 	// Object is the rendered object.
 	Object *unstructured.Unstructured
 }
@@ -418,6 +420,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
+		var notes []string
+		if diffOpts.FieldManager != "" {
+			notes = removedKeyNotes(RemovedSecretKeys(live, res), true)
+		}
+
 		diffOutput, refused, err := compareLive(ctx, client, comparer, res, live, diffOpts.FieldManager, result)
 		if err != nil {
 			result.Errors = append(result.Errors, &DiffError{
@@ -427,7 +434,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		if diffOutput == "" && refused == nil {
+		if diffOutput == "" && refused == nil && len(notes) == 0 {
 			// No differences
 			result.Resources = append(result.Resources, resourceDiff{
 				Kind:      kind,
@@ -444,6 +451,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				State:     ResourceModified,
 				Diff:      diffOutput,
 				Refused:   refused,
+				Notes:     notes,
 				Object:    res,
 			})
 			result.Modified++
@@ -495,6 +503,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 		applied, dryErr := DryRunApply(ctx, client, send, manager)
 		if dryErr == nil {
 			before, after := live.DeepCopy(), applied.DeepCopy()
+			applyTransitions(after, live, rendered)
 			stripServerManagedFields(before.Object)
 			stripServerManagedFields(after.Object)
 			maskSecret(before, after)
@@ -566,6 +575,19 @@ func maskSecret(before, after *unstructured.Unstructured) {
 		}
 		for key := range oldMap {
 			oldMap[key] = hiddenValue
+		}
+	}
+}
+
+// applyTransitions makes the dry run of an apply say what the apply does
+// around it: the Secret keys it removes first, and the replica count it keeps.
+func applyTransitions(applied, live, rendered *unstructured.Unstructured) {
+	for _, key := range RemovedSecretKeys(live, rendered) {
+		unstructured.RemoveNestedField(applied.Object, "data", key)
+	}
+	if _, ok := KeptReplicas(live, rendered); ok {
+		if replicas, found, err := unstructured.NestedFieldCopy(live.Object, "spec", "replicas"); found && err == nil {
+			_ = unstructured.SetNestedField(applied.Object, replicas, "spec", "replicas") //nolint:errcheck // the value was read from such an object
 		}
 	}
 }

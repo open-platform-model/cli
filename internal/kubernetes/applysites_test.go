@@ -31,6 +31,8 @@ import (
 //     objects, which belong to no instance and stay outside the guard.
 //   - internal/controller/uninstall.go: the finalizer removal on a
 //     ModuleInstance record during uninstall.
+//   - internal/kubernetes/transitions.go: what an apply does on the object it
+//     is about to apply, which the guard allowed with it.
 //   - internal/kubernetes/preflight.go:DryRunApply: a server-side dry run,
 //     which stores nothing.
 //   - internal/workflow/apply/keptidentity.go:relabelOne: the identity label
@@ -45,6 +47,8 @@ var allowedApplySites = []string{
 	"internal/kubernetes/apply.go:applyOne",
 	"internal/kubernetes/apply.go:applyStage",
 	"internal/kubernetes/preflight.go:DryRunApply",
+	"internal/kubernetes/transitions.go:mergePatch",
+	"internal/kubernetes/transitions.go:transition",
 	"internal/workflow/apply/apply.go:Execute",
 	"internal/workflow/apply/keptidentity.go:relabelOne",
 }

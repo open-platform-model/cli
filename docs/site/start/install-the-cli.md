@@ -184,6 +184,17 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **`opm platform pull <dir> --force` deletes nothing now.** Earlier versions deleted everything in `<dir>` before they wrote the two files. If you used `--force` on a folder that holds other files, make sure that those files are still there. Now the pull writes only `cue.mod/module.cue` and `platform.cue`. `--force` refreshes an earlier pull, or adds the two files to a folder that has neither of them. It stops with exit code 2 if one of the two files is not from a pull, or is a link. A script that used `--force` to empty the folder must do that itself.
 
+**Large whole numbers are recorded exactly.** Earlier versions rounded a whole number above 9007199254740992 in `spec.values`, and an instance that was handed to the controller ran with the rounded number. The next apply writes the number you wrote, so the objects of a controller-managed instance can change. Before you upgrade, check long identifiers: `kubectl get moduleinstances -A -o json | grep -E '[0-9]{16,}'`. A whole number outside the 64-bit range is now refused.
+
+**A kept volume claim follows its instance.** After a change of the module path, `apply` sets the identity label of a kept claim to the new identity. This needs the right to patch it. Without the right, `apply` warns and keeps the earlier identity on record.
+
+**`apply` removes what it used to leave behind.** Upgrade `opm` and the controller before you move to a catalog that renders `Secret` objects with `data`: an older tool loses the list of old keys, and removed keys then stay for good.
+
+- A key that your module no longer has is removed from the `Secret`, and `apply` prints `removes key`. Before, it stayed. Check that nothing still reads an old key.
+- A workload that stops rendering its replica count, for example when autoscaling is turned on, keeps the count it has. Before, it fell to 1.
+- After you take an instance back from the controller (`spec.owner: cli`), a field that your module drops is removed. Before, it stayed.
+- A finished task that the cluster cleaned up does not run again while nothing changed, and `status` shows it as `Complete`. `status` knows this only after one apply with this version, and only for an instance that `opm` applies. A failed task that was cleaned up counts the same way: change the module to run it again.
+
 **`--split` refuses files that are not its own.** `opm module build --split` and `opm instance build --split` replace a file only when it holds the same object (kind, API group and name) and OPM manages that object. A file that you changed to hold other content, a second object or a link stops the build with exit code 2. Then nothing is written. Move the file away, or choose another `--out-dir`.
 
 **`opm config init` keeps your files.**

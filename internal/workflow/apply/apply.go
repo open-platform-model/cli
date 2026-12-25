@@ -283,6 +283,10 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		instanceLog.Warn(providerNotRegisteredNotice)
 	}
 
+	// A finished one-time task that the cluster has cleaned up is not run
+	// again while what would be applied is what the record shows as applied.
+	applyResources = WithoutFinishedTasks(ctx, req.K8sClient, applyResources, prevRecord, manifestDigest, instanceLog)
+
 	// Ask the API server about every object before the first write, so that
 	// a refusal does not leave the instance half applied.
 	identities := identitiesOf(instanceID, recordedIdentity(prevRecord), previousIdentity(prevRecord))
@@ -833,6 +837,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 			Values:           result.Values,
 			SourceLocal:      result.SourceLocal,
 			SkippedContracts: SkippedContracts(result),
+			ExpiringJobs:     expiringJobs(result),
 		})
 		if err != nil {
 			instanceLog.Warn("failed to write ModuleInstance spec", "error", err)

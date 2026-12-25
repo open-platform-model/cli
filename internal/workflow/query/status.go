@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/open-platform-model/library/opm/k8s/health"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
@@ -129,6 +130,9 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 			Kind:      m.Kind,
 			Namespace: m.Namespace,
 			Name:      m.Name,
+			// Only a finished apply of the CLI says that the task was created.
+			Finished: m.Kind == "Job" && inv.LastAppliedRenderDigest != "" &&
+				slices.Contains(inv.ExpiringJobs, m.Namespace+"/"+m.Name),
 		})
 	}
 	return statusOpts

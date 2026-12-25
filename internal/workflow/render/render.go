@@ -469,7 +469,7 @@ func decodeUnifiedValues(v cue.Value) (map[string]any, error) {
 	data, err := v.MarshalJSON()
 	if err != nil {
 		output.Debug("could not encode instance values for spec.values")
-		return nil, nil
+		return nil, nil //nolint:nilerr // the values are left out of the record, which is no failure of the render
 	}
 	m, err := object.Decode(data)
 	var tooLarge *object.NumberRangeError
@@ -478,7 +478,7 @@ func decodeUnifiedValues(v cue.Value) (map[string]any, error) {
 		return nil, &object.NumberRangeError{Field: "values." + tooLarge.Field}
 	case err != nil:
 		output.Debug("could not decode instance values for spec.values")
-		return nil, nil
+		return nil, nil //nolint:nilerr // as above
 	}
 	return m, nil
 }

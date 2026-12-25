@@ -217,8 +217,11 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
 		reqCtx, cancel := Detached(ctx, cancelGrace)
-		status, absentBefore, err := applyOne(reqCtx, client, res, opts)
+		status, absentBefore, notes, err := applyOne(reqCtx, client, res, opts)
 		cancel()
+		for _, note := range notes {
+			instanceLog.Info(fmt.Sprintf("%s/%s: %s", kind, name, note))
+		}
 		if IsDiscoveryFailure(err) {
 			return applied, fmt.Errorf("applying %s/%s: %w", kind, name, err)
 		}
@@ -417,32 +420,37 @@ func newNamespaces(applied []stageOutcome, named []string) map[string]struct{} {
 // ApplyOne performs server-side apply for a single resource.
 // Returns the status of the operation (created, configured, or unchanged).
 func ApplyOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, opts ApplyOptions) (string, error) {
-	status, _, err := applyOne(ctx, client, obj, opts)
+	status, _, _, err := applyOne(ctx, client, obj, opts)
 	return status, err
 }
 
 // applyOne is ApplyOne that also reports whether the pre-apply read returned
 // NotFound, which, unlike the "created" status, no other read error implies.
-func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, opts ApplyOptions) (status string, absentBefore bool, err error) {
+func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, opts ApplyOptions) (status string, absentBefore bool, notes []string, err error) {
 	gvr, err := client.ResourceFor(ctx, obj.GroupVersionKind())
 	if err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	ns := obj.GetNamespace()
 
 	// Check if resource already exists to determine status after apply.
 	var existingVersion string
+	var changed bool
 	existing, getErr := client.ResourceClient(gvr, ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
 	if getErr == nil {
 		existingVersion = existing.GetResourceVersion()
 		obj = guardPVCResize(ctx, client, obj, existing)
+		changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
+		if err != nil {
+			return "", false, notes, err
+		}
 	}
 	// If GET fails (NotFound or other), existingVersion stays empty -> "created"
 	absentBefore = apierrors.IsNotFound(getErr)
 
 	data, err := json.Marshal(obj)
 	if err != nil {
-		return "", absentBefore, fmt.Errorf("marshaling resource: %w", err)
+		return "", absentBefore, notes, fmt.Errorf("marshaling resource: %w", err)
 	}
 
 	patchOpts := metav1.PatchOptions{
@@ -459,26 +467,26 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	)
 
 	if patchErr != nil {
-		return "", absentBefore, patchErr
+		return "", absentBefore, notes, patchErr
 	}
 
 	// Determine status from before/after comparison.
 	if existingVersion == "" {
-		return output.StatusCreated, absentBefore, nil
+		return output.StatusCreated, absentBefore, notes, nil
 	}
 	if opts.DryRun {
 		// A dry-run persists nothing, so the response carries the live
 		// resourceVersion whether or not the apply would change the object.
 		// Compare the response body with the live object instead.
 		if result != nil && dryRunUnchanged(existing, result) {
-			return output.StatusUnchanged, absentBefore, nil
+			return output.StatusUnchanged, absentBefore, notes, nil
 		}
-		return output.StatusConfigured, absentBefore, nil
+		return output.StatusConfigured, absentBefore, notes, nil
 	}
-	if result != nil && result.GetResourceVersion() == existingVersion {
-		return output.StatusUnchanged, absentBefore, nil
+	if !changed && result != nil && result.GetResourceVersion() == existingVersion {
+		return output.StatusUnchanged, absentBefore, notes, nil
 	}
-	return output.StatusConfigured, absentBefore, nil
+	return output.StatusConfigured, absentBefore, notes, nil
 }
 
 // dryRunUnchanged reports whether a server-side dry-run apply response equals

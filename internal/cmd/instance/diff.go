@@ -124,7 +124,13 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		}
 	}
 
-	return executeInstanceDiff(ctx, k8sClient, result.Resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog, flags)
+	// A finished task the cluster cleaned up is not created again.
+	resources := result.Resources
+	if rec, err := inventory.GetRecord(ctx, k8sClient, result.Instance.Name, result.Instance.Namespace); err == nil {
+		resources = workflowapply.WithoutFinishedTasks(ctx, k8sClient, resources, rec, result.RenderDigest, instanceLog)
+	}
+
+	return executeInstanceDiff(ctx, k8sClient, resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog, flags)
 }
 
 // diffRuntimeName returns the runtime-name chooser of the diff's render: it
@@ -264,13 +270,17 @@ func printDifferences(diffResult *kubernetes.DiffResult, fates, notes map[string
 	output.Println(diffResult.SummaryLine())
 	output.Println("")
 
-	for _, rd := range diffResult.Resources {
+	for i := range diffResult.Resources {
+		rd := &diffResult.Resources[i]
 		switch rd.State {
 		case kubernetes.ResourceModified:
 			if rd.Namespace != "" {
 				output.Println(fmt.Sprintf("--- %s/%s (%s) [modified]", rd.Kind, rd.Name, rd.Namespace))
 			} else {
 				output.Println(fmt.Sprintf("--- %s/%s [modified]", rd.Kind, rd.Name))
+			}
+			for _, note := range rd.Notes {
+				output.Println("the apply " + note)
 			}
 			if note := notes[fateKey(rd.Kind, rd.Namespace, rd.Name)]; note != "" {
 				output.Println(note)
@@ -341,7 +351,8 @@ func warnPartial(diffResult *kubernetes.DiffResult, instanceLog *log.Logger) {
 // refuse, or answers by replacing a finished task.
 func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string) map[string]string {
 	notes := map[string]string{}
-	for _, rd := range diffResult.Resources {
+	for i := range diffResult.Resources {
+		rd := &diffResult.Resources[i]
 		if rd.Refused == nil {
 			continue
 		}
