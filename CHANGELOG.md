@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/open-platform-model/cli/compare/v1.2.0...v1.3.0) (2026-12-25)
+
+
+### Features
+
+* **cmd:** fix the small texts that mislead a new user ([#531](https://github.com/open-platform-model/cli/issues/531)) ([dcf4df1](https://github.com/open-platform-model/cli/commit/dcf4df17d6e4f9bc2fb955f40130d293204177ef))
+* **cmd:** give the same failure the same exit code ([#530](https://github.com/open-platform-model/cli/issues/530)) ([9358dae](https://github.com/open-platform-model/cli/commit/9358dae801037eb1b6a9967353fa0d4989af3043))
+* **cmd:** print errors in the user's words ([#532](https://github.com/open-platform-model/cli/issues/532)) ([0e9a9fc](https://github.com/open-platform-model/cli/commit/0e9a9fca38620240994a06c13fb1234b7a0a4437))
+* **instance:** name instances and say when no controller runs ([#528](https://github.com/open-platform-model/cli/issues/528)) ([99b81a5](https://github.com/open-platform-model/cli/commit/99b81a55f3151dd5429fcf40d2d4558f427ea95a))
+
+
+### Bug Fixes
+
+* **deps:** bump library to v1.3.0 ([#527](https://github.com/open-platform-model/cli/issues/527)) ([0a124ba](https://github.com/open-platform-model/cli/commit/0a124ba004a2b5fcb61258631936aa8f59b3123a))
+* **deps:** bump opm-controller to v1.2.0 and its module to v1.2.0 ([#534](https://github.com/open-platform-model/cli/issues/534)) ([a40cece](https://github.com/open-platform-model/cli/commit/a40cece80dd56180666ff932e19bb41dac4571f4))
+
 ## [1.2.0](https://github.com/open-platform-model/cli/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
