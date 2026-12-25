@@ -38,6 +38,21 @@ func Path() (string, error) {
 // temp file plus atomic rename, behind a link when path is one; docker itself takes no file lock, and the
 // rename bounds concurrent damage the same way.
 func Upsert(path, host, user, secret string) error {
+	return edit(path, func(auths map[string]json.RawMessage) (bool, error) {
+		entry, err := json.Marshal(map[string]string{
+			"auth": base64.StdEncoding.EncodeToString([]byte(user + ":" + secret)),
+		})
+		if err != nil {
+			return false, fmt.Errorf("encoding credential for %s: %w", host, err)
+		}
+		auths[host] = entry
+		return true, nil
+	})
+}
+
+// edit reads the file at path, lets change alter its auths, and writes the
+// file back when change says that it did.
+func edit(path string, change func(auths map[string]json.RawMessage) (bool, error)) error {
 	top := map[string]json.RawMessage{}
 	mode := os.FileMode(0o600)
 	data, err := os.ReadFile(path)
@@ -71,13 +86,10 @@ func Upsert(path, host, user, secret string) error {
 		}
 	}
 
-	entry, err := json.Marshal(map[string]string{
-		"auth": base64.StdEncoding.EncodeToString([]byte(user + ":" + secret)),
-	})
-	if err != nil {
-		return fmt.Errorf("encoding credential for %s: %w", host, err)
+	changed, err := change(auths)
+	if err != nil || !changed {
+		return err
 	}
-	auths[host] = entry
 
 	rawAuths, err := json.Marshal(auths)
 	if err != nil {

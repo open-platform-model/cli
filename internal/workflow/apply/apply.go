@@ -175,6 +175,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 	}
 
+	warnMissingServiceAccounts(ctx, req.K8sClient, result.Resources, instanceLog)
+
 	// Gate 4: ownership — the single branch point (enhancement 0006). A controller-owned
 	// instance takes the thin-editor path and returns; everything below this
 	// point is CLI-executor mode. A dry-run never takes this path: a

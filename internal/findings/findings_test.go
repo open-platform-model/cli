@@ -38,3 +38,19 @@ func TestInDirectory(t *testing.T) {
 
 	assert.Equal(t, `values file "p.yaml": no good`, got)
 }
+
+// A text that a transformer builds and passes to error() reaches the user
+// whole.
+func TestExplainedError_KeepsTheTextOfError(t *testing.T) {
+	v := cuecontext.New().CompileString(`
+		let name = "web"
+		msg: "component \(name): the volume data needs a claim; set persistentClaim.size"
+		out: error(msg)
+	`)
+	err := v.Validate()
+	require.Error(t, err)
+
+	e := New("render failed", err, nil)
+
+	assert.Contains(t, e.Block(), `component web: the volume data needs a claim; set persistentClaim.size`)
+}
