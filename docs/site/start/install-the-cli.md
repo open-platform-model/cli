@@ -213,6 +213,12 @@ To upgrade, install the new version over the old one. These versions need a look
 - With `--config` or `OPM_CONFIG`, `--force` replaces only an opm config: a file with `package config` or the `// OPM CLI Configuration` header.
 - `init` no longer deletes a `platform.cue` beside the default config. No command reads that file, and you can delete it. `opm config vet` now prints a notice and passes. Before, it failed.
 
+**`registry login` uses your credential helper.** When the Docker config has `credsStore` or `credHelpers` for the host, as Docker Desktop sets it, the helper now stores the credential. Before, it went into the file in plain text and no command used it. The command removes that plain copy. A helper that fails or does not answer now fails the login: repair the config or the helper. A `credsStore` helper that is not installed, as after Docker Desktop was removed or in WSL, does not: `opm` writes the plain entry, which works, and warns that the password stands in the file. The command also reads the credential back, so an entry in `DOCKER_AUTH_CONFIG` that shadows it fails the login.
+
+**A config file that you name must exist.** `--config` and `OPM_CONFIG` with a file that is not there now exit 5. Before, the command ran with the defaults, against your current cluster. Check scripts and environments that set `OPM_CONFIG`.
+
+**`platform check` judges what the cluster's Platform asks for.** Without a directory it now checks `spec.registry` and the active registrations, and exits 2 with the controller's reason when the controller refused the Platform. Before, it checked the last package that was built, and passed. A pipeline that runs it can now fail: fix the Platform that it names.
+
 **Other changes:**
 
 - `opm module init` refuses a target that exists, also a link to nothing, and does not remove it.

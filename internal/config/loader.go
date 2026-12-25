@@ -11,6 +11,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/parser"
 
+	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/output"
 	oerrors "github.com/open-platform-model/cli/pkg/errors"
 )
@@ -53,6 +54,13 @@ func Load(cfg *GlobalConfig, opts LoaderOptions) error {
 	)
 
 	// Step 2: Parse and validate the config file (single pass).
+	// Only the default file may be absent: a file the user named and that is
+	// not there would leave the command to run against the current context.
+	if configPathResult.Source != SourceDefault {
+		if err := requireNamedConfig(configPathResult, opts.ConfigFlag); err != nil {
+			return err
+		}
+	}
 	configRegistry, err := loadConfigFile(cfg, configPathResult.ConfigPath)
 	if err != nil {
 		return hintsFor(err, opts.ConfigFlag)
@@ -75,6 +83,25 @@ func Load(cfg *GlobalConfig, opts LoaderOptions) error {
 	return nil
 }
 
+// requireNamedConfig refuses a config file named by --config or OPM_CONFIG
+// that does not exist.
+func requireNamedConfig(result ResolveConfigPathResult, configFlag string) error {
+	if _, err := os.Stat(result.ConfigPath); !os.IsNotExist(err) {
+		return nil
+	}
+	by := "OPM_CONFIG"
+	if result.Source == SourceFlag {
+		by = "--config"
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: &oerrors.DetailError{
+		Type:     "not found",
+		Message:  "the configuration file named by " + by + " does not exist",
+		Location: result.ConfigPath,
+		Hint:     "Name an existing file, or run '" + HintCommand("opm config init", configFlag) + "' to create it",
+		Cause:    oerrors.ErrNotFound,
+	}}
+}
+
 // hintsFor repeats the --config the user gave in the commands of a load
 // error's hint.
 func hintsFor(err error, configFlag string) error {
@@ -93,7 +120,8 @@ func hintsFor(err error, configFlag string) error {
 // declared in the file (empty when absent) for precedence resolution by the
 // caller.
 //
-// A missing config file is not an error: defaults apply.
+// A missing config file is not an error here: defaults apply. Load refuses a
+// missing file that the user named.
 func loadConfigFile(cfg *GlobalConfig, configPath string) (string, error) {
 	ctx := cuecontext.New()
 
