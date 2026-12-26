@@ -186,7 +186,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 When you get this refusal, nothing was changed and your data is where it was. You can leave the app on the version that runs. The message names both claims and gives the commands. Run its delete command only when you do not need the data. The message names the page "Move to catalog 5", which describes how to move a disk. That page is published with catalog 5.0.0.
 
-**A claim that you take the instance label off is no longer removed.** After you copy data to a new claim, you can remove the label `module-instance.opmodel.dev/name` from the old claim. `apply --delete-data` and `opm instance delete --delete-data` then leave it in the cluster. This holds for an instance that `opm` applies, not for a controller-managed one.
+**A claim that you take the instance label off is no longer removed.** After you copy data to a new claim, you can remove the label `module-instance.opmodel.dev/name` from the old claim. `apply --delete-data` and `opm instance delete --delete-data` then leave it in the cluster. Controller 1.5.0 does the same for an instance that it manages.
 
 **`opm instance delete` can wait after a change of owner.** For an instance that you set to `spec.owner: cli`, and while the controller's `Deployment` runs, it waits until the controller has seen the change, then deletes. `--timeout` shortens each of these waits:
 

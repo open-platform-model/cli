@@ -140,6 +140,7 @@ func TestExecute_AClaimAlreadyRelabelledIsStillItsOwn(t *testing.T) {
 	claim := liveClaim("data")
 	labels := claim.GetLabels()
 	labels[opmlabels.ModuleInstanceUUID] = "uuid-1"
+	labels[opmlabels.ModuleInstanceName] = "demo"
 	claim.SetLabels(labels)
 	require.NoError(t, cluster.dyn.Tracker().Update(schema.GroupVersionResource{Version: "v1", Resource: "persistentvolumeclaims"}, claim, "default"))
 

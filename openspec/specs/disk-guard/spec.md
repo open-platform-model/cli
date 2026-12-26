@@ -34,7 +34,8 @@ Before its first write, an apply of the CLI SHALL ask the library's disk rule ab
 #### Scenario: A claim that may not be read
 
 - **WHEN** the API server forbids to read a claim
-- **THEN** the apply is refused only when the live StatefulSet shows the change of claim, and the refusal names the missing right
+- **THEN** the apply is refused when the live StatefulSet shows the change of claim, or when there is no StatefulSet, the claim that holds the data is known and the new claim may not be read
+- **AND** the refusal names the missing right
 
 #### Scenario: A read that fails
 

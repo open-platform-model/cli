@@ -49,7 +49,7 @@ type claimScenario struct {
 
 func newClaimScenario() *claimScenario {
 	const uuid = "uuid-demo"
-	labels := map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: uuid}
+	labels := map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: uuid, opmlabels.ModuleInstanceName: "demo"}
 	cm := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": map[string]any{"name": "web", "namespace": "apps", "labels": labels},

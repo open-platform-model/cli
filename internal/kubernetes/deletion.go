@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/lifecycle"
@@ -222,18 +223,12 @@ func (p *performer) read(ctx context.Context, entry k8sinventory.Entry) (*unstru
 	return live, nil
 }
 
-// releasedByUser reports a PersistentVolumeClaim that OPM rendered for an
-// instance, as its identity and component labels show, and that no longer names
-// the instance: that one of the labels every rendered object carries was taken
-// off it, which is how a user keeps a claim, and its data, out of what the
-// instance removes.
+// releasedByUser reports a PersistentVolumeClaim the user took the instance
+// label off, which is how a user keeps a claim, and its data, out of what the
+// instance removes. The label rule is the library's, shared with the
+// controller.
 func releasedByUser(live *unstructured.Unstructured) bool {
-	if !IsDataClaim(live.GroupVersionKind().Group, live.GetKind()) {
-		return false
-	}
-	labels := live.GetLabels()
-	return labels[opmlabels.ModuleInstanceName] == "" &&
-		labels[opmlabels.ModuleInstanceUUID] != "" && labels[opmlabels.Name] != ""
+	return IsDataClaim(live.GroupVersionKind().Group, live.GetKind()) && disks.Released(live.GetLabels())
 }
 
 // releasedClaim is why such a claim is left in place.

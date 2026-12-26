@@ -224,6 +224,23 @@ func TestExecute_DiskGuardAndAForbiddenClaim(t *testing.T) {
 		assert.Contains(t, err.Error(), "get persistentvolumeclaims in namespace default")
 		assert.Empty(t, cluster.writes())
 	})
+	t.Run("no StatefulSet, the data is known and the new claim unread", func(t *testing.T) {
+		withReleasedCLIVersion(t)
+		captureLog(t)
+		cluster := diskCluster(diskClaim(namedClaim))
+		cluster.dyn.PrependReactor("get", "persistentvolumeclaims", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			if a.(k8stesting.GetAction).GetName() == templateClaim {
+				return true, nil, forbidden
+			}
+			return false, nil, nil
+		})
+
+		err := Execute(context.Background(), diskRequest(cluster, Options{DryRun: true}, true))
+
+		requireExitCode(t, err, opmexit.ExitValidationError)
+		assert.Contains(t, err.Error(), "get persistentvolumeclaims in namespace default")
+		assert.Empty(t, cluster.writes())
+	})
 	t.Run("no StatefulSet, no verdict", func(t *testing.T) {
 		withReleasedCLIVersion(t)
 		captureLog(t)
