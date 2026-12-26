@@ -180,7 +180,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.5.0
 
-**`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.
+**`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. After a cluster has controller 1.5.0, an `opm` older than 1.5 stops before each apply to it with "upgrade the CLI before applying against this cluster". So upgrade `opm` for every person and every script that applies to that cluster. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.
 
 **`apply` refuses a version that would start an app on an empty disk.** When a `StatefulSet` of the new version would mount another volume claim than the one that holds its data, `opm instance apply`, `opm module apply` and their dry runs stop with exit code 2 and write nothing, and `opm instance diff` exits 2 after the differences. No flag lifts this. It also stops when the app is not running and both claims exist, with one exception: when you apply exactly what was last applied with success, and the claim that it mounts exists, the app comes back on that claim. So you can restore a `StatefulSet` that somebody deleted. Check before you move to a catalog that changes how a claim is made.
 
