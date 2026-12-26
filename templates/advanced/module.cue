@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	m "opmodel.dev/core@v1"
-	res "opmodel.dev/catalogs/opm/resources/v1beta1"
+	res "opmodel.dev/catalogs/opm/resources/v1beta2"
 
 	id "opmodel.dev/templates/advanced/identity"
 )

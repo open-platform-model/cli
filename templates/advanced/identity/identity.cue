@@ -6,9 +6,9 @@ package identity
 
 // ModulePath is the module's complete CUE module path, major suffix included
 // — byte-identical to cue.mod's `module:` field.
-ModulePath: "opmodel.dev/templates/advanced@v1"
+ModulePath: "opmodel.dev/templates/advanced@v2"
 
 // Version is the module's bare SemVer; its major must agree with ModulePath's.
 // A plain literal: the kernel's loader gate requires a concrete value, and a
 // defaulted disjunction is not one. Written by opm module version set.
-Version: "1.0.10"
+Version: "2.0.0"
