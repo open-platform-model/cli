@@ -85,15 +85,18 @@ MOD_PIN=$(sed -n 's/^const PinnedModuleVersion = "\(.*\)"$/\1/p' "$ROOT/internal
 [ -n "$MOD_PIN" ] || { printf 'test.sh: internal/controller/pin.go has no PinnedModuleVersion\n' >&2; exit 1; }
 MOD_MAJOR=${MOD_PIN%%.*}
 MOD=$MOD_PATH@v$MOD_MAJOR
+# The two catalog majors: CAT (4) for the trees that test it, CAT5 (5) for the
+# templates.
 CAT=opmodel.dev/catalogs/opm@v4
+CAT5=opmodel.dev/catalogs/opm@v5
 CORE=opmodel.dev/core@v1
 POD=testing.opmodel.dev/modules/cli/podinfo@v0
 PODDIR=tests/fixtures/modules/podinfo
 ADV_DIRS=(templates/minimal templates/standard templates/advanced "$PODDIR")
 declare -A ADV_COORD=(
-  [templates/minimal]=opmodel.dev/templates/minimal@v1
-  [templates/standard]=opmodel.dev/templates/standard@v1
-  [templates/advanced]=opmodel.dev/templates/advanced@v1
+  [templates/minimal]=opmodel.dev/templates/minimal@v2
+  [templates/standard]=opmodel.dev/templates/standard@v2
+  [templates/advanced]=opmodel.dev/templates/advanced@v2
   [$PODDIR]=$POD
 )
 
@@ -108,19 +111,21 @@ cue_dep_v() {
 }
 
 # current_rows DIR: the stub rows for the tree in DIR as it is (contract §8):
-# a newest row per pin, the pin-of row for its catalog, and a published row
+# a newest row per pin, a pin-of row for each catalog, and a published row
 # per version-advance module at its declared version. Read before any setup.
 current_rows() {
-  local d="$1" key v cat="" core="" a
+  local d="$1" key v cat="" cat5="" core="" core4 a
   while IFS=$'\t' read -r key _ _ v _; do
     case "$key" in
       "$LIB") printf 'newest\tgo\t%s\t%s\n' "$key" "$v" ;;
       "$OP") printf 'newest\trelease\topm-controller\t%s\n' "$v" ;;
       *) printf 'newest\tcue\t%s\t%s\n' "$key" "$v" ;;
     esac
-    case "$key" in "$CAT") cat=$v ;; "$CORE") core=$v ;; esac
+    case "$key" in "$CAT") cat=$v ;; "$CAT5") cat5=$v ;; "$CORE") core=$v ;; esac
   done < <(cd "$d" && .tasks/cascade/pins.sh WORKTREE)
-  printf 'pin-of\t%s\t%s\t%s\t%s\n' "$CAT" "$cat" "$CORE" "$core"
+  core4=$(cue_dep_v "$d/hack/platform/cue.mod/module.cue" "$CORE")
+  printf 'pin-of\t%s\t%s\t%s\t%s\n' "$CAT" "$cat" "$CORE" "$core4"
+  printf 'pin-of\t%s\t%s\t%s\t%s\n' "$CAT5" "$cat5" "$CORE" "$core"
   for a in "${ADV_DIRS[@]}"; do
     printf 'published\tcue\t%s\tv%s\n' "${ADV_COORD[$a]}" "$(id_version "$d/$a/identity/identity.cue")"
   done
@@ -179,10 +184,10 @@ fi
 
 pre=$(sandbox pins)
 if (cd "$pre" && diff <(.tasks/cascade/pins.sh WORKTREE) <(.tasks/cascade/pins.sh HEAD) >/dev/null); then
-  if [ "$(cd "$pre" && .tasks/cascade/pins.sh WORKTREE | wc -l)" -eq 5 ]; then
+  if [ "$(cd "$pre" && .tasks/cascade/pins.sh WORKTREE | wc -l)" -eq 6 ]; then
     pass "pins.sh WORKTREE equals HEAD"
   else
-    fail "pins.sh WORKTREE equals HEAD" "pins.sh does not print five pins"
+    fail "pins.sh WORKTREE equals HEAD" "pins.sh does not print six pins"
   fi
 else
   fail "pins.sh WORKTREE equals HEAD" "the two reads differ on a clean copy"
@@ -216,6 +221,9 @@ while IFS=$'\t' read -r key _ _ v _; do
   case "$key" in
     # The controller module pin and the controller release it records stay put.
     "$OP" | "$MOD") continue ;;
+    # Catalog 5.0.0 is the first release of its major: no older one exists.
+    # Once it does, add an "older" row and drop this line.
+    "$CAT5") continue ;;
     "$LIB")
       # No row: the name is derived, so a failure here is a defect of
       # lib_older_name, not of older.tsv.
@@ -337,6 +345,67 @@ else
   pass "S8 core hold"
 fi
 
+# S18 a hold on core holds catalog 5 too: the templates are a lane of their
+# own, resolved within major 5.
+d=$(sandbox s18)
+tree_core=$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CORE")
+{ printf 'newest\tcue\t%s\tv5.99.0\n' "$CAT5"
+  printf 'pin-of\t%s\tv5.99.0\t%s\tv1.99.0\n' "$CAT5" "$CORE"
+  current_rows "$d"; } >"$TMP/s18/table"
+printf 'holds:\n  - pin: "%s"\n    max: "%s"\n    reason: "test hold"\n    expires: "2026-12-31"\n' \
+  "$CORE" "$tree_core" >"$d/.cascade-hold"
+commit_setup "$d"
+run "$d" "$TMP/s18/table" "$TMP/s18/log"
+if [ "$RUN_RC" != 3 ]; then
+  fail "S18 catalog 5 hold" "exit $RUN_RC, want 3: $(why)"
+elif ! clean "$d"; then
+  fail "S18 catalog 5 hold" "the tree changed"
+elif ! warned "$d" "catalog \`v5.99.0\` needs core \`v1.99.0\`, above the hold"; then
+  fail "S18 catalog 5 hold" "no catalog-held warning"
+else
+  pass "S18 catalog 5 hold"
+fi
+
+# S19 a kind file with no catalog 4 entry: the task stops with its own message.
+d=$(sandbox s19)
+current_rows "$d" >"$TMP/s19/table"
+perl -pi -e 's/catalogs\/opm\@v4:/catalogs\/other\@v4:/' "$d/hack/kind-platform.yaml"
+commit_setup "$d"
+run "$d" "$TMP/s19/table" "$TMP/s19/log"
+if [ "$RUN_RC" != 1 ]; then
+  fail "S19 kind with no catalog 4" "exit $RUN_RC, want 1: $(why)"
+elif ! grep -qF "\`hack/kind-platform.yaml\` has no version under \`$CAT\`" "$RUN_OUT"; then
+  fail "S19 kind with no catalog 4" "no clear message: $(why)"
+else
+  pass "S19 kind with no catalog 4"
+fi
+
+# S20 a file that pins both majors: a hold on core holds each of them, with a
+# warning for each.
+d=$(sandbox s20)
+tree_core=$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CORE")
+f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
+K="$CAT" perl -0pi -e 's/(\t"\Q$ENV{K}\E": \{)/\t"opmodel.dev\/catalogs\/opm\@v5": {\n\t\tv: "v5.0.0"\n\t}\n$1/' "$f"
+{ printf 'newest\tcue\t%s\tv4.99.0\n' "$CAT"
+  printf 'newest\tcue\t%s\tv5.99.0\n' "$CAT5"
+  printf 'pin-of\t%s\tv4.99.0\t%s\tv1.99.0\n' "$CAT" "$CORE"
+  printf 'pin-of\t%s\tv5.99.0\t%s\tv1.99.0\n' "$CAT5" "$CORE"
+  current_rows "$d"; } >"$TMP/s20/table"
+printf 'holds:\n  - pin: "%s"\n    max: "%s"\n    reason: "test hold"\n    expires: "2026-12-31"\n' \
+  "$CORE" "$tree_core" >"$d/.cascade-hold"
+commit_setup "$d"
+run "$d" "$TMP/s20/table" "$TMP/s20/log"
+if [ "$(cue_dep_v "$f" "$CAT5")" != v5.0.0 ]; then
+  fail "S20 both majors in one file" "the setup edit did not apply"
+elif [ "$RUN_RC" != 3 ] || ! clean "$d"; then
+  fail "S20 both majors in one file" "exit $RUN_RC, want 3 and no change: $(why)"
+elif [ "$(grep -c "catalog \`v5.99.0\` needs core" "$d/.git/cascade/warnings")" -lt 4 ] ||
+  [ "$(grep -c "catalog \`v4.99.0\` needs core" "$d/.git/cascade/warnings")" -lt 8 ]; then
+  fail "S20 both majors in one file" "the file was not planned for both majors: $(sort "$d/.git/cascade/warnings" | uniq -c | tr '\n' ' ')"
+else
+  pass "S20 both majors in one file"
+fi
+
 # S10 allowed dirty tree and expect hint: with CASCADE_ALLOW_DIRTY=1 an
 # untracked file is kept and judged by snapshot, so nothing to move is exit 3;
 # CASCADE_EXPECT reaches the library's newest call as --expect.
@@ -364,14 +433,14 @@ fi
 d=$(sandbox s11)
 current_rows "$d" >"$TMP/s11/table"
 commit_setup "$d"
-sed -i 's/^Version: ".*"$/Version: "1.99.0"/' "$d/templates/minimal/identity/identity.cue"
+sed -i 's/^Version: ".*"$/Version: "2.99.0"/' "$d/templates/minimal/identity/identity.cue"
 g "$d" commit -q -am "a human sets the version"
 run "$d" "$TMP/s11/table" "$TMP/s11/log"
 if [ "$RUN_RC" != 3 ]; then
   fail "S11 never lower" "exit $RUN_RC, want 3: $(why)"
-elif ! clean "$d" || [ "$(id_version "$d/templates/minimal/identity/identity.cue")" != 1.99.0 ]; then
+elif ! clean "$d" || [ "$(id_version "$d/templates/minimal/identity/identity.cue")" != 2.99.0 ]; then
   fail "S11 never lower" "the human version was changed"
-elif ! warned "$d" "declares \`1.99.0\`, above the cascade target"; then
+elif ! warned "$d" "declares \`2.99.0\`, above the cascade target"; then
   fail "S11 never lower" "no warning"
 else
   pass "S11 never lower"
@@ -600,7 +669,7 @@ if [ "$SET" = all ]; then
   d=$(sandbox s2)
   # Plus a language-of row newer than the cue PR CI installs, and a resolver
   # warning on the library lookup, both of which must reach the warnings file.
-  { printf 'language-of\t%s\t%s\tv0.99.0\n' "$CAT" "$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CAT")"
+  { printf 'language-of\t%s\t%s\tv0.99.0\n' "$CAT" "$(cue_dep_v "$d/hack/platform/cue.mod/module.cue" "$CAT")"
     printf 'warn\tgo\t%s\tnew major available: %sv2.0.0%s\n' "$LIB" '`' '`'
     current_rows "$d"; grep '^pin-of' "$OLDER"; } >"$TMP/s2/table"
   if ! setup_older "$d" "$OLD_CAT" "$OLD_CORE"; then
@@ -644,7 +713,7 @@ if [ "$SET" = all ]; then
         title=$(cd "$d" && CASCADE_RESOLVER="$CASCADE_RESOLVER_REAL" task -x deps:cascade:title 2>"$TMP/s5.err") || true
         body=$(cd "$d" && CASCADE_RESOLVER="$CASCADE_RESOLVER_REAL" task -x deps:cascade:body 2>>"$TMP/s5.err") || true
         rows=$(grep -c '^| .* (`' <<<"$body" || true)
-        if [[ "$title" != "fix(deps): bump library to "*", opm catalog to "*" and core to "* ]]; then
+        if [[ "$title" != "fix(deps): bump library to "*", opm catalog 4 to "*" and core to "* ]]; then
           fail "S5 title and body" "title '$title': $(tail -n 2 "$TMP/s5.err" | tr '\n' ' ')"
         elif ! grep -q '^<!-- cascade-title: ' <<<"$body" || ! grep -q '^<!-- cascade-labels: ' <<<"$body"; then
           fail "S5 title and body" "the body lacks a marker"

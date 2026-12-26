@@ -23,7 +23,13 @@ func (e *RefusalError) Error() string { return e.Refusal.Headline }
 // Unserved is the refusal's Unserved module path.
 func (e *RefusalError) Unserved() string { return e.Refusal.Unserved }
 
-// ResolveCatalogVersion returns the bare SemVer a Platform subscription to
+// versionLister is the one registry capability catalog resolution needs, named
+// as an interface so the resolution rules are testable without a registry.
+type versionLister interface {
+	ModuleVersions(ctx context.Context, modulePath string) ([]string, error)
+}
+
+// resolveCatalogVersion returns the bare SemVer a Platform subscription to
 // modulePath should pin: the highest published release, or with prerelease
 // the highest published prerelease. modulePath carries its major, which
 // scopes the listing to that major, so a build from another major can never
@@ -33,21 +39,6 @@ func (e *RefusalError) Unserved() string { return e.Refusal.Unserved }
 // listing that answers with nothing selectable is a *RefusalError naming the
 // action that would select something; a listing that never completes is a
 // *publish.ConnectivityError, because no version was judged.
-func ResolveCatalogVersion(ctx context.Context, registry, modulePath string, prerelease bool) (string, error) {
-	client, err := publish.NewRegistryClient(registry)
-	if err != nil {
-		return "", err
-	}
-	return resolveCatalogVersion(ctx, client, registry, modulePath, prerelease)
-}
-
-// versionLister is the one registry capability catalog resolution needs, named
-// as an interface so the resolution rules are testable without a registry.
-type versionLister interface {
-	ModuleVersions(ctx context.Context, modulePath string) ([]string, error)
-}
-
-// resolveCatalogVersion is ResolveCatalogVersion over an already-built lister.
 func resolveCatalogVersion(ctx context.Context, lister versionLister, registry, modulePath string, prerelease bool) (string, error) {
 	versions, err := lister.ModuleVersions(ctx, modulePath)
 	if err != nil {
@@ -153,7 +144,6 @@ func catalogRefusal(registry, modulePath, highest string, prerelease bool) publi
 	}
 }
 
-// DefaultCatalogPath is the catalog `opm controller install` seeds a
-// Platform with, re-exported here so callers resolving a
-// version and callers building a subscription name the same value.
+// DefaultCatalogPath is the catalog 4 path, re-exported here so callers
+// resolving a version and callers building a subscription name the same value.
 const DefaultCatalogPath = config.DefaultCatalogPath
