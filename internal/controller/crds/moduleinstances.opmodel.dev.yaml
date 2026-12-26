@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.3.0
+    module.opmodel.dev/version: 1.5.0
   name: moduleinstances.opmodel.dev
 spec:
   group: opmodel.dev
@@ -398,6 +398,15 @@ spec:
                 - digest
                 - renderedAt
                 type: object
+              lastAppliedModulePath:
+                description: |-
+                  lastAppliedModulePath is spec.module.path of the last apply that
+                  succeeded. The message of the reason IdentityChangeUnsettled names it as
+                  the path to restore.
+
+                  Written by the controller only, which clears it when it takes over from a
+                  CLI that may have applied another path.
+                type: string
               lastAppliedRenderDigest:
                 type: string
               lastAppliedSourceDigest:
