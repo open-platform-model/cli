@@ -34,6 +34,10 @@ module must deploy a controller of the MAJOR.MINOR of the cli version that is re
 --check` refuses a release PR that does not; a patch may differ. `hack/controller-pin select` takes
 the same version as its upper bound.
 
+From `1.6` on the library shares the number too: the library, the controller and the cli always have
+the same MAJOR.MINOR, and only the last number may differ. When one of them goes to a new minor, all
+three do, in the order library, controller, cli. No check enforces the library part.
+
 What follows from the rule:
 
 - The controller goes first. A new minor or major of the cli needs a published controller release and
