@@ -80,7 +80,8 @@ Both versions are resolved from the registry before anything is applied. A
 major with no release in the registry is left out, with a warning; catalog 5
 is also left out when the controller to install is older than 1.5. When
 neither has a release, the command refuses and names --catalog-prerelease,
-which takes the newest prerelease of each major instead. An existing
+which takes the newest prerelease of each major instead, and the newest
+release of a major that has no prerelease. An existing
 Platform is reported and left untouched, never rewritten.
 
 --crds-only applies just the CRDs, for clusters where the CLI drives module
@@ -142,7 +143,7 @@ Examples:
 	c.Flags().StringArrayVarP(&valuesFlag, "values", "f", nil, "Values file in CUE, JSON or YAML, layered over the controller instance's recorded values (repeatable)")
 	c.Flags().BoolVar(&resetValuesFlag, "reset-values", false, "Ignore the controller instance's recorded values and start from the module's defaults")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", defaultControllerInstallTimeout, "How long to wait, in total, for terminating objects to clear, the CRDs to be served and the controller to roll out")
-	c.Flags().BoolVar(&catalogPrereleaseFlag, "catalog-prerelease", false, "Subscribe the cluster Platform to the newest prerelease of each catalog major instead of the newest release")
+	c.Flags().BoolVar(&catalogPrereleaseFlag, "catalog-prerelease", false, "Subscribe the cluster Platform to the newest prerelease of each catalog major, or to its newest release where it has none")
 	c.Flags().BoolVar(&skipPlatformFlag, "skip-platform", false, "Do not create the cluster Platform")
 
 	return c

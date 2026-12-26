@@ -117,3 +117,39 @@ func TestSeedForController_NothingLeftRefuses(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Contains(t, refusal.Refusal.Headline, cat4)
 }
+
+// The warning about a left-out major says what is right for its reason, and
+// never only to add it.
+func TestSeedLeftOutAdvice(t *testing.T) {
+	seed, err := resolveSeed(context.Background(), both(), "ghcr.io/example", false)
+	require.NoError(t, err)
+	old, err := seed.ForController("v1.4.2")
+	require.NoError(t, err)
+	require.Len(t, old.LeftOut, 1)
+	assert.Contains(t, old.LeftOut[0].Advice, "Upgrade the controller to 1.5.0 or newer first")
+
+	seed, err = resolveSeed(context.Background(), pathLister{versions: map[string][]string{cat4: {"v4.11.0"}}}, "ghcr.io/example", false)
+	require.NoError(t, err)
+	require.Len(t, seed.LeftOut, 1)
+	advice := seed.LeftOut[0].Advice
+	assert.Contains(t, advice, "Publish or mirror it to the registry first")
+	assert.Contains(t, advice, "does not build")
+	assert.NotContains(t, advice, "Upgrade the controller")
+
+	// Both reasons: the older controller is named too.
+	old, err = seed.ForController("v1.4.2")
+	require.NoError(t, err)
+	require.Len(t, old.LeftOut, 1)
+	assert.Contains(t, old.LeftOut[0].Advice, "Publish or mirror it")
+	assert.Contains(t, old.LeftOut[0].Advice, "Upgrade the controller to 1.5.0 or newer")
+}
+
+// Prerelease mode never loses a major that has a release: the major takes its
+// newest release.
+func TestResolveSeed_PrereleaseFallsBackToTheRelease(t *testing.T) {
+	l := pathLister{versions: map[string][]string{cat4: {"v4.11.0"}, cat5: {"v5.0.0", "v5.1.0-beta.1"}}}
+	seed, err := resolveSeed(context.Background(), l, "ghcr.io/example", true)
+	require.NoError(t, err)
+	assert.Equal(t, []Entry{{Path: cat4, Version: "4.11.0", Enable: true}, {Path: cat5, Version: "5.1.0-beta.1", Enable: true}}, seed.Entries)
+	assert.Empty(t, seed.LeftOut)
+}

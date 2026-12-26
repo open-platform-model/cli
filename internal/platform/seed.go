@@ -37,15 +37,27 @@ type Seed struct {
 	refusals map[string]*RefusalError
 }
 
-// LeftOut is a catalog major that a Platform does not start on, and why.
+// LeftOut is a catalog major that a Platform does not start on: why, and what
+// must happen before it is added.
 type LeftOut struct {
 	Path   string
 	Reason string
+	Advice string
+}
+
+// publishFirst is the advice for a major the registry has no version of. A
+// Platform subscribes to nothing it cannot fetch: it would not build at all.
+const publishFirst = "Publish or mirror it to the registry first, then add it to spec.registry of the Platform: a Platform with a catalog that cannot be fetched does not build, and then modules of the other catalog stop rendering too"
+
+// upgradeFirst is the advice for a catalog that needs a newer controller.
+func upgradeFirst(minController string) string {
+	return fmt.Sprintf("Upgrade the controller to %s.0 or newer first, then add it to spec.registry of the Platform", minController[1:])
 }
 
 // ResolveSeed resolves the newest published release, or with prerelease the
-// newest prerelease, of each catalog major a new Platform starts on. A major
-// with nothing to select is left out; when no major has a version the error
+// newest prerelease, of each catalog major a new Platform starts on; a major
+// with no prerelease takes its newest release, so that prerelease mode never
+// loses a major. A major with nothing to select is left out; when no major has a version the error
 // is the *RefusalError of the first. A listing that never completes fails.
 func ResolveSeed(ctx context.Context, registry string, prerelease bool) (Seed, error) {
 	client, err := publish.NewRegistryClient(registry)
@@ -61,10 +73,21 @@ func resolveSeed(ctx context.Context, lister versionLister, registry string, pre
 	for _, c := range seedCatalogs {
 		version, err := resolveCatalogVersion(ctx, lister, registry, c.path, prerelease)
 		var refusal *RefusalError
+		if prerelease && errors.As(err, &refusal) {
+			release, releaseErr := resolveCatalogVersion(ctx, lister, registry, c.path, false)
+			var noRelease *RefusalError
+			switch {
+			case releaseErr == nil:
+				version, err = release, nil
+			case !errors.As(releaseErr, &noRelease):
+				err = releaseErr
+			}
+		}
+		refusal = nil
 		switch {
 		case errors.As(err, &refusal):
 			seed.refusals[c.path] = refusal
-			seed.LeftOut = append(seed.LeftOut, LeftOut{Path: c.path, Reason: fmt.Sprintf("%s (registry %s)", refusal.Refusal.Headline, registry)})
+			seed.LeftOut = append(seed.LeftOut, LeftOut{Path: c.path, Reason: fmt.Sprintf("%s (registry %s)", refusal.Refusal.Headline, registry), Advice: publishFirst})
 		case err != nil:
 			return Seed{}, err
 		default:
@@ -85,11 +108,21 @@ func (s Seed) ForController(version string) (Seed, error) {
 	for _, c := range seedCatalogs {
 		minimum[c.path] = c.minController
 	}
-	out := Seed{LeftOut: append([]LeftOut(nil), s.LeftOut...), refusals: s.refusals}
+	tooOld := func(path string) bool {
+		m := minimum[path]
+		return m != "" && semver.Compare(semver.MajorMinor(version), m) < 0
+	}
+	out := Seed{refusals: s.refusals}
+	for _, l := range s.LeftOut {
+		if tooOld(l.Path) {
+			l.Advice += ". " + upgradeFirst(minimum[l.Path])
+		}
+		out.LeftOut = append(out.LeftOut, l)
+	}
 	for _, e := range s.Entries {
-		if m := minimum[e.Path]; m != "" && semver.Compare(semver.MajorMinor(version), m) < 0 {
+		if tooOld(e.Path) {
 			out.LeftOut = append(out.LeftOut, LeftOut{Path: e.Path, Reason: fmt.Sprintf(
-				"it needs controller %s or newer, and this install deploys %s", m[1:], version)})
+				"it needs controller %s or newer, and this install deploys %s", minimum[e.Path][1:], version), Advice: upgradeFirst(minimum[e.Path])})
 			continue
 		}
 		out.Entries = append(out.Entries, e)

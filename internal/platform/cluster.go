@@ -142,7 +142,7 @@ func EnsureClusterPlatform(ctx context.Context, dyn dynamic.Interface, seed Seed
 	case platformCreated:
 		output.Info("seeded cluster Platform subscribed to " + strings.Join(coordinates, " and "))
 		for _, l := range seed.LeftOut {
-			output.Warn(fmt.Sprintf("the cluster Platform does not have %s: %s. To add it, put it in spec.registry of the Platform", l.Path, l.Reason))
+			output.Warn(fmt.Sprintf("the cluster Platform does not have %s: %s. %s", l.Path, l.Reason, l.Advice))
 		}
 	case platformAlreadyPresent:
 		output.Info("cluster Platform already exists; left untouched")
