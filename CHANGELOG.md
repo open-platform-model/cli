@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/open-platform-model/cli/compare/v1.4.0...v1.5.0) (2026-12-26)
+
+
+### Features
+
+* **apply:** refuse a new version that would start on an empty disk ([#558](https://github.com/open-platform-model/cli/issues/558)) ([906559a](https://github.com/open-platform-model/cli/commit/906559adbe62dd24580d3137304d1db80ef01c13))
+* **deps:** install controller 1.5.0 ([#560](https://github.com/open-platform-model/cli/issues/560)) ([1a1be85](https://github.com/open-platform-model/cli/commit/1a1be8592bf85bc3da21abf6a5684bc7dffa0d47))
+
 ## [1.4.0](https://github.com/open-platform-model/cli/compare/v1.3.1...v1.4.0) (2026-12-25)
 
 
