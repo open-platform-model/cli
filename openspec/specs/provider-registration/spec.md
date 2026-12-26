@@ -169,3 +169,12 @@ The delete of a CLI-owned provider instance SHALL delete its registration when t
 
 - **WHEN** deleting the registration fails for another reason than a denial on an unrecorded one
 - **THEN** nothing of the instance SHALL be deleted, the record SHALL be kept and the command SHALL fail
+
+### Requirement: A skipped contract is no use of a provider
+
+The delete check of a provider SHALL NOT count a contract that a CLI-owned instance records as skipped.
+
+#### Scenario: Instance applied without the provider
+
+- **WHEN** a CLI-owned instance was applied with the contract skipped, and the provider is deleted
+- **THEN** that instance is not named as a user

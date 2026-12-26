@@ -19,6 +19,9 @@ type Removal struct {
 	// KeptClaims are the PersistentVolumeClaims kept without --delete-data.
 	// They stay in the record.
 	KeptClaims []k8sinventory.Entry
+	// Released are the stale claims the user took the instance label off.
+	// They are left in place and leave the record.
+	Released []k8sinventory.Entry
 }
 
 // PlanRemoval splits stale by the rules of apply. deleteData prunes data
@@ -30,7 +33,7 @@ func PlanRemoval(ctx context.Context, client *kubernetes.Client, stale []k8sinve
 	if !deleteData {
 		r.Prunable, r.KeptClaims = SplitDataClaims(r.Prunable)
 		if !noPrune {
-			r.KeptClaims = ClaimsInCluster(ctx, client, r.KeptClaims)
+			r.KeptClaims, r.Released = ClaimsInCluster(ctx, client, r.KeptClaims)
 		}
 	}
 	return r

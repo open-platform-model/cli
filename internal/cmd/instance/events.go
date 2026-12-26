@@ -31,7 +31,8 @@ func NewInstanceEventsCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Use:   "events <file|name|uuid>",
 		Short: "Show events for an instance",
 		Long: `Show Kubernetes events for all resources belonging to an OPM instance, and
-those of its ModuleInstance.
+those of its ModuleInstance. With --watch, the pods, ReplicaSets and Jobs that
+start after the command are followed too.
 
 Arguments:
   file         Path to an instance.cue file or directory containing one.

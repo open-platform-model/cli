@@ -9,16 +9,28 @@ import (
 	"cuelang.org/go/mod/modfile"
 )
 
-// RegistryLoginHint is the next step after a registry refused the caller:
-// the login command for host, in the form `opm registry login` takes. With
-// no known host it is the bare command, which resolves the configured
-// mapping and lists the hosts when it names several.
-func RegistryLoginHint(host string) string {
-	const hint = "Log in to the registry, then retry:  opm registry login"
-	if host == "" {
-		return hint
+// RegistryLoginHint is the next step after a registry refused the caller, and
+// the one place that words it: the login command for the host, in the form
+// `opm registry login` takes (with +insecure for plain HTTP). When it is not
+// known which of several hosts refused, one command per host. With no known
+// host it is the bare command, which resolves the configured mapping and lists
+// the hosts when it names several.
+func RegistryLoginHint(hosts ...string) string {
+	const lead, command = "Log in to the registry, then retry:  ", "opm registry login"
+	var commands []string
+	for _, host := range hosts {
+		if host != "" {
+			commands = append(commands, command+" "+host)
+		}
 	}
-	return hint + " " + host
+	switch len(commands) {
+	case 0:
+		return lead + command
+	case 1:
+		return lead + commands[0]
+	default:
+		return "Log in to the registry that refused, then retry:\n    " + strings.Join(commands, "\n    ")
+	}
 }
 
 // platformRegistryHost names the registry host a platform module's

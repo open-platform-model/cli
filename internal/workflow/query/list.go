@@ -193,7 +193,8 @@ func formatStatusColumn(status string, ready, total int) string {
 
 func renderInstanceListTable(summaries []InstanceSummary, allNamespaces, wide bool) {
 	// Compose headers from shared parts to avoid duplicated column literals.
-	headers := []string{"NAME", "MODULE", "OWNER", "VERSION", "STATUS", "AGE"}
+	// APPLIED is the time since the last apply, not the age of the object.
+	headers := []string{"NAME", "MODULE", "OWNER", "VERSION", "STATUS", "APPLIED"}
 	if wide {
 		headers = append(headers, "INSTANCE-ID", "LAST-APPLIED")
 	}

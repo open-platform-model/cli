@@ -191,7 +191,11 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 	if !opts.DeleteData {
 		for _, res := range resources {
 			if IsDataClaim(res.GroupVersionKind().Group, res.GetKind()) {
-				result.Kept = append(result.Kept, LeftBehindResource{Kind: res.GetKind(), Namespace: res.GetNamespace(), Name: res.GetName(), Reason: KeptClaimReason})
+				reason := KeptClaimReason
+				if releasedByUser(res) {
+					reason = releasedClaim(k8sinventory.NewEntry(res))
+				}
+				result.Kept = append(result.Kept, LeftBehindResource{Kind: res.GetKind(), Namespace: res.GetNamespace(), Name: res.GetName(), Reason: reason})
 			}
 		}
 	}

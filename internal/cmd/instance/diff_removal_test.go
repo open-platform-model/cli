@@ -23,7 +23,9 @@ func diffOrphans(t *testing.T, owner string, flags removalFlags) string {
 	cm.SetLabels(map[string]string{opmlabels.ManagedBy: opmlabels.ManagedByCLI})
 	claim := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
-		"metadata": map[string]any{"name": "data", "namespace": "apps", "labels": map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByCLI}},
+		"metadata": map[string]any{"name": "data", "namespace": "apps", "labels": map[string]any{
+			opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceName: "demo",
+		}},
 	}}
 	mi := moduleInstanceObj("apps", "demo")
 	require.NoError(t, unstructured.SetNestedSlice(mi.Object, []any{
@@ -85,4 +87,26 @@ func TestDiff_ProtectedAndUnreadableOrphans(t *testing.T) {
 
 	assert.Contains(t, out, "Namespace/extra [orphaned - left behind:")
 	assert.Contains(t, out, "ConfigMap/web (apps) [orphaned - cannot tell whether the next apply removes it]")
+}
+
+// diff does not offer --delete-data for a released claim of a CLI instance.
+func TestDiff_ReleasedClaimIsNotOfferedToDeleteData(t *testing.T) {
+	claim := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+		"metadata": map[string]any{"name": "data", "namespace": "apps", "labels": map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByCLI}},
+	}}
+	mi := moduleInstanceObj("apps", "demo")
+	require.NoError(t, unstructured.SetNestedSlice(mi.Object, []any{
+		map[string]any{"kind": "PersistentVolumeClaim", "namespace": "apps", "name": "data", "v": "v1"},
+	}, "status", "inventory", "entries"))
+	require.NoError(t, unstructured.SetNestedField(mi.Object, inventory.OwnerCLI, "spec", "owner"))
+	client, _ := fakeClusterClient(mi, claim)
+
+	out := captureOutput(t, func() {
+		require.NoError(t, executeInstanceDiff(context.Background(), client, nil, "demo", "apps", "uuid-1",
+			output.InstanceLogger("demo")))
+	})
+
+	assert.Contains(t, out, "no longer has the instance label")
+	assert.NotContains(t, out, "--delete-data")
 }

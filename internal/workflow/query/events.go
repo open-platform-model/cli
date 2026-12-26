@@ -14,7 +14,6 @@ import (
 	"github.com/open-platform-model/cli/internal/output"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -80,21 +79,10 @@ func WatchEvents(ctx context.Context, client *kubernetes.Client, opts kubernetes
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() { <-sigCh; cancel() }()
 
-	children, err := kubernetes.DiscoverChildren(ctx, client, opts.InventoryLive, opts.Namespace)
+	scope, err := kubernetes.NewEventScope(ctx, client, opts)
 	if err != nil {
 		instanceLog.Error("discovering children", "error", err)
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("discovering children: %w", err)}
-	}
-
-	uidSet := make(map[types.UID]bool)
-	for _, res := range opts.InventoryLive {
-		uidSet[res.GetUID()] = true
-	}
-	for _, child := range children {
-		uidSet[child.GetUID()] = true
-	}
-	if opts.InstanceUID != "" {
-		uidSet[opts.InstanceUID] = true
 	}
 
 	watcher, err := client.Clientset.CoreV1().Events(opts.Namespace).Watch(ctx, metav1.ListOptions{})
@@ -116,7 +104,7 @@ func WatchEvents(ctx context.Context, client *kubernetes.Client, opts kubernetes
 				continue
 			}
 			ev, ok := event.Object.(*corev1.Event)
-			if !ok || !uidSet[ev.InvolvedObject.UID] {
+			if !ok || !scope.Has(ctx, ev.InvolvedObject) {
 				continue
 			}
 			if opts.EventType != "" && ev.Type != opts.EventType {

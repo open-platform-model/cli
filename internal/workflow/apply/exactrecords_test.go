@@ -40,6 +40,7 @@ func keptClusterOf() *applyCluster {
 	claim := liveClaim("data")
 	labels := claim.GetLabels()
 	labels[opmlabels.ModuleInstanceUUID] = "uuid-old"
+	labels[opmlabels.ModuleInstanceName] = "demo"
 	claim.SetLabels(labels)
 	keep := renderedConfigMap("keep")
 	return newApplyCluster(old, claim, keep)

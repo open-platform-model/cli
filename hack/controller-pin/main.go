@@ -16,10 +16,15 @@
 // controller module, for the window before that version is published; the
 // re-pin against the published version must then change nothing.
 //
+// --check also refuses a pinned controller whose MAJOR.MINOR differs from that
+// of the cli version released next: release-as of the release-please config
+// when set, else the manifest.
+//
 // select prints the newest published module version at or below <max>
 // (bare SemVer, the cascade resolver's answer) whose controller MAJOR.MINOR is
 // not above <cli-version>'s, the rule install applies to a target, and exits
-// 3 when no version qualifies.
+// 3 when no version qualifies. A release-as in the release-please config
+// takes the place of <cli-version>: the cascade passes the manifest's.
 //
 // The registry mapping is OPM_REGISTRY, else CUE_REGISTRY, else the cli's
 // default mapping.
@@ -28,6 +33,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -54,6 +60,13 @@ import (
 // directory task runs in).
 const pinFile = "internal/controller/pin.go"
 
+// The files release-please reads the cli's version from, relative to the
+// repository root.
+const (
+	releaseConfig   = "release-please-config.json"
+	releaseManifest = ".release-please-manifest.json"
+)
+
 // crdDir is where the CRD manifests live, relative to the repository root.
 const crdDir = "internal/controller/crds"
 
@@ -75,6 +88,9 @@ func main() {
 		pin:     pinFile,
 		crds:    crdDir,
 		render:  renderModule,
+
+		releaseConfig:   releaseConfig,
+		releaseManifest: releaseManifest,
 	}))
 }
 
@@ -85,6 +101,11 @@ type paths struct {
 	pin     string
 	crds    string
 	render  renderFunc
+
+	// releaseConfig and releaseManifest say which cli version is released
+	// next.
+	releaseConfig   string
+	releaseManifest string
 }
 
 // renderFunc renders the controller's instance from a published module
@@ -155,7 +176,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, p paths) 
 	case len(args) == 1 && args[0] == "--check":
 		return runCheck(ctx, reg, stdout, stderr, p)
 	case len(args) == 3 && args[0] == "select":
-		return runSelect(ctx, reg, stdout, stderr, args[1], args[2])
+		return runSelect(ctx, reg, stdout, stderr, p, args[1], args[2])
 	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
 		return runPin(ctx, reg, stdout, stderr, p, args[0])
 	default:
@@ -179,7 +200,17 @@ func runCheck(ctx context.Context, reg registry, stdout, stderr io.Writer, p pat
 	return 0
 }
 
-func runSelect(ctx context.Context, reg registry, stdout, stderr io.Writer, maxVersion, cliVersion string) int {
+func runSelect(ctx context.Context, reg registry, stdout, stderr io.Writer, p paths, maxVersion, cliVersion string) int {
+	// The version released next bounds the choice: the caller passes the
+	// manifest's, which a release-as overrides.
+	releaseAs, err := releaseAsOf(p.releaseConfig)
+	if err != nil {
+		fmt.Fprintln(stderr, "controller-pin:", err)
+		return 1
+	}
+	if releaseAs != "" {
+		cliVersion = releaseAs
+	}
 	v, err := selectVersion(ctx, reg, maxVersion, cliVersion)
 	if err != nil {
 		fmt.Fprintln(stderr, "controller-pin:", err)
@@ -444,6 +475,16 @@ func check(ctx context.Context, reg registry, p paths) ([]string, error) {
 		return nil, fmt.Errorf("looking up %s %s: %w", controller.ControllerModulePath, moduleVersion, err)
 	}
 	var problems []string
+	next, err := nextRelease(p.releaseConfig, p.releaseManifest)
+	if err != nil {
+		return nil, err
+	}
+	// The cli and the controller it installs share their MAJOR.MINOR.
+	if semver.MajorMinor(pinnedCtrl) != semver.MajorMinor(next) {
+		problems = append(problems, fmt.Sprintf("%s: %s is %s, and the cli released next is %s: both must have the same MAJOR.MINOR; "+
+			"pin a controller module of that line, or set the cli version with release-as in %s",
+			file, controllerConst, pinnedCtrl, next, p.releaseConfig))
+	}
 	if ctrlVersion != pinnedCtrl {
 		problems = append(problems, fmt.Sprintf("%s: %s is %s, but %s %s deploys opm-controller %s; run 'task controller:pin VERSION=%s'",
 			file, controllerConst, pinnedCtrl, controller.ControllerModulePath, moduleVersion, ctrlVersion, moduleVersion))
@@ -457,6 +498,58 @@ func check(ctx context.Context, reg registry, p paths) ([]string, error) {
 		return nil, err
 	}
 	return append(problems, manifestProblems(p.crds, moduleVersion, have, want)...), nil
+}
+
+// releaseAsOf is the release-as of the release-please config for the cli, ""
+// when none is set.
+func releaseAsOf(configFile string) (string, error) {
+	var cfg struct {
+		ReleaseAs string `json:"release-as"`
+		Packages  map[string]struct {
+			ReleaseAs string `json:"release-as"`
+		} `json:"packages"`
+	}
+	if err := readJSON(configFile, &cfg); err != nil {
+		return "", err
+	}
+	if v := cfg.Packages["."].ReleaseAs; v != "" {
+		return v, nil
+	}
+	return cfg.ReleaseAs, nil
+}
+
+// nextRelease is the cli version that is released next, "v"-prefixed: the
+// release-as of the release-please config when it is set, else the version of
+// the manifest.
+func nextRelease(configFile, manifestFile string) (string, error) {
+	version, err := releaseAsOf(configFile)
+	if err != nil {
+		return "", err
+	}
+	from := configFile
+	if version == "" {
+		var manifest map[string]string
+		if err := readJSON(manifestFile, &manifest); err != nil {
+			return "", err
+		}
+		version, from = manifest["."], manifestFile
+	}
+	v := "v" + strings.TrimPrefix(version, "v")
+	if !semver.IsValid(v) {
+		return "", fmt.Errorf("%s names no version of the cli: %q", from, version)
+	}
+	return v, nil
+}
+
+func readJSON(file string, into any) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, into); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
 }
 
 // selectVersion walks the published module versions in max's major, at or
