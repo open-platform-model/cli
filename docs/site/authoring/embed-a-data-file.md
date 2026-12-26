@@ -44,6 +44,8 @@ This is CUE's own `embed` attribute, and OPM takes along each file that an attri
    }
    ```
 
+   On catalog 4, write `v1beta1` in the import line.
+
    `type=text` gives the file as one string. Leave it out for a `.json`, `.yaml` or `.toml` file whose fields you want to use in CUE.
 
 4. To embed several files at once, use `glob`. The result has one field for each file, and the field name is the path as the pattern matches it:

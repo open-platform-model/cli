@@ -695,4 +695,4 @@ The seed of `opm controller install` SHALL resolve catalog 4 and catalog 5 each 
 #### Scenario: Prerelease mode is per major
 
 - **WHEN** install runs with `--catalog-prerelease`
-- **THEN** each major SHALL resolve to its newest prerelease, and a major with none SHALL be left out
+- **THEN** each major SHALL resolve to its newest prerelease, and a major with none to its newest release
