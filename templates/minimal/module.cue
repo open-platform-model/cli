@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	m "opmodel.dev/core@v1"
-	bp "opmodel.dev/catalogs/opm/blueprints/v1beta1"
-	res "opmodel.dev/catalogs/opm/resources/v1beta1"
+	bp "opmodel.dev/catalogs/opm/blueprints/v1beta2"
+	res "opmodel.dev/catalogs/opm/resources/v1beta2"
 
 	id "opmodel.dev/templates/minimal/identity"
 )

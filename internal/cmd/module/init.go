@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"cuelang.org/go/mod/modfile"
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -296,8 +297,27 @@ func runScaffold(c *cobra.Command, cfg *config.GlobalConfig, newPath, templateRe
 		entries = append(entries, output.FileEntry{Path: "  " + f})
 	}
 	output.Print(output.RenderFileTree(entries, 30))
+	if usesCatalog5(result.Dir) {
+		output.Println(fmt.Sprintf("\nThis module uses catalog 5 (%s): the Platform of your cluster must have it.", config.Catalog5Path))
+	}
 	output.Println(fmt.Sprintf("\nValidate it:  opm module vet %s", result.Dir))
 	return nil
+}
+
+// usesCatalog5 reports whether the scaffold in dir depends on catalog 5. It
+// reads the scaffold, so a template of another catalog says nothing.
+func usesCatalog5(dir string) bool {
+	name := filepath.Join(dir, "cue.mod", "module.cue")
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return false
+	}
+	mf, err := modfile.Parse(data, name)
+	if err != nil {
+		return false
+	}
+	_, ok := mf.Deps[config.Catalog5Path]
+	return ok
 }
 
 // runRepair is the adopt-and-repair path (enhancement 0011): detect, show every file to

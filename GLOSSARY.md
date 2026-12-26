@@ -42,7 +42,7 @@ A published CUE module that defines contracts. `opmodel.dev/catalogs/` is the fi
 _Avoid_: library, registry, repository
 
 **Template**:
-An official starter module published under `opmodel.dev/templates/` (`minimal`, `standard`, `advanced`) that `opm module init` fetches and re-identifies into a new tree.
+An official starter module published under `opmodel.dev/templates/` (`minimal`, `standard`, `advanced`) that `opm module init` fetches and re-identifies into a new tree. Module major 2 of the templates is built on catalog 5, major 1 on catalog 4.
 _Avoid_: scaffold (that is the engine), boilerplate, example
 
 **Identity package**:

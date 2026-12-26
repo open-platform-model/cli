@@ -105,6 +105,9 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		return nil, err
 	}
 	env.skipUnprovided = opts.SkipUnprovided
+	env.keepDeps(deps, platform.DepsModule, func() (*platform.ModuleDeps, error) {
+		return moduleDepsOf(mod.Source, src.moduleRoot)
+	})
 
 	// A local module directory is the main module, so render provenance is
 	// local (enhancement 0006), and the directory is the module context (enhancement 0010): a

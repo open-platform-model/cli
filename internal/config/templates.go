@@ -66,10 +66,14 @@ config: {
 }
 `, DefaultRegistry)
 
-// DefaultCatalogPath is the major-suffixed CUE module path of the
-// first-party catalog. `opm controller install` resolves a published
-// version of it when it seeds a cluster Platform.
-const DefaultCatalogPath = "opmodel.dev/catalogs/opm@v4"
+// DefaultCatalogPath and Catalog5Path are the major-suffixed CUE module
+// paths of the two majors of the first-party catalog. `opm controller
+// install` resolves a published version of each when it seeds a cluster
+// Platform: existing modules are on catalog 4, new modules on catalog 5.
+const (
+	DefaultCatalogPath = "opmodel.dev/catalogs/opm@v4"
+	Catalog5Path       = "opmodel.dev/catalogs/opm@v5"
+)
 
 // DefaultCorePath is the major-qualified module path of the core schema,
 // the import an instance package names core by.

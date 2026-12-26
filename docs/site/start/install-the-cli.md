@@ -178,6 +178,16 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.6.0
+
+**`opm module init` now makes a module on catalog 5.** If your cluster has a `Platform`, it must have `opmodel.dev/catalogs/opm@v5` before you apply such a module. To add it, use `opm` and the controller 1.5.0 or newer and read [Move to catalog 5](/docs/authoring/move-to-catalog-5/). When a `Platform` does not have the catalog major that a module uses, `opm` refuses the module and prints a hint with the command that adds it. A cluster without a `Platform` needs nothing: each module brings its own catalog. An existing `Platform` does not change at an upgrade. To stay on catalog 4, name the older template: `opm module init <module-path> standard@v1`. Your existing modules do not change.
+
+**Copy catalog 5 to your mirrors first.** If your machine reads a mirror, copy the templates 2.0.0 and catalog 5.0.0 to it, or use `standard@v1`. Without them, `opm module init` finds no template. If the controller reads another registry than `opm`, that registry needs catalog 5.0.0 before the `Platform` names it: a `Platform` with a catalog that cannot be fetched does not build, and then modules on catalog 4 do not render either.
+
+**An older `opm` can get the new template.** `opm` 1.5 and older with the full path of a template and no version, `--from opmodel.dev/templates/standard`, takes the template on catalog 5. Add `@v1` to the path for catalog 4.
+
+**`opm controller install` gives a new cluster both catalogs.** A cluster that already has a `Platform` keeps it as it is. With `--catalog-prerelease`, the command takes the newest prerelease of each catalog, and the newest release of a catalog that has none. Check a script that expects one entry in the `Platform`.
+
 ### 1.5.0
 
 **`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. After a cluster has controller 1.5.0, an `opm` older than 1.5 stops before each apply to it with "upgrade the CLI before applying against this cluster". So upgrade `opm` for every person and every script that applies to that cluster. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.

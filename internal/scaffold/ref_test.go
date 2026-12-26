@@ -19,7 +19,7 @@ func TestParseTemplateRef(t *testing.T) {
 		{
 			name: "bare official word takes the table's default major",
 			ref:  "standard",
-			want: TemplateRef{Base: "opmodel.dev/templates/standard", Major: "v1", Shortcut: true},
+			want: TemplateRef{Base: "opmodel.dev/templates/standard", Major: "v2", Shortcut: true},
 		},
 		{
 			name: "bare unknown word expands unconstrained — the typo fails at resolution, inside the segment",
@@ -96,7 +96,7 @@ func TestParseTemplateRef(t *testing.T) {
 func TestLookupPath(t *testing.T) {
 	ref, err := ParseTemplateRef("standard")
 	require.NoError(t, err)
-	assert.Equal(t, "opmodel.dev/templates/standard@v1", ref.LookupPath())
+	assert.Equal(t, "opmodel.dev/templates/standard@v2", ref.LookupPath())
 
 	ref, err = ParseTemplateRef("standrad")
 	require.NoError(t, err)

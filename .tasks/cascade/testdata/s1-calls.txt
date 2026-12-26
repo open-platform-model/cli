@@ -1,6 +1,8 @@
 check-files --repo-root .
 hold opmodel.dev/core@v1 --repo-root .
 newest cue opmodel.dev/catalogs/opm@v4 --current V --repo-root .
+newest cue opmodel.dev/catalogs/opm@v5 --current V --repo-root .
 newest cue opmodel.dev/modules/opm_controller@v1 --current V --repo-root .
 newest go github.com/open-platform-model/library --current V --repo-root .
 pin-of opmodel.dev/catalogs/opm@v4 V opmodel.dev/core@v1
+pin-of opmodel.dev/catalogs/opm@v5 V opmodel.dev/core@v1

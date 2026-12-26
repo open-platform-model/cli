@@ -14,6 +14,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/inventory"
 )
 
@@ -111,11 +112,13 @@ func TestClusterPlatformGetterFor_ForbiddenIsFallback(t *testing.T) {
 	assert.Contains(t, unavailable, "RBAC")
 }
 
-func TestEnsureClusterPlatformForCatalog_CreatesWhenAbsent(t *testing.T) {
+func TestEnsureClusterPlatform_CreatesWhenAbsent(t *testing.T) {
 	dyn := newFakeDynamic()
 
-	require.NoError(t, EnsureClusterPlatformForCatalog(context.Background(), dyn,
-		DefaultCatalogPath, "2.0.0-alpha.3"))
+	require.NoError(t, EnsureClusterPlatform(context.Background(), dyn, Seed{Entries: []Entry{
+		{Path: DefaultCatalogPath, Version: "2.0.0-alpha.3", Enable: true},
+		{Path: config.Catalog5Path, Version: "5.0.0", Enable: true},
+	}}))
 
 	created, err := dyn.Resource(inventory.PlatformGVR).Get(context.Background(),
 		inventory.PlatformSingletonName, metav1.GetOptions{})
@@ -132,6 +135,10 @@ func TestEnsureClusterPlatformForCatalog_CreatesWhenAbsent(t *testing.T) {
 		"spec", "registry", DefaultCatalogPath, "version")
 	require.NoError(t, err)
 	assert.Equal(t, "2.0.0-alpha.3", version, "the resolved version is what gets pinned")
+	version5, _, err := unstructured.NestedString(created.Object,
+		"spec", "registry", config.Catalog5Path, "version")
+	require.NoError(t, err)
+	assert.Equal(t, "5.0.0", version5, "catalog 5 is seeded beside catalog 4")
 
 	// The wire spec keeps the name in metadata only.
 	spec, _, err := unstructured.NestedMap(created.Object, "spec")
@@ -140,7 +147,7 @@ func TestEnsureClusterPlatformForCatalog_CreatesWhenAbsent(t *testing.T) {
 	assert.False(t, hasName, "spec must not carry a name field")
 }
 
-func TestEnsureClusterPlatformForCatalog_ExistingPlatformIsUntouched(t *testing.T) {
+func TestEnsureClusterPlatform_ExistingPlatformIsUntouched(t *testing.T) {
 	existing := clusterPlatformObj(map[string]any{
 		"type": "kubernetes",
 		"registry": map[string]any{
@@ -149,8 +156,7 @@ func TestEnsureClusterPlatformForCatalog_ExistingPlatformIsUntouched(t *testing.
 	})
 	dyn := newFakeDynamic(existing)
 
-	require.NoError(t, EnsureClusterPlatformForCatalog(context.Background(), dyn,
-		DefaultCatalogPath, "2.0.0-alpha.3"))
+	require.NoError(t, EnsureClusterPlatform(context.Background(), dyn, oneEntry("2.0.0-alpha.3")))
 
 	after, err := dyn.Resource(inventory.PlatformGVR).Get(context.Background(),
 		inventory.PlatformSingletonName, metav1.GetOptions{})
@@ -162,7 +168,7 @@ func TestEnsureClusterPlatformForCatalog_ExistingPlatformIsUntouched(t *testing.
 		"install must never rewrite the catalog pin of an existing Platform")
 }
 
-func TestEnsureClusterPlatformForCatalog_ForbiddenDegradesToWarning(t *testing.T) {
+func TestEnsureClusterPlatform_ForbiddenDegradesToWarning(t *testing.T) {
 	dyn := newFakeDynamic()
 	dyn.PrependReactor("create", "platforms", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(
@@ -170,19 +176,22 @@ func TestEnsureClusterPlatformForCatalog_ForbiddenDegradesToWarning(t *testing.T
 			inventory.PlatformSingletonName, nil)
 	})
 
-	assert.NoError(t, EnsureClusterPlatformForCatalog(context.Background(), dyn,
-		DefaultCatalogPath, "2.0.0-alpha.3"),
+	assert.NoError(t, EnsureClusterPlatform(context.Background(), dyn, oneEntry("2.0.0-alpha.3")),
 		"an RBAC-denied create must not fail an otherwise successful install")
 }
 
-func TestEnsureClusterPlatformForCatalog_UnexpectedErrorPropagates(t *testing.T) {
+func TestEnsureClusterPlatform_UnexpectedErrorPropagates(t *testing.T) {
 	dyn := newFakeDynamic()
 	dyn.PrependReactor("create", "platforms", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewInternalError(assert.AnError)
 	})
 
-	err := EnsureClusterPlatformForCatalog(context.Background(), dyn,
-		DefaultCatalogPath, "2.0.0-alpha.3")
+	err := EnsureClusterPlatform(context.Background(), dyn, oneEntry("2.0.0-alpha.3"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating cluster Platform")
+}
+
+// oneEntry is a seed of catalog 4 alone.
+func oneEntry(version string) Seed {
+	return Seed{Entries: []Entry{{Path: DefaultCatalogPath, Version: version, Enable: true}}}
 }

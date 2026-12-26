@@ -14,14 +14,14 @@ weight: 27
 ```text
 ERRO render failed: 1 issue
 
-components.db: needs the trait "opmodel.dev/catalogs/opm/traits/backup@v1alpha1" of the catalog "opmodel.dev/catalogs/opm@v4", and nothing on this platform provides it
+components.db: needs the trait "opmodel.dev/catalogs/opm/traits/backup@v1alpha2" of the catalog "opmodel.dev/catalogs/opm@v5", and nothing on this platform provides it
 
 Hint: a provider-fulfilled contract has no provider on this platform: install one, pass --platform <dir> with a platform that carries one, or pass --skip-unprovided to render the rest
 ```
 
 ## What it means
 
-<!-- Two sentences at most. A provider-fulfilled contract (`fulfilment: "provider"`, such as the `backup` trait of opmodel.dev/catalogs/opm@v4) is implemented by a platform's provider, never by the catalog that defines it, so it renders only on a platform that carries one; a platform generated from a module's own deps never does, and a cluster without the OPM controller registers none. Link Publish a module for the deps platform. -->
+<!-- Two sentences at most. A provider-fulfilled contract (`fulfilment: "provider"`, such as the `backup` trait of opmodel.dev/catalogs/opm@v5; catalog 4 serves it as v1alpha1) is implemented by a platform's provider, never by the catalog that defines it, so it renders only on a platform that carries one; a platform generated from a module's own deps never does, and a cluster without the OPM controller registers none. Link Publish a module for the deps platform. -->
 
 ## Causes and fixes
 
@@ -34,7 +34,7 @@ Hint: a provider-fulfilled contract has no provider on this platform: install on
 <!-- Pass `--skip-unprovided` (bool, default false) to render everything else. Only demands the kernel marks unprovided are skipped: a catalog-fulfilled gap, a provider that exists but did not match, and an over-subscribed contract still refuse. A skipped trait produces nothing and its component renders every other object; a skipped resource drops its whole component, which is not reported as unmatched. Every skip is printed as a warning on standard error, so `build` output on standard output stays a clean manifest. A row the kernel reports same-base alternatives for appends "; implemented at: <keys>". Check against: cli/internal/workflow/render/skipped.go -->
 
 ```text
-WARN component "db": skipped provider-fulfilled trait "opmodel.dev/catalogs/opm/traits/backup@v1alpha1" (no provider on this platform)
+WARN component "db": skipped provider-fulfilled trait "opmodel.dev/catalogs/opm/traits/backup@v1alpha2" (no provider on this platform)
 WARN component "archive" not rendered: provider-fulfilled resource "example.dev/catalogs/k8up/resources/backup-store@v1alpha1" has no provider on this platform
 ```
 
@@ -43,7 +43,7 @@ WARN component "archive" not rendered: provider-fulfilled resource "example.dev/
 <!-- `opm instance apply` and `opm module apply` record every skip on the ModuleInstance as `module-instance.opmodel.dev/skipped-contracts`: sorted, deduplicated `<component>=<fqn>` pairs joined with commas. An apply that skips nothing, with or without the flag, removes it. It is information for whoever inspects the instance; no gate reads it. Check against: cli/internal/inventory/store.go (specAnnotations), cli/internal/workflow/apply/apply.go (SkippedContracts) -->
 
 ```text
-module-instance.opmodel.dev/skipped-contracts: db=opmodel.dev/catalogs/opm/traits/backup@v1alpha1
+module-instance.opmodel.dev/skipped-contracts: db=opmodel.dev/catalogs/opm/traits/backup@v1alpha2
 ```
 
 ### A controller-managed instance refuses the flag
