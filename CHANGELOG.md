@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/open-platform-model/cli/compare/v1.5.0...v1.6.0) (2026-12-26)
+
+
+### Features
+
+* **controller:** install the controller 1.6.0 ([#571](https://github.com/open-platform-model/cli/issues/571)) ([3d8a927](https://github.com/open-platform-model/cli/commit/3d8a9277fe2c1dc798a463caf77ac2b4befed978))
+* **controller:** start new clusters and new modules with catalog 5 ([#567](https://github.com/open-platform-model/cli/issues/567)) ([b30660a](https://github.com/open-platform-model/cli/commit/b30660a3f2ae122bded2f4393fe4f3e6caea6efe))
+
 ## [1.5.0](https://github.com/open-platform-model/cli/compare/v1.4.0...v1.5.0) (2026-12-26)
 
 
