@@ -14,10 +14,14 @@ import (
 
 // WriteManifests writes resources to the writer in the specified format.
 // Resources are sorted by weight for consistent output; none is written as an
-// empty list.
+// empty array in JSON and as nothing in YAML.
 func WriteManifests(resources []*unstructured.Unstructured, opts ManifestOptions) error {
 	if len(resources) == 0 {
-		// An empty list, which a script reads in both formats.
+		// JSON output is one array, so an empty one. YAML output is a stream of
+		// documents, and the empty stream holds nothing.
+		if opts.Format != FormatJSON {
+			return nil
+		}
 		if _, err := fmt.Fprintln(opts.Writer, "[]"); err != nil {
 			return fmt.Errorf("writing the empty list: %w", err)
 		}

@@ -202,4 +202,4 @@ With `-o json` or `-o yaml`, a command that prints a list SHALL print an empty l
 #### Scenario: A render of nothing
 
 - **WHEN** `instance build` or `module build` renders no resource
-- **THEN** standard output is `[]`
+- **THEN** standard output is `[]` with `-o json`, and empty in the YAML stream

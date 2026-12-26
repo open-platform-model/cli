@@ -8,11 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A render of nothing is an empty list, not an empty output.
+// A render of nothing is an empty array in JSON, and nothing in the YAML
+// stream, so that the stream stays readable between others.
 func TestWriteManifests_Empty(t *testing.T) {
-	for _, format := range []Format{FormatJSON, FormatYAML} {
+	for format, want := range map[Format]string{FormatJSON: "[]\n", FormatYAML: ""} {
 		var buf bytes.Buffer
 		require.NoError(t, WriteManifests(nil, ManifestOptions{Format: format, Writer: &buf}))
-		assert.Equal(t, "[]\n", buf.String(), string(format))
+		assert.Equal(t, want, buf.String(), string(format))
 	}
 }
