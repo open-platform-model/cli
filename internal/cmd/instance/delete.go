@@ -103,10 +103,13 @@ nothing. After the cleanup, only resources that are gone are counted as pruned;
 each other one is listed.
 
 After spec.owner was set to cli, an apply that the controller began before the
-change may still be adding objects. Delete therefore waits, when a controller
-runs, until the controller has acknowledged the change, and only then reads the
-list of objects. For an instance the controller had taken over it waits up to
---timeout and then deletes nothing; for any other it waits 10 seconds at most.
+change may still be adding objects. Delete therefore waits, when the
+controller's Deployment runs, until the controller has acknowledged the change,
+and only then reads the list of objects. Without that Deployment it does not
+wait. For an instance the controller had taken over it waits up to --timeout and
+then deletes nothing; for any other it waits 10 seconds at most. When you may
+not read the Deployment, it waits 15 seconds at most, then warns and deletes by
+the recorded list. --timeout shortens each of these waits.
 
 Deleting an instance that deploys the controller (the instance opm-controller in
 opm-system, any instance of the controller module, or one whose
@@ -285,7 +288,8 @@ func awaitHandover(ctx context.Context, k8sClient *kubernetes.Client, rsf *cmdut
 		instanceLog.Info("waiting for the controller to see that it no longer applies this instance")
 	})
 	if err != nil {
-		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		// A failed read exits by its cause, as it does without a wait.
+		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 	if warning != "" {
 		instanceLog.Warn(warning)

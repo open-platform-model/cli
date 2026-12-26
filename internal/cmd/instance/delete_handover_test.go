@@ -2,12 +2,14 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
@@ -134,6 +136,114 @@ func TestDelete_HandoverDoesNotBlock(t *testing.T) {
 			} else {
 				assert.NotContains(t, out, "waiting for the controller to see")
 			}
+		})
+	}
+}
+
+// A controller that was removed leaves its stamp on the Platform and its
+// finalizer on the instance: nothing applies, and delete does not wait.
+func TestDelete_RemovedControllerIsNotWaitedFor(t *testing.T) {
+	platform := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": inventory.PlatformGVR.GroupVersion().String(), "kind": "Platform",
+		"metadata": map[string]any{"name": inventory.PlatformSingletonName},
+		"status":   map[string]any{"controllerVersion": "v1.3.0"},
+	}}
+
+	out, deleted, err := handoverDelete(t, deleteFlags{Timeout: time.Minute}, nil, 0,
+		handedOver(t, "ReconciliationSucceeded", 1, true, "first"), ownedConfigMap("first"), platform)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"first"}, deleted)
+	assert.NotContains(t, out, "waiting for the controller to see")
+}
+
+// A caller who may not read the controller's Deployment waits a bounded time,
+// then goes on and says what was not known; a shorter --timeout bounds it.
+func TestDelete_UnseenControllerWaitsABoundedTime(t *testing.T) {
+	blind, grace := inventory.HandoverBlindWait, inventory.HandoverGrace
+	inventory.HandoverBlindWait, inventory.HandoverGrace = 300*time.Millisecond, time.Minute
+	t.Cleanup(func() { inventory.HandoverBlindWait, inventory.HandoverGrace = blind, grace })
+
+	for name, tc := range map[string]struct {
+		finalizer bool
+		timeout   time.Duration
+		says      string
+	}{
+		"taken over":                   {finalizer: true, timeout: time.Hour, says: "could not see whether a controller runs"},
+		"never taken over, --timeout":  {timeout: 300 * time.Millisecond, says: "not acknowledged within 300ms"},
+		"taken over, --timeout sooner": {finalizer: true, timeout: 200 * time.Millisecond, says: "within 200ms"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, fake := fakeClusterClient(handedOver(t, "ReconciliationSucceeded", 1, tc.finalizer, "first"), ownedConfigMap("first"))
+			fake.PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, forbiddenRead("deployments", "opm-controller-manager")
+			})
+
+			var err error
+			start := time.Now()
+			out := captureOutput(t, func() {
+				err = confirmAndDelete(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+					deleteFlags{SkipConfirm: true, Timeout: tc.timeout}, strings.NewReader(""), output.InstanceLogger("demo"))
+			})
+
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.says)
+			assert.Less(t, time.Since(start), 10*time.Second)
+		})
+	}
+}
+
+// The refusal of a silent controller names both ways out.
+func TestDelete_SilentControllerNamesBothWaysOut(t *testing.T) {
+	_, deleted, err := handoverDelete(t, deleteFlags{Timeout: 300 * time.Millisecond}, nil, 0,
+		append(runningControllerObjects(), handedOver(t, "Progressing", 1, true, "first"), ownedConfigMap("first"))...)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "kubectl -n opm-system scale deploy opm-controller-manager --replicas=0")
+	assert.Contains(t, err.Error(), `kubectl patch moduleinstance demo -n apps --type=merge -p '{"metadata":{"finalizers":null}}'`)
+	assert.Empty(t, deleted)
+}
+
+// A read that fails during the wait is no answer: it is tried again, and when
+// it goes on failing nothing is deleted on the old list.
+func TestDelete_FailedReadDuringTheWait(t *testing.T) {
+	for name, failures := range map[string]int{"once": 1, "until the end": 1000} {
+		t.Run(name, func(t *testing.T) {
+			before := handedOver(t, "Progressing", 1, true, "first")
+			after := handedOver(t, "ManagedExternally", 2, true, "first", "second")
+			client, fake := fakeClusterClient(append(runningControllerObjects(), after, ownedConfigMap("first"), ownedConfigMap("second"))...)
+			reads := 0
+			fake.PrependReactor("get", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+				reads++
+				switch {
+				case reads == 1:
+					return true, before.DeepCopy(), nil
+				case reads <= 1+failures:
+					return true, nil, apierrors.NewInternalError(errors.New("etcd leader changed"))
+				}
+				return false, nil, nil
+			})
+
+			var err error
+			captureOutput(t, func() {
+				err = confirmAndDelete(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+					deleteFlags{SkipConfirm: true, Timeout: time.Second}, strings.NewReader(""), output.InstanceLogger("demo"))
+			})
+
+			var deleted []string
+			for _, a := range fake.Actions() {
+				if del, ok := a.(k8stesting.DeleteAction); ok && a.GetResource().Resource == "configmaps" {
+					deleted = append(deleted, del.GetName())
+				}
+			}
+			if failures == 1 {
+				require.NoError(t, err)
+				assert.ElementsMatch(t, []string{"first", "second"}, deleted)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "nothing was deleted")
+			assert.Empty(t, deleted)
 		})
 	}
 }

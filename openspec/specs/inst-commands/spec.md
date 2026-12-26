@@ -364,7 +364,7 @@ For a resource that exists, `opm instance diff` SHALL compare the live object wi
 
 ### Requirement: Delete waits for the controller to let go
 
-Before it reads the list of objects of a CLI-owned instance, `instance delete` SHALL wait, when a controller runs, until the `Ready` condition has the reason `ManagedExternally` at the present generation.
+Before it reads the list of objects of a CLI-owned instance, `instance delete` SHALL wait, while the controller Deployment runs, until `Ready` has reason `ManagedExternally` at the present generation. No wait SHALL exceed `--timeout`.
 
 #### Scenario: Right after a change of owner
 
@@ -378,10 +378,20 @@ Before it reads the list of objects of a CLI-owned instance, `instance delete` S
 
 #### Scenario: No controller
 
-- **WHEN** no controller runs in the cluster
+- **WHEN** there is no controller Deployment, or it asks for no replica
 - **THEN** delete does not wait
 
 #### Scenario: An instance the controller never took over
 
 - **WHEN** no acknowledgement comes within 10 seconds
 - **THEN** delete warns and goes on
+
+#### Scenario: A Deployment that may not be read
+
+- **WHEN** the caller may not read the controller Deployment and no acknowledgement comes within 15 seconds
+- **THEN** delete warns what was not known and goes on
+
+#### Scenario: A read that fails during the wait
+
+- **WHEN** a read of the instance fails during the wait
+- **THEN** it is tried again, and delete deletes nothing when it cannot be read by the end

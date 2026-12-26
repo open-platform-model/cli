@@ -63,8 +63,8 @@ Applying the instance again takes them back. To delete a claim and its data:
 To delete claims together with an instance, pass --delete-data.
 `
 
-// The deployments, the Platform and the first read of the record answer
-// whether a controller may still be applying the instance.
+// The first read of the record and the deployments answer whether a
+// controller may still be applying the instance.
 var noWaitRequests = []string{
 	"get configmaps",
 	"get configmaps",
@@ -73,7 +73,6 @@ var noWaitRequests = []string{
 	"get moduleinstances",
 	"get moduleinstances",
 	"get persistentvolumeclaims",
-	"get platforms",
 	"get transformerregistrations",
 	"list modulepackages",
 	"delete configmaps",
