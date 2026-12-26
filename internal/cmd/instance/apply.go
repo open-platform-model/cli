@@ -69,6 +69,11 @@ On a controller-managed instance with spec.prune, apply also refuses --no-prune
 what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
 
+Apply is also refused with exit code 2, before anything is written, when a
+StatefulSet of the new version would mount another disk than the one that holds
+its data, so that the app would start empty. The message names both claims and
+what to do. No flag lifts it, and --dry-run shows the same.
+
 Apply is refused with exit code 2 when a ModulePackage in the namespace installs
 the same instance already.
 

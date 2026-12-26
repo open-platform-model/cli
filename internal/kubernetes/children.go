@@ -149,7 +149,7 @@ func discoverPodsOwnedBy(ctx context.Context, client *Client, namespace string, 
 			continue
 		}
 		podU := &unstructured.Unstructured{}
-		podU.SetKind("Pod")
+		podU.SetKind(kindPod)
 		podU.SetName(pod.Name)
 		podU.SetNamespace(pod.Namespace)
 		podU.SetUID(pod.UID)

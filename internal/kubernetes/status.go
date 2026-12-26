@@ -354,7 +354,7 @@ func formatStatusHeader(result *StatusResult) string {
 	sb.WriteString(")\n")
 	writeControllerVerdict(&sb, result.Controller)
 	if result.LastApplyUnfinished {
-		fmt.Fprintf(&sb, "Reason:     %s\n", UnfinishedApply)
+		fmt.Fprintf(&sb, "Reason:     %s\n", UnfinishedApply(result.Namespace, result.InstanceName))
 	}
 	switch {
 	case result.Controller != nil && result.Controller.NotRunning:

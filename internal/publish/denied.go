@@ -92,3 +92,18 @@ func ReadFailure(op, host string, err error) error {
 	}
 	return &ConnectivityError{Op: op, Err: err}
 }
+
+// RefusesListing reports whether the registry of modulePath refuses the
+// caller's credentials (401) or its access (403) when it is listed. It says
+// which of several registries to log in to after a fetch was refused.
+func RefusesListing(ctx context.Context, registry, modulePath string) bool {
+	if ProbeListing(ctx, registry, modulePath).Refused {
+		return true
+	}
+	resolver, err := modconfig.NewResolver(&modconfig.Config{CUERegistry: registry})
+	if err != nil {
+		return false
+	}
+	_, err = modregistry.NewClientWithResolver(resolver).ModuleVersions(ctx, modulePath)
+	return err != nil && cuemod.IsUnauthorized(err)
+}

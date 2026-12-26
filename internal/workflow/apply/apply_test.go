@@ -41,7 +41,7 @@ func TestNextRevision(t *testing.T) {
 
 func TestGuardEmptyRender(t *testing.T) {
 	instanceLog := output.InstanceLogger("test")
-	err := GuardEmptyRender(0, []k8sinventory.Entry{{Kind: "ConfigMap"}}, false, instanceLog)
+	err := GuardEmptyRender(0, []k8sinventory.Entry{{Kind: "ConfigMap"}}, false, false, instanceLog)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "render produced 0 resources")
 }

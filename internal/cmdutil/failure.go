@@ -79,11 +79,8 @@ func FetchFailure(ctx context.Context, cfg *config.GlobalConfig, err error, modu
 		if cuemod.IsRateLimited(err) {
 			return &opmexit.ExitError{Code: opmexit.ExitConnectivityError, Err: fmt.Errorf("%s: %w", rateLimited, err)}
 		}
-		if len(named) == 0 {
-			named = modules
-		}
 		return &opmexit.ExitError{Code: opmexit.ExitPermissionDenied, Err: fmt.Errorf("the registry refused the credentials: %w\n  %s",
-			err, config.RegistryLoginHint(oneHost(cfg, named)))}
+			err, config.RegistryLoginHint(refusingHosts(ctx, cfg, fetchErr.Coordinate, named, modules)...))}
 	case liberrors.FetchNotFound:
 		if denied := DeniedError(ctx, cfg, err, named...); denied != nil {
 			return denied
@@ -157,22 +154,41 @@ func inPath(c byte) bool {
 		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
-// oneHost is the registry host all of modules are routed to, "" when they
-// name none or several.
-func oneHost(cfg *config.GlobalConfig, modules []string) string {
+// refusingHosts is the registry hosts to log in to after a refused fetch: the
+// host of the module that failed where the failure names it, else that of the
+// dependency whose registry refuses to be listed, else every host the
+// dependencies are routed to.
+func refusingHosts(ctx context.Context, cfg *config.GlobalConfig, coordinate string, named, modules []string) []string {
 	if cfg == nil {
-		return ""
+		return nil
 	}
+	if coordinate != "" {
+		named = []string{coordinate}
+	}
+	if hosts := hostsOf(cfg, named); len(hosts) == 1 {
+		return hosts
+	}
+	all := hostsOf(cfg, modules)
+	if len(all) < 2 {
+		return all
+	}
+	for _, path := range modules {
+		if publish.RefusesListing(ctx, cfg.Registry, path) {
+			return []string{publish.RegistryHost(cfg.Registry, path)}
+		}
+	}
+	return all
+}
+
+// hostsOf is the registry hosts modules are routed to, each once.
+func hostsOf(cfg *config.GlobalConfig, modules []string) []string {
 	var hosts []string
 	for _, path := range modules {
 		if h := publish.RegistryHost(cfg.Registry, path); h != "" && !slices.Contains(hosts, h) {
 			hosts = append(hosts, h)
 		}
 	}
-	if len(hosts) != 1 {
-		return ""
-	}
-	return hosts[0]
+	return hosts
 }
 
 // Dependencies lists the module paths the cue.mod/module.cue at or above dir

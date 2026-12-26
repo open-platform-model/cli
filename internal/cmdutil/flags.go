@@ -92,7 +92,7 @@ func (f *InstanceSelectorFlags) Validate() error {
 		return fmt.Errorf("--instance-name and --instance-id are mutually exclusive")
 	}
 	if f.InstanceName == "" && f.InstanceID == "" {
-		return fmt.Errorf("either --instance-name or --instance-id is required")
+		return fmt.Errorf("no instance named: pass its name, its identity UUID or the path of its instance file")
 	}
 	return nil
 }

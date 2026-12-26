@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/lifecycle"
@@ -108,6 +109,9 @@ func RunDeletion(ctx context.Context, client *Client, plan lifecycle.DeletionPla
 		}
 		for _, o := range next.Outcomes[len(run.State.Outcomes):] {
 			res := stepResult(steps[o.Step].Entry, o, last, lastErr, lastUID)
+			if p.released[entryObject(res.Entry)] && res.Outcome.Result == lifecycle.ResultSkipped {
+				res.Outcome.Message = releasedClaim(res.Entry)
+			}
 			run.Steps = append(run.Steps, res)
 			if opts.OnStep != nil {
 				opts.OnStep(res)
@@ -179,6 +183,8 @@ type performer struct {
 	// discoveryErr is the first failed discovery request, kept when
 	// opts.StopOnDiscoveryFailure is set.
 	discoveryErr error
+	// released are the claims that were read without the instance label.
+	released map[ownership.Object]bool
 }
 
 // read returns the live object of entry; a NotFound error when it is gone.
@@ -203,7 +209,32 @@ func (p *performer) read(ctx context.Context, entry k8sinventory.Entry) (*unstru
 	for _, also := range p.opts.AlsoOwners {
 		AsOwnedBy(live, also, p.owner)
 	}
+	if releasedByUser(live) {
+		if p.released == nil {
+			p.released = map[ownership.Object]bool{}
+		}
+		p.released[entryObject(entry)] = true
+		// Judged as an object OPM does not manage: it is never deleted, and
+		// leaves the record.
+		labels := live.GetLabels()
+		delete(labels, opmlabels.ManagedBy)
+		live.SetLabels(labels)
+	}
 	return live, nil
+}
+
+// releasedByUser reports a PersistentVolumeClaim the user took the instance
+// label off, which is how a user keeps a claim, and its data, out of what the
+// instance removes. The label rule is the library's, shared with the
+// controller.
+func releasedByUser(live *unstructured.Unstructured) bool {
+	return IsDataClaim(live.GroupVersionKind().Group, live.GetKind()) && disks.Released(live.GetLabels())
+}
+
+// releasedClaim is why such a claim is left in place.
+func releasedClaim(e k8sinventory.Entry) string {
+	return fmt.Sprintf("%s %s/%s no longer has the label %s, so it is not this instance's; left in place",
+		e.Kind, e.Namespace, e.Name, opmlabels.ModuleInstanceName)
 }
 
 // AsOwnedBy rewrites, on a live object read for judgement only, the identity

@@ -78,6 +78,11 @@ it as a provider until the controller installs the instance. When a
 registration of the instance serves the platform already, apply refuses with
 exit code 2 and writes nothing. No flag lifts the refusal.
 
+Apply is refused with exit code 2, before anything is written, when a
+StatefulSet of the new version would mount another disk than the one that holds
+its data, so that the app would start empty. The message names both claims and
+what to do. No flag lifts it, and --dry-run shows the same.
+
 Before the first write, apply sends every object to the cluster as a
 server-side dry run. When the cluster refuses one, apply stops with exit code 1
 and writes nothing. A finished one-time task (Job) of the instance that changed

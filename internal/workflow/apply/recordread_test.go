@@ -53,6 +53,8 @@ func newApplyCluster(objs ...*unstructured.Unstructured) *applyCluster {
 			inventory.TransformerRegistrationGVR: "TransformerRegistrationList",
 			crdGVR:                               "CustomResourceDefinitionList",
 			configMapGVR:                         "ConfigMapList",
+			statefulSetGVR:                       "StatefulSetList",
+			claimGVR:                             "PersistentVolumeClaimList",
 		}, runtimeObjs...)
 	// The plain tracker cannot serve server-side apply.
 	dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {

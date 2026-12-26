@@ -237,9 +237,13 @@ func displayVersions(versions []string) string {
 // loginHost is the host of a route ("host/repository"), in the form
 // `opm registry login` takes, or "" for a route that names no single host.
 func loginHost(route string) string {
-	host, _, _ := strings.Cut(route, "/")
+	host, path, _ := strings.Cut(route, "/")
 	if strings.ContainsAny(host, "=,") {
 		return ""
+	}
+	// The suffix stands at the end of the route, after a repository prefix.
+	if strings.HasSuffix(path, "+insecure") {
+		host += "+insecure"
 	}
 	return host
 }

@@ -3,6 +3,7 @@ package instance
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/cli/internal/workflow/query"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -100,15 +102,41 @@ func runInstanceList(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, namespaceFl
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("listing instances: %w", err)}
 	}
 
+	return showInstanceList(ctx, k8sClient, inventories, outputFormat, k8sConfig.Namespace.Value, allNamespaces)
+}
+
+// notePackages says which apps a ModulePackage installs: they have no
+// ModuleInstance, so the list does not hold them.
+func notePackages(ctx context.Context, client *kubernetes.Client, namespace string, allNamespaces bool) {
+	if allNamespaces {
+		namespace = ""
+	}
+	if packages := inventory.PackageNames(ctx, client, namespace); len(packages) > 0 {
+		output.Info(fmt.Sprintf("not listed: apps that a ModulePackage installs from a Flux source (%s); see: kubectl get modulepackage -A",
+			strings.Join(packages, ", ")))
+	}
+}
+
+// showInstanceList prints the listed instances. An empty result is a sentence
+// in a table, and an empty list in json and yaml, which a script reads.
+func showInstanceList(ctx context.Context, client *kubernetes.Client, inventories []*inventory.Record, format output.Format,
+	namespace string, allNamespaces bool,
+) error {
+	if format == output.FormatTable || format == output.FormatWide {
+		defer notePackages(ctx, client, namespace, allNamespaces)
+	}
 	if len(inventories) == 0 {
-		if allNamespaces {
+		switch {
+		case format == output.FormatJSON || format == output.FormatYAML:
+			return query.RenderInstanceListOutput([]query.InstanceSummary{}, format, allNamespaces)
+		case allNamespaces:
 			output.Println("No instances found")
-		} else {
-			output.Println(fmt.Sprintf("No instances found in namespace %q", k8sConfig.Namespace.Value))
+		default:
+			output.Println(fmt.Sprintf("No instances found in namespace %q", namespace))
 		}
 		return nil
 	}
 
-	summaries := query.EvaluateInstanceHealth(ctx, k8sClient, inventories, instanceListConcurrency, false)
-	return query.RenderInstanceListOutput(summaries, outputFormat, allNamespaces)
+	summaries := query.EvaluateInstanceHealth(ctx, client, inventories, instanceListConcurrency, false)
+	return query.RenderInstanceListOutput(summaries, format, allNamespaces)
 }

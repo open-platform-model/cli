@@ -130,6 +130,18 @@ func (p partialApply) interrupted(ctx context.Context, total int, cause error) e
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 }
 
+// canceled reports whether a signal, or the caller, canceled the apply. A
+// deadline that ran out is not a cancel.
+func canceled(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
+
+// interrupted ends an apply that was canceled after its objects were sent;
+// what says how far it got.
+func interrupted(instanceLog *log.Logger, what string) error {
+	err := fmt.Errorf("apply interrupted: %s", what)
+	instanceLog.Error(err.Error())
+	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+}
+
 // entriesWithout is entries without the objects the guard let go: they are
 // another instance's now.
 func entriesWithout(entries []k8sinventory.Entry, letGo []inventory.LetGo) []k8sinventory.Entry {
