@@ -35,7 +35,8 @@ cd "$(git rev-parse --show-toplevel)"
 LIB=github.com/open-platform-model/library
 MOD_PATH=opmodel.dev/modules/opm_controller # MOD adds the pinned major, in Phase A
 PIN=internal/controller/pin.go
-# The two majors of the opm catalog. A file pins one of them and stays on it.
+# The two majors of the opm catalog. Each moves within itself, also in a file
+# that pins both.
 CAT4=opmodel.dev/catalogs/opm@v4
 CAT5=opmodel.dev/catalogs/opm@v5
 CORE=opmodel.dev/core@v1
@@ -321,58 +322,75 @@ HOLD=""
 if [ "$RC" = 0 ]; then HOLD=$OUT; fi
 
 # The consistent set, per file (design.md D3; contract §5.2 rules 7 and 8).
+# CAT_KEY[d] holds the majors planned for a file; CAT_CUR and CAT_T are keyed
+# "file|major".
 declare -A CAT_KEY=() CAT_CUR=() CAT_T=() CORE_T=() MOVES=() FROZEN_KEYS=()
 plan_file() {
-  local d="$1" m="$1/cue.mod/module.cue" cat cc kc cand kt held=0 k
+  local d="$1" m="$1/cue.mod/module.cue" cat cc kc cand kt held=0 k top=""
+  local -a cats=()
   [ -f "$m" ] || die "\`$m\` does not exist"
-  # The major the file pins; a file with no catalog follows the templates'.
-  cat=$CAT5
-  if [ -n "$(cue_dep_v "$m" "$CAT4")" ]; then cat=$CAT4; fi
-  CAT_KEY[$d]=$cat
-  cc=$(cue_dep_v "$m" "$cat")
+  # The majors the file pins; a file with no catalog follows the templates'.
+  for cat in "$CAT4" "$CAT5"; do
+    if [ -n "$(cue_dep_v "$m" "$cat")" ]; then cats+=("$cat"); fi
+  done
+  if [ "${#cats[@]}" = 0 ]; then cats=("$CAT5"); fi
+  CAT_KEY[$d]=${cats[*]}
   kc=$(cue_dep_v "$m" "$CORE")
   [ -n "$kc" ] || die "\`$m\` pins no \`$CORE\`"
-  CAT_CUR[$d]=$cc
+  MOVES[$d]=""
 
-  # Catalog: up to T, never lowered, never past a freeze. A file without a
-  # catalog takes the representative's catalog after its move.
-  if [ -n "$cc" ]; then
-    cand=$cc
-    vcmp "$cc" "${TARGET[$cat]}"
-    if [ "$CMP" = -1 ] && ! frozen "$m" "$cat"; then cand=${TARGET[$cat]}; fi
-  else
-    cand=${CAT_T[$REP]}
-  fi
+  for cat in "${cats[@]}"; do
+    cc=$(cue_dep_v "$m" "$cat")
+    CAT_CUR["$d|$cat"]=$cc
 
-  # Core follows the catalog's own pin, under an in-date hold (contract §9.11).
-  pin_of "$cat" "$cand"
-  if [ -n "$HOLD" ]; then
-    vcmp "$X" "$HOLD"
-    if [ "$CMP" = 1 ] && [ -n "$cc" ] && [ "$cand" != "$cc" ]; then
-      warn "$cat" "catalog \`$cand\` needs core \`$X\`, above the hold \`$HOLD\`; catalog held too"
+    # Catalog: up to the target of its major, never lowered, never past a
+    # freeze. A file without a catalog takes the representative's catalog
+    # after its move.
+    if [ -n "$cc" ]; then
       cand=$cc
-      pin_of "$cat" "$cand"
+      vcmp "$cc" "${TARGET[$cat]}"
+      if [ "$CMP" = -1 ] && ! frozen "$m" "$cat"; then cand=${TARGET[$cat]}; fi
+    else
+      cand=${CAT_T["$REP|$cat"]}
+    fi
+
+    # Core follows the catalog's own pin, under an in-date hold (contract §9.11).
+    pin_of "$cat" "$cand"
+    if [ -n "$HOLD" ]; then
       vcmp "$X" "$HOLD"
+      if [ "$CMP" = 1 ] && [ -n "$cc" ] && [ "$cand" != "$cc" ]; then
+        warn "$cat" "catalog \`$cand\` needs core \`$X\`, above the hold \`$HOLD\`; catalog held too"
+        cand=$cc
+        pin_of "$cat" "$cand"
+        vcmp "$X" "$HOLD"
+      fi
+      if [ "$CMP" = 1 ]; then
+        warn "$CORE" "core \`$X\` that catalog \`$cand\` pins is above the hold \`$HOLD\`; core held"
+        held=1
+      fi
     fi
-    if [ "$CMP" = 1 ]; then
-      warn "$CORE" "core \`$X\` that catalog \`$cand\` pins is above the hold \`$HOLD\`; core held"
-      held=1
+    CAT_T["$d|$cat"]=$cand
+    if [ -n "$cc" ] && [ "$cand" != "$cc" ]; then MOVES[$d]+=" ${cat%@*}@$cand"; fi
+    # The file's core is the highest its catalogs pin.
+    if [ -z "$top" ]; then
+      top=$X
+    else
+      vcmp "$X" "$top"
+      if [ "$CMP" = 1 ]; then top=$X; fi
     fi
-  fi
+  done
+
   kt=$kc
   if [ "$held" = 0 ]; then
-    vcmp "$X" "$kc"
-    if [ "$CMP" = 1 ] && ! frozen "$m" "$CORE"; then kt=$X; fi
+    vcmp "$top" "$kc"
+    if [ "$CMP" = 1 ] && ! frozen "$m" "$CORE"; then kt=$top; fi
     if [ "$CMP" = -1 ]; then
-      warn "$CORE" "core \`$kc\` is ahead of the core \`$X\` that catalog \`$cand\` pins"
+      warn "$CORE" "core \`$kc\` is ahead of the core \`$top\` that catalog \`$cand\` pins"
     fi
   fi
-  CAT_T[$d]=$cand
   CORE_T[$d]=$kt
-
-  MOVES[$d]=""
-  if [ -n "$cc" ] && [ "$cand" != "$cc" ]; then MOVES[$d]+=" ${cat%@*}@$cand"; fi
   if [ "$kt" != "$kc" ]; then MOVES[$d]+=" ${CORE%@*}@$kt"; fi
+
   # Every key frozen for a file the task touches, for the check after tidy.
   if [ -n "${MOVES[$d]}" ]; then
     FROZEN_KEYS[$d]=""
@@ -384,15 +402,15 @@ plan_file() {
 for d in "${CUE_DIRS[@]}"; do plan_file "$d"; done
 
 KIND_CUR=$(kind_version)
-[ -n "$KIND_CUR" ] || die "\`$KIND\` has no version under \`$CAT\`"
+[ -n "$KIND_CUR" ] || die "\`$KIND\` has no version under \`$CAT4\`"
 # The kind file follows hack/platform's catalog up, never down (contract v1.1
 # clarification C8): a kind version above it stays, with a warning.
 KIND_T=""
-vcmp "v$KIND_CUR" "${CAT_T[hack/platform]}"
+vcmp "v$KIND_CUR" "${CAT_T["$REP4|$CAT4"]}"
 if [ "$CMP" = -1 ] && ! frozen "$KIND" "$CAT4"; then
-  KIND_T=${CAT_T[hack/platform]#v}
+  KIND_T=${CAT_T["$REP4|$CAT4"]#v}
 elif [ "$CMP" = 1 ]; then
-  warn "$CAT4" "\`$KIND\` \`$KIND_CUR\` is ahead of \`hack/platform\` \`${CAT_T[hack/platform]}\`; left as is"
+  warn "$CAT4" "\`$KIND\` \`$KIND_CUR\` is ahead of \`hack/platform\` \`${CAT_T["$REP4|$CAT4"]}\`; left as is"
 fi
 
 # Version advances, once per PR (design.md D6; contract §5.2 rule 11).
@@ -477,8 +495,9 @@ base_dep_v() { # base_dep_v FILE KEY: the v: of KEY in FILE at the merge base
 }
 for d in "${CUE_DIRS[@]}"; do
   m="$d/cue.mod/module.cue"
-  cat=${CAT_KEY[$d]}
-  if [ -n "${CAT_CUR[$d]}" ] && [ "${CAT_T[$d]}" != "$(base_dep_v "$m" "$cat")" ]; then lang_check "$cat" "${CAT_T[$d]}"; fi
+  for cat in ${CAT_KEY[$d]}; do
+    if [ -n "${CAT_CUR["$d|$cat"]}" ] && [ "${CAT_T["$d|$cat"]}" != "$(base_dep_v "$m" "$cat")" ]; then lang_check "$cat" "${CAT_T["$d|$cat"]}"; fi
+  done
   if [ "${CORE_T[$d]}" != "$(base_dep_v "$m" "$CORE")" ]; then lang_check "$CORE" "${CORE_T[$d]}"; fi
 done
 
@@ -555,7 +574,9 @@ for d in "${CUE_DIRS[@]}"; do
       *" $k "*) die "\`cue mod tidy\` raised the frozen \`$k\` in \`$m\` from \`$old\` to \`$v\`; freeze the whole module, or hold the upstream" ;;
     esac
     case "$k" in
-      "${CAT_KEY[$d]}") [ "$v" = "${CAT_T[$d]}" ] || warn "$k" "\`cue mod tidy\` set \`$k\` in \`$m\` to \`$v\`, not the target \`${CAT_T[$d]}\`" ;;
+      "$CAT4" | "$CAT5")
+        t=${CAT_T["$d|$k"]:-}
+        [ "$v" = "$t" ] || warn "$k" "\`cue mod tidy\` set \`$k\` in \`$m\` to \`$v\`, not the target \`${t:-none}\`" ;;
       "$CORE") [ "$v" = "${CORE_T[$d]}" ] || warn "$k" "\`cue mod tidy\` set \`$k\` in \`$m\` to \`$v\`, not the target \`${CORE_T[$d]}\`" ;;
       *) warn "$k" "\`cue mod tidy\` moved \`$k\` in \`$m\` from \`${old:-none}\` to \`$v\`" ;;
     esac

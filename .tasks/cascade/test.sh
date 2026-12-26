@@ -366,6 +366,46 @@ else
   pass "S18 catalog 5 hold"
 fi
 
+# S19 a kind file with no catalog 4 entry: the task stops with its own message.
+d=$(sandbox s19)
+current_rows "$d" >"$TMP/s19/table"
+perl -pi -e 's/catalogs\/opm\@v4:/catalogs\/other\@v4:/' "$d/hack/kind-platform.yaml"
+commit_setup "$d"
+run "$d" "$TMP/s19/table" "$TMP/s19/log"
+if [ "$RUN_RC" != 1 ]; then
+  fail "S19 kind with no catalog 4" "exit $RUN_RC, want 1: $(why)"
+elif ! grep -qF "\`hack/kind-platform.yaml\` has no version under \`$CAT\`" "$RUN_OUT"; then
+  fail "S19 kind with no catalog 4" "no clear message: $(why)"
+else
+  pass "S19 kind with no catalog 4"
+fi
+
+# S20 a file that pins both majors: a hold on core holds each of them, with a
+# warning for each.
+d=$(sandbox s20)
+tree_core=$(cue_dep_v "$d/templates/minimal/cue.mod/module.cue" "$CORE")
+f="$d/tests/integration/module-apply/testdata/cue.mod/module.cue"
+K="$CAT" perl -0pi -e 's/(\t"\Q$ENV{K}\E": \{)/\t"opmodel.dev\/catalogs\/opm\@v5": {\n\t\tv: "v5.0.0"\n\t}\n$1/' "$f"
+{ printf 'newest\tcue\t%s\tv4.99.0\n' "$CAT"
+  printf 'newest\tcue\t%s\tv5.99.0\n' "$CAT5"
+  printf 'pin-of\t%s\tv4.99.0\t%s\tv1.99.0\n' "$CAT" "$CORE"
+  printf 'pin-of\t%s\tv5.99.0\t%s\tv1.99.0\n' "$CAT5" "$CORE"
+  current_rows "$d"; } >"$TMP/s20/table"
+printf 'holds:\n  - pin: "%s"\n    max: "%s"\n    reason: "test hold"\n    expires: "2026-12-31"\n' \
+  "$CORE" "$tree_core" >"$d/.cascade-hold"
+commit_setup "$d"
+run "$d" "$TMP/s20/table" "$TMP/s20/log"
+if [ "$(cue_dep_v "$f" "$CAT5")" != v5.0.0 ]; then
+  fail "S20 both majors in one file" "the setup edit did not apply"
+elif [ "$RUN_RC" != 3 ] || ! clean "$d"; then
+  fail "S20 both majors in one file" "exit $RUN_RC, want 3 and no change: $(why)"
+elif [ "$(grep -c "catalog \`v5.99.0\` needs core" "$d/.git/cascade/warnings")" -lt 4 ] ||
+  [ "$(grep -c "catalog \`v4.99.0\` needs core" "$d/.git/cascade/warnings")" -lt 8 ]; then
+  fail "S20 both majors in one file" "the file was not planned for both majors: $(sort "$d/.git/cascade/warnings" | uniq -c | tr '\n' ' ')"
+else
+  pass "S20 both majors in one file"
+fi
+
 # S10 allowed dirty tree and expect hint: with CASCADE_ALLOW_DIRTY=1 an
 # untracked file is kept and judged by snapshot, so nothing to move is exit 3;
 # CASCADE_EXPECT reaches the library's newest call as --expect.
