@@ -39,10 +39,28 @@ type renderEnv struct {
 	skew           kernel.SkewPolicy
 	skipUnprovided bool
 
+	// deps are the pins of the module or instance package that renders,
+	// whatever the platform source; nil when they cannot be read. A refusal
+	// hint reads them.
+	deps     *platform.ModuleDeps
+	depsKind platform.DepsKind
+
 	// runtimeName, when non-empty, replaces RuntimeName in the kernel's
 	// render input (chosen by InstanceFileOpts.RuntimeName, which refuses an
 	// empty choice, so empty here means no chooser was given).
 	runtimeName string
+}
+
+// keepDeps records the pins for the refusal hint. Under --platform the render
+// did not read them, so read does, for the hint alone: a failure takes the
+// hint away, not the render.
+func (e *renderEnv) keepDeps(deps *platform.ModuleDeps, kind platform.DepsKind, read func() (*platform.ModuleDeps, error)) {
+	if deps == nil {
+		if read, err := read(); err == nil {
+			deps = read
+		}
+	}
+	e.deps, e.depsKind = deps, kind
 }
 
 // resolvePlatformEnv resolves the platform by precedence (--platform, the
