@@ -97,11 +97,12 @@ func readClaims(ctx context.Context, client *Client, instance string, names []ty
 		}
 	}
 	selector := metav1.ListOptions{LabelSelector: opmlabels.ModuleInstanceName + "=" + instance}
+	unlisted := map[string]error{}
 	for _, ns := range namespaces {
 		list, err := client.ResourceClient(claimGVR, ns).List(ctx, selector)
 		switch {
 		case apierrors.IsForbidden(err):
-			output.Warn(fmt.Sprintf("could not list the PersistentVolumeClaims of namespace %s, so a disk under an unexpected name is not checked: %v", ns, err))
+			unlisted[ns] = err
 			continue
 		case err != nil:
 			return nil, nil, fmt.Errorf("checking the disks: listing PersistentVolumeClaims in namespace %s: %w", ns, err)
@@ -127,5 +128,23 @@ func readClaims(ctx context.Context, client *Client, instance string, names []ty
 			return nil, nil, fmt.Errorf("checking the disks: reading PersistentVolumeClaim %s/%s: %w", n.Namespace, n.Name, err)
 		}
 	}
+	for _, ns := range namespaces {
+		if err, ok := unlisted[ns]; ok {
+			warnUnlisted(ns, names, unreadable, err)
+		}
+	}
 	return claims, unreadable, nil
+}
+
+// warnUnlisted says what the check of a namespace whose claims may not be
+// listed still rests on: the claims read by name, or none.
+func warnUnlisted(namespace string, names []types.NamespacedName, unreadable map[types.NamespacedName]string, listErr error) {
+	for _, n := range names {
+		if _, forbidden := unreadable[n]; n.Namespace == namespace && !forbidden {
+			output.Warn(fmt.Sprintf("could not list the PersistentVolumeClaims of namespace %s, so a disk under an unexpected name is not checked: %v", namespace, listErr))
+			return
+		}
+	}
+	output.Warn(fmt.Sprintf("may not read any PersistentVolumeClaim of namespace %s, so no disk was checked there; "+
+		"only a running StatefulSet that shows a change of disk stops the apply: %v", namespace, listErr))
 }

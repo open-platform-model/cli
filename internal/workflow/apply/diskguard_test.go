@@ -1,8 +1,10 @@
 package apply
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,6 +20,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/output"
 )
 
 var (
@@ -290,4 +293,36 @@ func TestExecute_DiskGuardOnAControllerManagedInstance(t *testing.T) {
 
 		assert.NoError(t, guardDisks(context.Background(), req, req.Result.Resources, nil, true, true))
 	})
+}
+
+// Without any right on claims, the warning says that no disk was checked.
+func TestExecute_DiskGuardSaysThatNothingWasChecked(t *testing.T) {
+	deny := func(c *applyCluster, verbs ...string) {
+		for _, verb := range verbs {
+			c.dyn.PrependReactor(verb, "persistentvolumeclaims", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(claimGVR.GroupResource(), namedClaim, errors.New("no access"))
+			})
+		}
+	}
+	for name, tc := range map[string]struct {
+		verbs []string
+		want  string
+	}{
+		"no list and no get": {verbs: []string{"list", "get"}, want: "no disk was checked"},
+		"no list":            {verbs: []string{"list"}, want: "a disk under an unexpected name is not checked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			captureLog(t)
+			warnings := &bytes.Buffer{}
+			output.SetLogWriter(warnings)
+			t.Cleanup(func() { output.SetLogWriter(os.Stderr) })
+			cluster := diskCluster()
+			deny(cluster, tc.verbs...)
+			req := diskRequest(cluster, Options{}, true)
+
+			require.NoError(t, guardDisks(context.Background(), req, req.Result.Resources, nil, false, true))
+
+			assert.Contains(t, warnings.String(), tc.want)
+		})
+	}
 }

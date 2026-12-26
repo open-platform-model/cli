@@ -13,12 +13,12 @@ Before its first write, an apply of the CLI SHALL ask the library's disk rule ab
 #### Scenario: A change between a named claim and a claim template
 
 - **WHEN** a volume of a StatefulSet changes from a named claim to a claim template, or back, and the old claim exists
-- **AND** the StatefulSet uses the old claim, or there is no StatefulSet and the new claim does not exist
+- **AND** the StatefulSet uses the old claim, or there is no StatefulSet and the old claim carries the instance label, whether or not the new claim exists
 - **THEN** the apply is refused and names both claims
 
 #### Scenario: The disk was moved
 
-- **WHEN** there is no StatefulSet and the claim the new version mounts exists
+- **WHEN** the claim the new version mounts exists, and the old claim is gone or, with no StatefulSet, no longer carries the instance label
 - **THEN** the apply goes on
 
 #### Scenario: Forced and data flags
