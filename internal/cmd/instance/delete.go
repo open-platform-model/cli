@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
 	"github.com/charmbracelet/log"
+	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -109,7 +112,8 @@ and only then reads the list of objects. Without that Deployment it does not
 wait. For an instance the controller had taken over it waits up to --timeout and
 then deletes nothing; for any other it waits 10 seconds at most. When you may
 not read the Deployment, it waits 15 seconds at most, then warns and deletes by
-the recorded list. --timeout shortens each of these waits.
+the recorded list. When only the Deployment of the earlier install may not be
+read, it does not wait and warns. --timeout shortens each of these waits.
 
 Deleting an instance that deploys the controller (the instance opm-controller in
 opm-system, any instance of the controller module, or one whose
@@ -284,9 +288,18 @@ func awaitHandover(ctx context.Context, k8sClient *kubernetes.Client, rsf *cmdut
 		}
 		return inventory.GetRecord(ctx, k8sClient, rsf.InstanceName, namespace)
 	}
-	warning, err := inventory.AwaitHandover(ctx, k8sClient, read, timeout, func() {
+	// An interrupt ends the wait in words; after it, it ends the process as
+	// before.
+	waitCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	warning, err := inventory.AwaitHandover(waitCtx, k8sClient, read, timeout, func() {
 		instanceLog.Info("waiting for the controller to see that it no longer applies this instance")
 	})
+	if errors.Is(waitCtx.Err(), context.Canceled) {
+		err := errors.New("delete interrupted: nothing was deleted")
+		instanceLog.Error(err.Error())
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+	}
 	if err != nil {
 		// A failed read exits by its cause, as it does without a wait.
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
@@ -313,7 +326,8 @@ func claimsToDelete(inv *inventory.Record, live []*unstructured.Unstructured, de
 	}
 	var claims []string
 	for _, obj := range live {
-		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) {
+		// A claim the user took the instance label off is not removed.
+		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && !disks.Released(obj.GetLabels()) {
 			claims = append(claims, obj.GetNamespace()+"/"+obj.GetName())
 		}
 	}
@@ -402,14 +416,14 @@ func guardPackageDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *
 // owns, so the refusal points there and this command offers no such flag. A
 // failed list fails closed.
 func guardControllerInstanceDelete(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) error {
-	signal, ok := controller.DeploysController(inv)
+	deploys, ok := controller.DeploysController(inv)
 	if !ok {
 		return nil
 	}
 
 	if inventory.ResolveOwnership(inv) == inventory.ModeControllerOwned {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: &controller.OwnInstanceOwnerError{
-			Namespace: inv.Namespace, Name: inv.Name, Signal: signal,
+			Namespace: inv.Namespace, Name: inv.Name, Signal: deploys,
 		}}
 	}
 
@@ -699,7 +713,17 @@ func reportTerminating(deleteResult *kubernetes.DeleteResult, instanceLog *log.L
 // that OPM no longer tracks them, and the command that deletes each one. The
 // claims are kept on purpose, so nothing here is a warning. A dry run says
 // what a real run would keep.
-func reportKeptClaims(kept []kubernetes.LeftBehindResource, dryRun bool, instanceLog *log.Logger) {
+func reportKeptClaims(all []kubernetes.LeftBehindResource, dryRun bool, instanceLog *log.Logger) {
+	// A claim without the instance label is not the instance's: no flag
+	// removes it and applying again is no promise to take it back.
+	var kept []kubernetes.LeftBehindResource
+	for _, k := range all {
+		if k.Reason == kubernetes.KeptClaimReason {
+			kept = append(kept, k)
+			continue
+		}
+		instanceLog.Info(k.Reason)
+	}
 	if len(kept) == 0 {
 		return
 	}

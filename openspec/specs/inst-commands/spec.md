@@ -391,7 +391,19 @@ Before it reads the list of objects of a CLI-owned instance, `instance delete` S
 - **WHEN** the caller may not read the controller Deployment and no acknowledgement comes within 15 seconds
 - **THEN** delete warns what was not known and goes on
 
+#### Scenario: Only the earlier install may not be read
+
+- **WHEN** the present Deployment was read and holds no running controller, and that of the earlier install may not be read
+- **THEN** delete does not wait, and warns that an earlier controller would not be seen
+
+#### Scenario: An interrupt during the wait
+
+- **WHEN** the command is interrupted while it waits
+- **THEN** it says that it was interrupted, deletes nothing and exits with a failure code
+
 #### Scenario: A read that fails during the wait
 
 - **WHEN** a read of the instance fails during the wait
-- **THEN** it is tried again, and delete deletes nothing when it cannot be read by the end
+- **THEN** it is tried again
+- **AND** when an instance the controller took over cannot be read by the end, delete deletes nothing
+- **AND** any other instance goes on with a warning

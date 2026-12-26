@@ -54,12 +54,23 @@ const (
 	runsUnseen
 )
 
+// controllerFound is what a look for a running controller found.
+type controllerFound struct {
+	runs controllerRuns
+	// namespace and name are the Deployment that runs, for runsOne.
+	namespace, name string
+	// unseen says that the Deployment of the earlier install may not be read,
+	// while the present one was read and holds no running controller.
+	unseen bool
+}
+
 // findRunningController reads the controller's Deployment and the one of the
 // earlier install. A read that fails other than with "not found" or a refusal
-// is returned, to be tried again.
-func findRunningController(ctx context.Context, client *kubernetes.Client) (controllerRuns, error) {
-	found := runsNone
-	for _, d := range []struct{ namespace, name string }{
+// is returned, to be tried again. A refusal on the earlier install alone does
+// not make the answer unknown: it is noted.
+func findRunningController(ctx context.Context, client *kubernetes.Client) (controllerFound, error) {
+	found := controllerFound{runs: runsNone}
+	for i, d := range []struct{ namespace, name string }{
 		{ControllerNamespace, ControllerDeploymentName},
 		{EarlierControllerNamespace, EarlierControllerDeployment},
 	} {
@@ -67,14 +78,17 @@ func findRunningController(ctx context.Context, client *kubernetes.Client) (cont
 		switch {
 		case apierrors.IsNotFound(err):
 			continue
+		case apierrors.IsForbidden(err) && i == 0:
+			found.runs = runsUnseen
+			continue
 		case apierrors.IsForbidden(err):
-			found = runsUnseen
+			found.unseen = found.runs == runsNone
 			continue
 		case err != nil:
-			return runsUnasked, fmt.Errorf("reading Deployment %s/%s: %w", d.namespace, d.name, err)
+			return controllerFound{}, fmt.Errorf("reading Deployment %s/%s: %w", d.namespace, d.name, err)
 		}
 		if asksForReplicas(deployment) {
-			return runsOne, nil
+			return controllerFound{runs: runsOne, namespace: d.namespace, name: d.name}, nil
 		}
 	}
 	return found, nil
@@ -125,10 +139,10 @@ func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(con
 		} else {
 			w.readErr = err
 		}
-		if w.runs == runsUnasked {
-			w.runs, w.runsErr = findRunningController(ctx, client)
-			if w.runs == runsNone {
-				return "", nil
+		if w.found.runs == runsUnasked {
+			w.found, w.runsErr = findRunningController(ctx, client)
+			if w.found.runs == runsNone {
+				return w.noController(), nil
 			}
 		}
 		if first {
@@ -157,8 +171,19 @@ type handoverWait struct {
 	// since.
 	last    *Record
 	readErr error
-	runs    controllerRuns
+	found   controllerFound
 	runsErr error
+}
+
+// noController is what to say when no controller is taken to run: nothing,
+// unless one of the two places could not be looked at.
+func (w *handoverWait) noController() string {
+	if !w.found.unseen {
+		return ""
+	}
+	return fmt.Sprintf("no right to read Deployment %s/%s, so a controller of the earlier install would not be seen: "+
+		"if one is still applying instance %q, objects it adds may stay in the cluster",
+		EarlierControllerNamespace, EarlierControllerDeployment, w.last.Name)
 }
 
 func (w *handoverWait) tookOver() bool {
@@ -170,7 +195,7 @@ func (w *handoverWait) limit() time.Duration {
 	switch {
 	case !w.tookOver():
 		return min(HandoverGrace, w.timeout)
-	case w.runs == runsUnseen:
+	case w.found.runs == runsUnseen:
 		return min(HandoverBlindWait, w.timeout)
 	default:
 		return w.timeout
@@ -180,6 +205,11 @@ func (w *handoverWait) limit() time.Duration {
 // unanswered is the end of a wait the controller did not answer.
 func (w *handoverWait) unanswered() (warning string, err error) {
 	name, namespace, after := w.last.Name, w.last.Namespace, w.limit()
+	// An instance the controller never took over is not held for a read that
+	// failed: an earlier one succeeded.
+	if w.readErr != nil && !w.tookOver() {
+		return fmt.Sprintf("the instance could not be read again within %s; going on with the recorded list of objects", after), nil
+	}
 	if w.readErr != nil {
 		return "", fmt.Errorf("the instance could not be read again while waiting for the controller, so its list of objects "+
 			"may be an old one; nothing was deleted: reading inventory: %w", w.readErr)
@@ -187,7 +217,7 @@ func (w *handoverWait) unanswered() (warning string, err error) {
 	ready := w.last.ReadyCondition()
 	acknowledgedBefore := ready != nil && ready.Reason == reasonManagedExternally
 	switch {
-	case w.runs == runsUnseen:
+	case w.found.runs == runsUnseen:
 		return fmt.Sprintf("could not see whether a controller runs (no right to read its Deployment) and instance %q was not "+
 			"acknowledged within %s: if a controller was still applying it, objects it added may stay in the cluster", name, after), nil
 	case !w.tookOver() || acknowledgedBefore:
@@ -200,8 +230,9 @@ func (w *handoverWait) unanswered() (warning string, err error) {
 		"so an apply of it may still be under way; nothing was deleted\n"+
 		"Repair the controller and run the command again. If it cannot be repaired now, either scale it to zero:\n"+
 		"  kubectl -n %s scale deploy %s --replicas=0\n"+
+		"The delete then goes ahead, and the ModuleInstance stays in Terminating until a controller runs again or its finalizer is removed;\n"+
 		"or, when it is broken for good, remove the finalizer of this instance. The controller then never cleans up after it, "+
 		"and an object it added after the last record stays in the cluster:\n"+
 		"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"metadata\":{\"finalizers\":null}}'",
-		after, name, namespace, ControllerNamespace, ControllerDeploymentName, name, namespace)
+		after, name, namespace, w.found.namespace, w.found.name, name, namespace)
 }

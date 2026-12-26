@@ -1081,3 +1081,7 @@ A PersistentVolumeClaim that carries the instance identity label of OPM and no l
 - **WHEN** a stale claim has lost the label `module-instance.opmodel.dev/name` and the apply runs with `--delete-data`
 - **THEN** the claim stays, is reported as left behind and leaves the record
 
+#### Scenario: What delete says of a released claim
+
+- **WHEN** `instance delete` meets a released claim
+- **THEN** its question does not list it among the claims it deletes, and it is not offered as a claim that applying again takes back
