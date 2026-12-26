@@ -254,6 +254,9 @@ func TestExecute_DeadlineReadsAsATimeout(t *testing.T) {
 			return false, nil, nil
 		}
 		<-ctx.Done()
+		// Execute checks a context derived from ctx, which is canceled a moment
+		// after ctx.
+		time.Sleep(20 * time.Millisecond)
 		return false, nil, nil
 	})
 
