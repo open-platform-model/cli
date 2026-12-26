@@ -184,17 +184,17 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **`apply` refuses a version that would start an app on an empty disk.** When a `StatefulSet` of the new version would mount another volume claim than the one that holds its data, `opm instance apply`, `opm module apply` and their dry runs stop with exit code 2 and write nothing, and `opm instance diff` exits 2 after the differences. No flag lifts this. It also stops when the app is not running and both claims exist. Check before you move to a catalog that changes how a claim is made.
 
-When you get this refusal, nothing was changed and your data is where it was. You can leave the app on the version that runs. The message names both claims and gives the commands. Run its delete command only when you do not need the data. The message names the page "Move to catalog 5", which describes how to move a disk. That page is published with catalog 5.0.0.
+When you get this refusal, nothing was changed and your data is where it was. You can leave the app on the version that runs. The message names both claims and gives commands; it gives no delete command for a claim without the instance label. Run a delete command only when you do not need the data, and against the same cluster as `opm`. The message names the page "Move to catalog 5", which describes how to move a disk. That page is published with catalog 5.0.0.
 
 **A claim that you take the instance label off is no longer removed.** After you copy data to a new claim, you can remove the label `module-instance.opmodel.dev/name` from the old claim. `apply --delete-data` and `opm instance delete --delete-data` then leave it in the cluster. Controller 1.5.0 does the same for an instance that it manages.
 
 **`opm instance delete` can wait after a change of owner.** For an instance that you set to `spec.owner: cli`, and while the controller's `Deployment` runs, it waits until the controller has seen the change, then deletes. `--timeout` shortens each of these waits:
 
-- The controller took the instance over and does not answer: after `--timeout` nothing is deleted. The message gives two ways out: scale the controller to zero, or, when it is broken for good, remove the finalizer of the instance.
+- The controller took the instance over and does not answer: after `--timeout` nothing is deleted. The message gives two ways out: scale the `Deployment` that it names to zero, or, when the controller is broken for good, remove the finalizer of the instance. After a scale to zero the delete goes ahead, but the `ModuleInstance` stays in `Terminating` until a controller runs again or the finalizer is removed.
 - The controller never took the instance over and does not answer: the delete goes on after 10 seconds, with a warning.
 - You may not read the controller's `Deployment`: the delete goes on after 15 seconds at most, with a warning. This also applies on a cluster without a controller.
 
-Without the `Deployment`, or with no replica, the delete does not wait.
+Without the `Deployment`, or with no replica, the delete does not wait. It also does not wait when only the `Deployment` of an earlier install (`opm-operator-system`) may not be read; it warns then. An interrupt during a wait deletes nothing.
 
 Check scripts that read the output of `opm`:
 
