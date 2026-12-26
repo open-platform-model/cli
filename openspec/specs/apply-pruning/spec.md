@@ -1074,7 +1074,7 @@ A dry run and `instance diff` SHALL name each field that a real apply removes on
 
 ### Requirement: A claim released by the user is left in place
 
-A PersistentVolumeClaim that carries the instance identity label of OPM and no longer the instance name label, as the library judges it, SHALL NOT be deleted by a prune or by `instance delete`, also with `--delete-data`.
+A PersistentVolumeClaim that the record of an instance lists and that no longer carries the instance name label, as the library judges it, SHALL NOT be deleted by a prune or by `instance delete`, also with `--delete-data`.
 
 #### Scenario: Prune with delete-data
 
@@ -1085,3 +1085,8 @@ A PersistentVolumeClaim that carries the instance identity label of OPM and no l
 
 - **WHEN** `instance delete` meets a released claim
 - **THEN** its question does not list it among the claims it deletes, and it is not offered as a claim that applying again takes back
+
+#### Scenario: Apply without delete-data
+
+- **WHEN** a stale claim is released and the apply runs without `--delete-data`
+- **THEN** it is reported as left behind, `--delete-data` is not offered for it, and it leaves the record

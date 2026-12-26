@@ -28,7 +28,8 @@ func TestDelete_DeleteDataLeavesAReleasedClaim(t *testing.T) {
 		c.SetLabels(labels)
 		return c
 	}
-	released := claim("old", map[string]string{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: "uuid-1", opmlabels.Name: "db"})
+	// Both instance labels are gone: the name label alone decides.
+	released := claim("old", map[string]string{opmlabels.ManagedBy: opmlabels.ManagedByCLI})
 	own := claim("own", map[string]string{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: "uuid-1", opmlabels.ModuleInstanceName: "demo"})
 	mi := moduleInstanceObj("apps", "demo")
 	require.NoError(t, unstructured.SetNestedField(mi.Object, inventory.OwnerCLI, "spec", "owner"))

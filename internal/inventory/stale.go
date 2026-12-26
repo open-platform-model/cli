@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -48,20 +49,25 @@ func SplitDataClaims(stale []k8sinventory.Entry) (prunable, claims []k8sinventor
 }
 
 // ClaimsInCluster returns the claims prune keeps that are still, or may still
-// be, in the cluster, in input order. A claim whose read answers NotFound is
-// dropped: nothing is left to keep, so the caller neither reports it nor
+// be, in the cluster, and apart from them those the user took the instance
+// label off, both in input order. The latter are no longer the instance's: the
+// caller says so and records none of them. A claim whose read answers NotFound
+// is dropped: nothing is left to keep, so the caller neither reports it nor
 // records it, as a prune treats an object that is already gone. Any other
 // read error keeps the claim, since it may still hold data.
-func ClaimsInCluster(ctx context.Context, client *kubernetes.Client, claims []k8sinventory.Entry) []k8sinventory.Entry {
-	var present []k8sinventory.Entry
+func ClaimsInCluster(ctx context.Context, client *kubernetes.Client, claims []k8sinventory.Entry) (present, released []k8sinventory.Entry) {
 	for _, e := range claims {
-		if _, err := getEntry(ctx, client, e); apierrors.IsNotFound(err) {
+		live, err := getEntry(ctx, client, e)
+		switch {
+		case apierrors.IsNotFound(err):
 			output.Debug("stale claim already gone", "namespace", e.Namespace, "name", e.Name)
-			continue
+		case err == nil && disks.Released(live.GetLabels()):
+			released = append(released, e)
+		default:
+			present = append(present, e)
 		}
-		present = append(present, e)
 	}
-	return present
+	return present, released
 }
 
 // PruneError reports the stale resources a prune could not delete. The

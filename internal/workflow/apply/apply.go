@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -306,7 +307,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// This stands before every other question to the API server about the
 	// objects, so that the refusal the user sees is the one that says how to
 	// keep the data.
-	if err := guardDisks(ctx, req, applyResources, newNamespacesOf(createNamespace, namespace), false, nothingChanged); err != nil {
+	if err := guardDisks(ctx, req, prevRecord, applyResources, newNamespacesOf(createNamespace, namespace), false, nothingChanged); err != nil {
 		return err
 	}
 
@@ -425,6 +426,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// stays in the record, so a later apply with the flag finds it stale.
 	removal := inventory.PlanRemoval(ctx, req.K8sClient, staleSet, req.Options.NoPrune, req.Options.DeleteData)
 	prunable, protected, keptClaims := removal.Prunable, removal.Protected, removal.KeptClaims
+	// Said on a dry run and a real run alike; the record below holds none.
+	for _, e := range removal.Released {
+		instanceLog.Info(fmt.Sprintf("%s %s/%s no longer has the label %s, so it is not this instance's; left in place",
+			e.Kind, e.Namespace, e.Name, opmlabels.ModuleInstanceName))
+	}
 	// An interrupt after the last object stops here, before any delete: a plan
 	// read with a canceled context is no plan.
 	if !dryRun && canceled(ctx) {

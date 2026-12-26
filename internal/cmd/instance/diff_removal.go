@@ -19,6 +19,8 @@ const (
 	fateNoPrune = "kept: --no-prune removes nothing"
 	fateClaim   = "kept: pass --delete-data to remove it and its data"
 	fateUnknown = "cannot tell whether the next apply removes it"
+	// fateReleased is a claim the user took the instance label off.
+	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
 )
 
 func fateKey(kind, namespace, name string) string { return kind + "/" + namespace + "/" + name }
@@ -47,6 +49,7 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 	removal := inventory.PlanRemoval(ctx, client, stale, false, flags.DeleteData)
 	set(removal.Protected, "left behind: "+kubernetes.ProtectedKindReason)
 	set(removal.KeptClaims, fateClaim)
+	set(removal.Released, fateReleased)
 
 	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
 	namer := inventory.NewOwnerNamer(client, rec.Namespace)

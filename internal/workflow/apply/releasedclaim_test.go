@@ -20,6 +20,10 @@ func TestExecute_DeleteDataLeavesAReleasedClaim(t *testing.T) {
 			withReleasedCLIVersion(t)
 			logBuf := captureLog(t)
 			released, own := releasedDisk(namedClaim), diskClaim("demo-db-scratch")
+			// The identity label is gone too: the name label alone decides.
+			bare := released.GetLabels()
+			delete(bare, opmlabels.ModuleInstanceUUID)
+			released.SetLabels(bare)
 			// The other claim is of a volume the new version does not have.
 			labels := own.GetLabels()
 			labels[opmlabels.VolumeName] = "scratch"
@@ -45,4 +49,23 @@ func TestExecute_DeleteDataLeavesAReleasedClaim(t *testing.T) {
 			assert.NotContains(t, entryNames(entries), namedClaim)
 		})
 	}
+}
+
+// Without --delete-data a released claim is not listed as kept for the flag:
+// it leaves the record.
+func TestExecute_AReleasedClaimIsNotOfferedToDeleteData(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	rec := cliOwnedInstanceWith("demo", "default",
+		map[string]any{"kind": "PersistentVolumeClaim", "namespace": "default", "name": namedClaim, "v": "v1"})
+	require.NoError(t, unstructured.SetNestedField(rec.Object, "uuid-1", "status", "instanceUUID"))
+	cluster := diskCluster(rec, releasedDisk(namedClaim), diskClaim(templateClaim))
+
+	require.NoError(t, Execute(context.Background(), diskRequest(cluster, Options{}, true)))
+
+	assert.NotContains(t, logBuf.String(), "--delete-data")
+	assert.Contains(t, logBuf.String(), "no longer has the label "+opmlabels.ModuleInstanceName)
+	entries, written := cluster.writtenInventory(t)
+	require.True(t, written)
+	assert.NotContains(t, entryNames(entries), namedClaim)
 }
