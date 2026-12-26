@@ -182,14 +182,25 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.
 
-**`apply` refuses a version that would start an app on an empty disk.** When a `StatefulSet` of the new version would mount another volume claim than the one that holds its data, `opm instance apply`, `opm module apply` and their dry runs stop with exit code 2 and write nothing, and `opm instance diff` exits 2 after the differences. No flag lifts this. The message names both claims and what to do. Check before you move to a catalog that changes how a claim is made.
+**`apply` refuses a version that would start an app on an empty disk.** When a `StatefulSet` of the new version would mount another volume claim than the one that holds its data, `opm instance apply`, `opm module apply` and their dry runs stop with exit code 2 and write nothing, and `opm instance diff` exits 2 after the differences. No flag lifts this. It also stops when the app is not running and both claims exist. Check before you move to a catalog that changes how a claim is made.
 
-**`opm instance delete` can wait after a change of owner.** For an instance that you set to `spec.owner: cli`, it waits until the controller has seen the change, then deletes. When the controller took the instance over and does not answer within `--timeout`, it deletes nothing: repair the controller, or scale it to zero, and run it again. When you may not read the controller's `Deployment` on a cluster without a controller, the delete can take 10 seconds longer.
+When you get this refusal, nothing was changed and your data is where it was. You can leave the app on the version that runs. The message names both claims and gives the commands. Run its delete command only when you do not need the data. The message names the page "Move to catalog 5", which describes how to move a disk. That page is published with catalog 5.0.0.
+
+**A claim that you take the instance label off is no longer removed.** After you copy data to a new claim, you can remove the label `module-instance.opmodel.dev/name` from the old claim. `apply --delete-data` and `opm instance delete --delete-data` then leave it in the cluster. This holds for an instance that `opm` applies, not for a controller-managed one.
+
+**`opm instance delete` can wait after a change of owner.** For an instance that you set to `spec.owner: cli`, and while the controller's `Deployment` runs, it waits until the controller has seen the change, then deletes. `--timeout` shortens each of these waits:
+
+- The controller took the instance over and does not answer: after `--timeout` nothing is deleted. The message gives two ways out: scale the controller to zero, or, when it is broken for good, remove the finalizer of the instance.
+- The controller never took the instance over and does not answer: the delete goes on after 10 seconds, with a warning.
+- You may not read the controller's `Deployment`: the delete goes on after 15 seconds at most, with a warning. This also applies on a cluster without a controller.
+
+Without the `Deployment`, or with no replica, the delete does not wait.
 
 Check scripts that read the output of `opm`:
 
 - The `AGE` column of `opm instance list` is now `APPLIED`. It was always the time since the last apply. The fields of `-o json` and `-o yaml` did not change.
-- With `-o json` or `-o yaml`, `instance list` with no instance prints `[]`, and so does `instance build` or `module build` that renders nothing. Before, the list printed a sentence and the build printed nothing.
+- With `-o json` or `-o yaml`, `instance list` with no instance prints `[]`. Before, it printed a sentence.
+- With `-o json`, `instance build` or `module build` that renders nothing prints `[]`. Before, it printed nothing. YAML, the default, still prints nothing.
 - An apply that you interrupt near its end now exits 1 and says `interrupted`. Before, it could exit 0.
 - `opm instance diff` can now exit 2, for the disk refusal above.
 
