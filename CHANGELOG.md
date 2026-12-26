@@ -1,5 +1,61 @@
 # Changelog
 
+## [1.1.0-beta](https://github.com/open-platform-model/cli/compare/v1.0.0...v1.1.0-beta) (2026-12-26)
+
+
+### Features
+
+* **apply:** ask the cluster about every object before writing ([#542](https://github.com/open-platform-model/cli/issues/542)) ([8b032e9](https://github.com/open-platform-model/cli/commit/8b032e9ec9ad22adf044919e08d8b13b2fd0a14d))
+* **apply:** guard commands on controller-managed instances ([#541](https://github.com/open-platform-model/cli/issues/541)) ([1ed834f](https://github.com/open-platform-model/cli/commit/1ed834f0417a49c9be3bb8c31d572cdfb8848c57))
+* **apply:** install a provider module without its registration ([#495](https://github.com/open-platform-model/cli/issues/495)) ([487db5a](https://github.com/open-platform-model/cli/commit/487db5a1210b875987b42e8ea0eeb882379bf7e1))
+* **apply:** refuse a new version that would start on an empty disk ([#557](https://github.com/open-platform-model/cli/issues/557)) ([342e78b](https://github.com/open-platform-model/cli/commit/342e78bc53f38d795f6493bd0eb6a64ef01eb137))
+* **cmd:** fix the small texts that mislead a new user ([#523](https://github.com/open-platform-model/cli/issues/523)) ([2c54b45](https://github.com/open-platform-model/cli/commit/2c54b45842ae6d3a06106700a9c80786ec07b56c))
+* **cmd:** give the same failure the same exit code ([#522](https://github.com/open-platform-model/cli/issues/522)) ([56e40cd](https://github.com/open-platform-model/cli/commit/56e40cd19bd936e92430ad50a6b385c8b8522ad8))
+* **cmd:** never delete or replace files that opm did not write ([#539](https://github.com/open-platform-model/cli/issues/539)) ([181fa08](https://github.com/open-platform-model/cli/commit/181fa080e0c84e91d7a5c5233b0fefa3b3ec4114))
+* **cmd:** print errors in the user's words ([#525](https://github.com/open-platform-model/cli/issues/525)) ([01e6916](https://github.com/open-platform-model/cli/commit/01e691682a5fd79b2fe30d6869aa53d19cee6aaa))
+* **controller:** start new clusters and new modules with catalog 5 ([#566](https://github.com/open-platform-model/cli/issues/566)) ([4e3053b](https://github.com/open-platform-model/cli/commit/4e3053b31db0a5bdd347d7f2dd60a33cb27e02e1))
+* **delete:** refuse to delete a provider that is in use ([#505](https://github.com/open-platform-model/cli/issues/505)) ([265be21](https://github.com/open-platform-model/cli/commit/265be21eede734fd926c898f053bc06bb541795b))
+* **instance:** name instances and say when no controller runs ([#520](https://github.com/open-platform-model/cli/issues/520)) ([1f19503](https://github.com/open-platform-model/cli/commit/1f195039a252796551d89fda78680e2c6458de2c))
+* **publish:** list the files and check what is uploaded ([#506](https://github.com/open-platform-model/cli/issues/506)) ([a51dd65](https://github.com/open-platform-model/cli/commit/a51dd655c1a12ca0f5848c476a1b62bf6cc133ad))
+* **render:** take JSON and YAML values files ([#502](https://github.com/open-platform-model/cli/issues/502)) ([854baf7](https://github.com/open-platform-model/cli/commit/854baf7ee7c1f407d0c9dffa977ce38e26c1a735))
+* **status:** show what the controller reports ([#504](https://github.com/open-platform-model/cli/issues/504)) ([35d6d8b](https://github.com/open-platform-model/cli/commit/35d6d8b0f69628a92a90fa482ed929e494b163d4))
+
+
+### Bug Fixes
+
+* **apply:** check a provider upgrade before the first write ([#489](https://github.com/open-platform-model/cli/issues/489)) ([d01efd0](https://github.com/open-platform-model/cli/commit/d01efd02fcc9ed6f527f7fed00197d03d70af396))
+* **apply:** do not advise to delete a StatefulSet whose disks change ([#555](https://github.com/open-platform-model/cli/issues/555)) ([639b528](https://github.com/open-platform-model/cli/commit/639b528ff2f9b8a4758e8dcfca37a898f0f9efec))
+* **apply:** keep every object on record when two applies overlap ([#536](https://github.com/open-platform-model/cli/issues/536)) ([6c076b4](https://github.com/open-platform-model/cli/commit/6c076b406c279b573399dd52e194511dc25ddbae))
+* **apply:** record what a failed apply applied ([#503](https://github.com/open-platform-model/cli/issues/503)) ([350ed91](https://github.com/open-platform-model/cli/commit/350ed9178963e919c2ae794f9ada6672624f18b7))
+* **apply:** record what the module says and remove what it drops ([#543](https://github.com/open-platform-model/cli/issues/543)) ([e5afec7](https://github.com/open-platform-model/cli/commit/e5afec7630f541ccb3683517297b6b05ac9d1146))
+* **apply:** remove nothing before every check has answered ([#545](https://github.com/open-platform-model/cli/issues/545)) ([f24b1bf](https://github.com/open-platform-model/cli/commit/f24b1bf2ac4ead28bf1a9177829825b8cb7a6a76))
+* **cmd:** make --instance-name work on module build and apply ([#455](https://github.com/open-platform-model/cli/issues/455)) ([614604c](https://github.com/open-platform-model/cli/commit/614604c9041708e630bc5a8f84b11aa5cd1f6307))
+* **cmd:** report only what is true ([#544](https://github.com/open-platform-model/cli/issues/544)) ([845f6f7](https://github.com/open-platform-model/cli/commit/845f6f7acacb37a27b281633b121031f3ca59e3a))
+* **cmd:** say no registry is configured, not that nothing is published ([#447](https://github.com/open-platform-model/cli/issues/447)) ([7923125](https://github.com/open-platform-model/cli/commit/792312555171625b9df1e94e08d56b10cf2f2996))
+* **cmd:** say plainly that no controller or cluster answers ([#526](https://github.com/open-platform-model/cli/issues/526)) ([59e6514](https://github.com/open-platform-model/cli/commit/59e65147d9927b04cab9b9150b8bd75ef79998c1))
+* **config:** use the file and the namespace that are set ([#507](https://github.com/open-platform-model/cli/issues/507)) ([ab43f76](https://github.com/open-platform-model/cli/commit/ab43f76cdae51a8e891daae785210528b73032d0))
+* **controller:** stop the controller before removing finalizers ([#466](https://github.com/open-platform-model/cli/issues/466)) ([7b34169](https://github.com/open-platform-model/cli/commit/7b341697122235be9c3b1f1ab44e209dfdd9ecf9))
+* **delete:** count the users of a provider as the controller does ([#509](https://github.com/open-platform-model/cli/issues/509)) ([1e43739](https://github.com/open-platform-model/cli/commit/1e43739aaa216821473b6ae536f1abc23700bbdd))
+* **deps:** bump library to v1.0.1 and opm catalog to v4.9.2 ([#470](https://github.com/open-platform-model/cli/issues/470)) ([28d7945](https://github.com/open-platform-model/cli/commit/28d794506e96380fef74dfd27f3df511e0eaf9ac))
+* **deps:** bump library to v1.0.2 ([#485](https://github.com/open-platform-model/cli/issues/485)) ([4b9207c](https://github.com/open-platform-model/cli/commit/4b9207c0b5b7cbd2c6cf80cc1ac98a3b21c51c60))
+* **deps:** bump library to v1.1.0 ([#488](https://github.com/open-platform-model/cli/issues/488)) ([1b95c58](https://github.com/open-platform-model/cli/commit/1b95c58ada4f6aaa156e5bc5b7a7aec5b548fc85))
+* **deps:** bump library to v1.2.0 ([#501](https://github.com/open-platform-model/cli/issues/501)) ([973d967](https://github.com/open-platform-model/cli/commit/973d9671af270fc2c1e432d58802db73bde76b56))
+* **deps:** bump library to v1.3.0 ([#521](https://github.com/open-platform-model/cli/issues/521)) ([c5927d3](https://github.com/open-platform-model/cli/commit/c5927d3b9e4855046fc9aae5fb1568f3552496be))
+* **deps:** bump opm catalog to v4.10.1 ([#552](https://github.com/open-platform-model/cli/issues/552)) ([e9718b7](https://github.com/open-platform-model/cli/commit/e9718b735f93f9efea87807a1c8a3b29796a3809))
+* **deps:** bump opm catalog to v4.11.0 ([#565](https://github.com/open-platform-model/cli/issues/565)) ([b662a93](https://github.com/open-platform-model/cli/commit/b662a93241df90a65d4cd142f20501ec9f050b01))
+* **deps:** bump opm catalog to v4.9.1 ([#458](https://github.com/open-platform-model/cli/issues/458)) ([a47660e](https://github.com/open-platform-model/cli/commit/a47660e91ad7214ca2e31678aabe66bfe637228c))
+* **deps:** bump opm-controller to v1.0.1 and opm-controller module to v1.0.1 ([#453](https://github.com/open-platform-model/cli/issues/453)) ([988d8d3](https://github.com/open-platform-model/cli/commit/988d8d3119b3cb841f5130d3dbed769b9158b42a))
+* **deps:** bump opm-controller to v1.0.2 and opm-controller module to v1.0.2 ([#462](https://github.com/open-platform-model/cli/issues/462)) ([3290f8e](https://github.com/open-platform-model/cli/commit/3290f8e3a2e1dfe5f48674e5cc8e7cec3b1669d2))
+* **deps:** bump opm-controller to v1.0.3 and opm-controller module to v1.0.3 ([#474](https://github.com/open-platform-model/cli/issues/474)) ([b7fb27f](https://github.com/open-platform-model/cli/commit/b7fb27f1e64a3cc4ae9d52352acd0278d4c0dd46))
+* **deps:** bump opm-controller to v1.0.4 and opm-controller module to v1.0.4 ([#479](https://github.com/open-platform-model/cli/issues/479)) ([809ec43](https://github.com/open-platform-model/cli/commit/809ec4351f377277b59ad27ce507556b8fac84fe))
+* **deps:** bump opm-controller to v1.0.5 and opm-controller module to v1.0.5 ([#486](https://github.com/open-platform-model/cli/issues/486)) ([2c1d06a](https://github.com/open-platform-model/cli/commit/2c1d06aaacb6a7a613e4bed90277237cdd41cb10))
+* **deps:** bump opm-controller to v1.0.6 and opm-controller module to v1.0.6 ([#494](https://github.com/open-platform-model/cli/issues/494)) ([4f73799](https://github.com/open-platform-model/cli/commit/4f7379931823548d858a4b07551712985ec74355))
+* **deps:** require go 1.26.12 and check for known vulnerabilities ([#475](https://github.com/open-platform-model/cli/issues/475)) ([2ffd068](https://github.com/open-platform-model/cli/commit/2ffd06851413712e4d3bdfd3d294820f049f42d3))
+* **deps:** require go 1.27.5 and bump kubernetes to v0.38.0 ([#498](https://github.com/open-platform-model/cli/issues/498)) ([fb7ac68](https://github.com/open-platform-model/cli/commit/fb7ac68d4ca6887c38451285f8123e1186e185ba))
+* **errors:** print the cause of a wrapped CUE error ([#481](https://github.com/open-platform-model/cli/issues/481)) ([1c14fc8](https://github.com/open-platform-model/cli/commit/1c14fc8f4dec309b8d8ab49343dc8236eada1531))
+* **module:** quote a field named try when printing cue ([#465](https://github.com/open-platform-model/cli/issues/465)) ([058b948](https://github.com/open-platform-model/cli/commit/058b948858203c6c5de94cefe113a478c3fe879a))
+* **scaffold:** start a module that works ([#508](https://github.com/open-platform-model/cli/issues/508)) ([168d933](https://github.com/open-platform-model/cli/commit/168d933b65cf13c1cbbca4777d05f33410f621b3))
+
 ## [1.0.0](https://github.com/open-platform-model/cli/compare/v1.0.0-beta.19...v1.0.0) (2026-12-21)
 
 
