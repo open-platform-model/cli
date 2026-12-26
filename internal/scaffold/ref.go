@@ -36,9 +36,9 @@ type OfficialTemplate struct {
 
 // Official is the baked table, in listing order.
 var Official = []OfficialTemplate{
-	{"minimal", "Smallest useful module - one stateless workload, single file", "v1"},
-	{"standard", "Default starting point - exposed stateless workload, separated concerns", "v1"},
-	{"advanced", "Showcase - web, api, worker, and a stateful cache with trait attachments", "v1"},
+	{"minimal", "Smallest useful module - one stateless workload, single file", "v2"},
+	{"standard", "Default starting point - exposed stateless workload, separated concerns", "v2"},
+	{"advanced", "Showcase - web, api, worker, and a stateful cache with trait attachments", "v2"},
 }
 
 // officialByName returns the table row for name, or nil.

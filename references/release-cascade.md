@@ -25,7 +25,8 @@ published versions, in the working tree only:
   release whose controller `MAJOR.MINOR` is not above the cli's (`hack/controller-pin select` reads each
   candidate, so the lane needs Go and anonymous GHCR read);
 - the opm catalog and core in `templates/`, `hack/platform`, the kind Platform manifest in `hack/`, `examples/`,
-  the podinfo fixture and the test trees. Core is read under the key `opmodel.dev/core@v1`; a module
+  the podinfo fixture and the test trees. The catalog has two lanes: each file pins major 4 or major 5 and
+  moves within that major only (the templates ship major 5, the test trees pin major 4). Core is read under the key `opmodel.dev/core@v1`; a module
   file with no dependency under that key stops the task, naming the file and the key.
 
 It exits 0 on a change and 3 on nothing to do. It runs no code from a moved dependency. The only Go

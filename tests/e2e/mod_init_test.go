@@ -150,6 +150,7 @@ func modInitThenVet(t *testing.T, name string) {
 	stdout, stderr, err = runOPMPublish(t, tmpDir, env, "mod", "init", "example.com/modules/my_app@v0", name)
 	require.NoError(t, err, "init failed\nstdout: %s\nstderr: %s", stdout, stderr)
 	assert.Contains(t, stdout, "opm module vet", "init points at vet")
+	assert.Contains(t, stdout, "This module uses catalog 5 (opmodel.dev/catalogs/opm@v5): the Platform of your cluster must have it.")
 
 	moduleDir := filepath.Join(tmpDir, "my_app")
 	require.DirExists(t, moduleDir)

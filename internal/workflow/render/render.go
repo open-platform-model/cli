@@ -123,6 +123,9 @@ func FromInstanceFile(ctx context.Context, opts InstanceFileOpts) (*Result, erro
 	}
 	env.skipUnprovided = opts.SkipUnprovided
 	env.runtimeName = runtimeName
+	env.keepDeps(deps, platform.DepsInstance, func() (*platform.ModuleDeps, error) {
+		return instanceDepsOf(instanceDir, moduleRoot)
+	})
 
 	return renderInstance(ctx, env, inst, opts.K8sConfig, moduleRoot, sourceLocal)
 }
@@ -315,7 +318,7 @@ func renderInstance(
 	out, err := env.kernel.Render(ctx, newRenderInput(env, inst))
 	if err != nil {
 		printValidationError(err)
-		if hint := refusalHint(err, env.resolution); hint != "" {
+		if hint := renderHint(err, env); hint != "" {
 			output.Details("Hint: " + hint)
 		}
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}

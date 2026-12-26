@@ -33,7 +33,7 @@ This is CUE's own `embed` attribute, and OPM takes along each file that an attri
 
    package my_module
 
-   import res "opmodel.dev/catalogs/opm/resources/v1beta1"
+   import res "opmodel.dev/catalogs/opm/resources/v1beta2"
 
    #components: config: {
    	res.#ConfigMaps
@@ -43,6 +43,8 @@ This is CUE's own `embed` attribute, and OPM takes along each file that an attri
    	spec: configMaps: nginx: data: "nginx.conf": _ @embed(file="files/nginx.conf", type=text)
    }
    ```
+
+   On catalog 4, write `v1beta1` in the import line.
 
    `type=text` gives the file as one string. Leave it out for a `.json`, `.yaml` or `.toml` file whose fields you want to use in CUE.
 

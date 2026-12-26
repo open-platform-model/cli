@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -115,27 +116,34 @@ func createClusterPlatform(ctx context.Context, dyn dynamic.Interface, spec Spec
 // its value.
 const defaultPlatformType = "kubernetes"
 
-// EnsureClusterPlatformForCatalog seeds the singleton cluster Platform with a
-// single subscription to catalogPath at version, write-if-absent (enhancement 0006):
-// plain create with field manager opm-cli, never SSA, never update, an
-// existing Platform left untouched, a Forbidden create degraded to a warning.
-// The spec was resolved from the registry, so the reporting names the catalog
-// coordinate that was pinned. It is the only Platform write the CLI makes.
-func EnsureClusterPlatformForCatalog(ctx context.Context, dyn dynamic.Interface, catalogPath, version string) error {
+// EnsureClusterPlatform seeds the singleton cluster Platform with the
+// subscriptions of seed, write-if-absent (enhancement 0006): plain create with
+// field manager opm-cli, never SSA, never update, an existing Platform left
+// untouched, a Forbidden create degraded to a warning. The seed was resolved
+// from the registry, so the reporting names each catalog coordinate that was
+// pinned, and each major that a created Platform does not have. It is the only
+// Platform write the CLI makes.
+func EnsureClusterPlatform(ctx context.Context, dyn dynamic.Interface, seed Seed) error {
 	spec := Spec{
 		Name:    inventory.PlatformSingletonName,
 		Type:    defaultPlatformType,
-		Entries: []Entry{{Path: catalogPath, Version: version, Enable: true}},
+		Entries: seed.Entries,
 	}
 
 	outcome, err := createClusterPlatform(ctx, dyn, spec)
 	if err != nil {
 		return err
 	}
-	coordinate := catalogPath + " " + version
+	coordinates := make([]string, 0, len(seed.Entries))
+	for _, e := range seed.Entries {
+		coordinates = append(coordinates, e.Path+" "+e.Version)
+	}
 	switch outcome {
 	case platformCreated:
-		output.Info(fmt.Sprintf("seeded cluster Platform subscribed to %s", coordinate))
+		output.Info("seeded cluster Platform subscribed to " + strings.Join(coordinates, " and "))
+		for _, l := range seed.LeftOut {
+			output.Warn(fmt.Sprintf("the cluster Platform does not have %s: %s. %s", l.Path, l.Reason, l.Advice))
+		}
 	case platformAlreadyPresent:
 		output.Info("cluster Platform already exists; left untouched")
 	case platformWriteForbidden:

@@ -57,7 +57,9 @@ registry writes the fix.
 
 `templates/` holds the official template module trees (`minimal`, `standard`, `advanced`). They are
 real CUE modules at `opmodel.dev/templates/<name>`, published by release CI through
-`opm module publish`. `task -x deps:cascade` moves their catalog and core pins and advances each
+`opm module publish`. They are at module major 2, on catalog 5. Major 1, on catalog 4, stays published
+and gets no new release: a cli resolves the highest release of the template major it names, so a change
+of catalog major is a new template major. `task -x deps:cascade` moves their catalog and core pins and advances each
 changed template's version once per PR.
 
 Rule: any change to a template's files, its `cue.mod` pins and comments included, needs
