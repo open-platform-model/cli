@@ -267,7 +267,7 @@ func TestExecute_DiskGuardStopsOnAFailedRead(t *testing.T) {
 			})
 			req := diskRequest(cluster, Options{DryRun: true}, true)
 			// Without the ownership guard's own read of the same object.
-			err := guardDisks(context.Background(), req, req.Result.Resources, nil, false, true)
+			err := guardDisks(context.Background(), req, nil, req.Result.Resources, nil, false, true)
 
 			requireExitCode(t, err, opmexit.ExitConnectivityError)
 			assert.ErrorIs(t, err, cause)
@@ -308,7 +308,7 @@ func TestExecute_DiskGuardOnAControllerManagedInstance(t *testing.T) {
 		})
 		req := diskRequest(cluster, Options{}, true)
 
-		assert.NoError(t, guardDisks(context.Background(), req, req.Result.Resources, nil, true, true))
+		assert.NoError(t, guardDisks(context.Background(), req, nil, req.Result.Resources, nil, true, true))
 	})
 }
 
@@ -337,9 +337,82 @@ func TestExecute_DiskGuardSaysThatNothingWasChecked(t *testing.T) {
 			deny(cluster, tc.verbs...)
 			req := diskRequest(cluster, Options{}, true)
 
-			require.NoError(t, guardDisks(context.Background(), req, req.Result.Resources, nil, false, true))
+			require.NoError(t, guardDisks(context.Background(), req, nil, req.Result.Resources, nil, false, true))
 
 			assert.Contains(t, warnings.String(), tc.want)
+		})
+	}
+}
+
+// The render that was applied last brings the app back onto the claim it
+// mounts, beside a leftover disk of the same volume; any other render, and a
+// record whose last apply did not finish, is refused.
+func TestExecute_DiskGuardLetsTheLastRenderBack(t *testing.T) {
+	cases := map[string]struct {
+		recorded  string
+		newExists bool
+		refused   bool
+	}{
+		"the same render":                         {recorded: "sha256:same", newExists: true},
+		"another render":                          {recorded: "sha256:other", newExists: true, refused: true},
+		"no digest, as after a partial apply":     {newExists: true, refused: true},
+		"the same render, its claim is not there": {recorded: "sha256:same", refused: true},
+	}
+	for name, tc := range cases {
+		for mode, dryRun := range map[string]bool{"apply": false, "dry run": true} {
+			t.Run(name+" "+mode, func(t *testing.T) {
+				withReleasedCLIVersion(t)
+				captureLog(t)
+				rec := cliOwnedInstance("demo", "default")
+				require.NoError(t, unstructured.SetNestedField(rec.Object, "uuid-1", "status", "instanceUUID"))
+				if tc.recorded != "" {
+					require.NoError(t, unstructured.SetNestedField(rec.Object, tc.recorded, "status", "lastAppliedRenderDigest"))
+				}
+				live := []*unstructured.Unstructured{rec, diskClaim(namedClaim)}
+				if tc.newExists {
+					live = append(live, diskClaim(templateClaim))
+				}
+				cluster := diskCluster(live...)
+				req := diskRequest(cluster, Options{DryRun: dryRun}, true)
+				req.Result.RenderDigest = "sha256:same"
+
+				err := Execute(context.Background(), req)
+
+				if tc.refused {
+					var refusal *kubernetes.DiskRefusalError
+					require.ErrorAs(t, err, &refusal)
+					assert.Empty(t, cluster.writes())
+					return
+				}
+				require.NoError(t, err)
+				assert.Contains(t, cluster.writes(), "patch statefulsets demo-db")
+			})
+		}
+	}
+}
+
+// The edit of a controller-managed instance asks the digest the controller
+// recorded.
+func TestExecute_DiskGuardOnAControllerManagedRestore(t *testing.T) {
+	for name, tc := range map[string]struct {
+		digest  string
+		refused bool
+	}{"the same render": {digest: "sha256:same"}, "another render": {digest: "sha256:other", refused: true}} {
+		t.Run(name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			captureLog(t)
+			rec := cliOwnedInstance("demo", "default")
+			require.NoError(t, unstructured.SetNestedField(rec.Object, inventory.OwnerController, "spec", "owner"))
+			require.NoError(t, unstructured.SetNestedField(rec.Object, tc.digest, "status", "lastAppliedRenderDigest"))
+			cluster := diskCluster(rec, diskClaim(namedClaim), diskClaim(templateClaim))
+			req := diskRequest(cluster, Options{DryRun: true}, true)
+			req.Result.RenderDigest = "sha256:same"
+			req.Result.Module.ModulePath, req.Result.Module.Version = "example.com/m/db@v0", "0.1.0"
+
+			err := Execute(context.Background(), req)
+
+			var refusal *kubernetes.DiskRefusalError
+			assert.Equal(t, tc.refused, errors.As(err, &refusal), "%v", err)
 		})
 	}
 }

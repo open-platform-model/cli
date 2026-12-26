@@ -45,7 +45,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	}
 	// The controller applies these objects, so a right to read them is not
 	// asked of this caller.
-	if err := guardDisks(ctx, req, result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
+	if err := guardDisks(ctx, req, rec, result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
 		return err
 	}
 
@@ -119,7 +119,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	}
 	// The controller applies these objects, so a right to read them is not
 	// asked of this caller.
-	if err := guardDisks(ctx, req, req.Result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
+	if err := guardDisks(ctx, req, rec, req.Result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
 		return err
 	}
 

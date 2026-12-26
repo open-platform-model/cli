@@ -25,6 +25,20 @@ type DiskRefusalError struct{ Moves []disks.Move }
 
 func (e *DiskRefusalError) Error() string { return disks.Message(e.Moves) }
 
+// DiskCheck says whose disks CheckDisks judges and by what.
+type DiskCheck struct {
+	// Instance is the instance name its claims are labeled with.
+	Instance string
+	// SameRender says that the render is the one last applied with success,
+	// as the digest the instance's record holds tells: a restore of it may go
+	// back onto the claim it mounts.
+	SameRender bool
+	// AllowUnreadable names a StatefulSet the caller may not read in a warning
+	// and judges it as absent from the render, instead of failing. It is for a
+	// caller who does not apply the objects and needs no right on them.
+	AllowUnreadable bool
+}
+
 // CheckDisks reads the live StatefulSets and claims of the rendered
 // StatefulSets of the instance and returns a *DiskRefusalError when the new
 // version would leave data behind. It writes nothing. A render without a
@@ -32,11 +46,9 @@ func (e *DiskRefusalError) Error() string { return disks.Message(e.Moves) }
 //
 // A claim the caller may not read is judged by the running StatefulSet alone.
 // A StatefulSet the caller may not read fails the check, unless
-// allowUnreadable is set: then it is named in a warning and judged as absent
-// from the render. That is for a caller who does not apply the objects and
-// needs no right on them.
-func CheckDisks(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, instance string, allowUnreadable bool) error {
-	checked, sets, err := liveStatefulSets(ctx, client, rendered, allowUnreadable)
+// check.AllowUnreadable is set.
+func CheckDisks(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, check DiskCheck) error {
+	checked, sets, err := liveStatefulSets(ctx, client, rendered, check.AllowUnreadable)
 	if err != nil {
 		return err
 	}
@@ -44,11 +56,14 @@ func CheckDisks(ctx context.Context, client *Client, rendered []*unstructured.Un
 	if len(names) == 0 {
 		return nil
 	}
-	claims, unreadable, err := readClaims(ctx, client, instance, names)
+	claims, unreadable, err := readClaims(ctx, client, check.Instance, names)
 	if err != nil {
 		return err
 	}
-	moves := disks.Moves(disks.Input{Rendered: checked, StatefulSets: sets, Claims: claims, Unreadable: unreadable})
+	moves := disks.Moves(disks.Input{
+		Rendered: checked, StatefulSets: sets, Claims: claims, Unreadable: unreadable,
+		SameRender: check.SameRender,
+	})
 	if len(moves) == 0 {
 		return nil
 	}

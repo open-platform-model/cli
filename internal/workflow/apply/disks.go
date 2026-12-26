@@ -10,17 +10,24 @@ import (
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
 // guardDisks refuses, before the first write, an apply that would start an app
 // on another disk than the one that holds its data. No option of the apply
 // reaches it. A namespace the apply creates holds no disk and is not read.
-func guardDisks(ctx context.Context, req Request, resources []*unstructured.Unstructured, newNamespaces []string, allowUnreadable, nothingChanged bool) error {
+func guardDisks(ctx context.Context, req Request, rec *inventory.Record, resources []*unstructured.Unstructured, newNamespaces []string,
+	allowUnreadable, nothingChanged bool,
+) error {
 	resources = slices.DeleteFunc(slices.Clone(resources), func(o *unstructured.Unstructured) bool {
 		return slices.Contains(newNamespaces, o.GetNamespace())
 	})
-	err := kubernetes.CheckDisks(ctx, req.K8sClient, resources, req.Result.Instance.Name, allowUnreadable)
+	err := kubernetes.CheckDisks(ctx, req.K8sClient, resources, kubernetes.DiskCheck{
+		Instance:        req.Result.Instance.Name,
+		SameRender:      rec.LastApplied(req.Result.RenderDigest),
+		AllowUnreadable: allowUnreadable,
+	})
 	var refusal *kubernetes.DiskRefusalError
 	switch {
 	case err == nil:

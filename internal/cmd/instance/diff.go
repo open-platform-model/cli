@@ -217,7 +217,9 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))
 
 	// The refusal of the apply for a disk is the refusal of the diff.
-	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, name, true)
+	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, kubernetes.DiskCheck{
+		Instance: name, SameRender: rec.LastApplied(removal.RenderDigest), AllowUnreadable: true,
+	})
 	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
 }
 

@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -57,5 +58,43 @@ func TestExecuteInstanceDiff_ShowsTheDiskRefusal(t *testing.T) {
 	assert.NotContains(t, out, noDifferences)
 	for _, a := range fake.Actions() {
 		assert.Contains(t, []string{"get", "list", "patch"}, a.GetVerb(), "the only patch is the server-side dry run")
+	}
+}
+
+// diff of the render that was applied last shows no refusal for the claim it
+// mounts.
+func TestExecuteInstanceDiff_LastRenderIsNotRefused(t *testing.T) {
+	claim := func(name string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+			"metadata": map[string]any{"name": name, "namespace": "apps", "labels": map[string]any{
+				opmlabels.ModuleInstanceName: "demo", opmlabels.Name: "db", opmlabels.VolumeName: "data",
+			}},
+		}}
+	}
+	rendered := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1", "kind": "StatefulSet",
+		"metadata": map[string]any{"name": "demo-db", "namespace": "apps", "labels": map[string]any{
+			opmlabels.ModuleInstanceName: "demo", opmlabels.ComponentName: "db", opmlabels.Name: "db",
+		}},
+		"spec": map[string]any{"volumeClaimTemplates": []any{map[string]any{"metadata": map[string]any{"name": "data"}}}},
+	}}
+	mi := moduleInstanceObj("apps", "demo")
+	require.NoError(t, unstructured.SetNestedField(mi.Object, "cli", "spec", "owner"))
+	require.NoError(t, unstructured.SetNestedField(mi.Object, "sha256:same", "status", "lastAppliedRenderDigest"))
+
+	for digest, refused := range map[string]bool{"sha256:same": false, "sha256:other": true} {
+		client, fake := fakeClusterClient(mi.DeepCopy(), claim("demo-db-data"), claim("data-demo-db-0"))
+		fake.PrependReactor("patch", "statefulsets", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, rendered.DeepCopy(), nil
+		})
+
+		_, err := runDiff(t, func() error {
+			return executeInstanceDiff(context.Background(), client, []*unstructured.Unstructured{rendered},
+				"demo", "apps", "uuid-1", output.InstanceLogger("demo"), removalFlags{RenderDigest: digest})
+		})
+
+		var refusal *kubernetes.DiskRefusalError
+		assert.Equal(t, refused, errors.As(err, &refusal), "%s: %v", digest, err)
 	}
 }

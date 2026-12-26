@@ -21,6 +21,11 @@ Before its first write, an apply of the CLI SHALL ask the library's disk rule ab
 - **WHEN** the claim the new version mounts exists, and the old claim is gone or, with no StatefulSet, no longer carries the instance label
 - **THEN** the apply goes on
 
+#### Scenario: A restore of the last applied render
+
+- **WHEN** there is no StatefulSet, the claim the render mounts exists, and the render digest equals the one the instance records for its last successful apply
+- **THEN** the apply goes on, in a dry run and in diff too, also beside another labelled claim of the volume
+
 #### Scenario: Forced and data flags
 
 - **WHEN** the apply is run with `--force`, `--delete-data` or `--no-prune`
