@@ -165,9 +165,28 @@ func otherInstances(ctx context.Context, client *kubernetes.Client, rec *invento
 			continue
 		}
 		requires, _, _ := unstructured.NestedStringSlice(mi.Object, "status", "requiredContracts") //nolint:errcheck // a wrong-typed field requires nothing
-		instances = append(instances, registration.Instance{Name: mi.GetNamespace() + "/" + mi.GetName(), Requires: requires})
+		instances = append(instances, registration.Instance{Name: mi.GetNamespace() + "/" + mi.GetName(), Requires: used(mi, requires)})
 	}
 	return instances, unchecked, nil
+}
+
+// used is what mi requires and uses. A contract the CLI applied the instance
+// without, because nothing provided it, is required and not used. On an
+// instance the controller applies, which skips nothing, every requirement
+// counts.
+func used(mi *unstructured.Unstructured, requires []string) []string {
+	owner, _, _ := unstructured.NestedString(mi.Object, "spec", "owner") //nolint:errcheck // a wrong-typed owner is not the CLI
+	skipped := mi.GetAnnotations()[inventory.AnnotationSkippedContracts]
+	if owner != inventory.OwnerCLI || skipped == "" {
+		return requires
+	}
+	pairs := strings.Split(skipped, ",")
+	return slices.DeleteFunc(requires, func(contract string) bool {
+		return slices.ContainsFunc(pairs, func(pair string) bool {
+			_, fqn, ok := strings.Cut(pair, "=")
+			return ok && fqn == contract
+		})
+	})
 }
 
 // leaving reports whether the delete of mi has begun: it is being deleted, and

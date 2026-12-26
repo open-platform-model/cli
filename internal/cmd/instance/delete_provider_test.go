@@ -104,6 +104,23 @@ func TestDeleteProviderInUseIsRefusedBeforeAnyWrite(t *testing.T) {
 	}
 }
 
+// An instance the CLI applied without the provider does not use it. One the
+// controller applies skips nothing, whatever annotation it still carries.
+func TestDeleteProvider_ASkippedContractIsNoUse(t *testing.T) {
+	skipper := func(owner string) *unstructured.Unstructured {
+		mi := consumer()
+		require.NoError(t, unstructured.SetNestedField(mi.Object, owner, "spec", "owner"))
+		mi.SetAnnotations(map[string]string{inventory.AnnotationSkippedContracts: "data=" + contract})
+		return mi
+	}
+
+	_, _, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{DryRun: true}, nil, providerClaim(), skipper(inventory.OwnerCLI))
+	assert.NoError(t, err)
+
+	_, _, err = providerDelete(t, inventory.OwnerCLI, deleteFlags{DryRun: true}, nil, providerClaim(), skipper(inventory.OwnerController))
+	requireExitCode(t, err, opmexit.ExitValidationError)
+}
+
 func TestDeleteProviderForced_CLIOwnedRemovesTheClaimToo(t *testing.T) {
 	var client *kubernetes.Client
 	out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{ForceProvider: true},

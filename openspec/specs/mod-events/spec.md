@@ -159,7 +159,7 @@ JSON and YAML output SHALL emit a structured object containing instance metadata
 
 The command SHALL support a `--watch` flag that streams new events in real-time using the Kubernetes Watch API. Watch mode SHALL append new events to the terminal output (streaming style, not clear-and-redraw).
 
-The UID set for filtering SHALL be computed once at startup. Watch mode SHALL exit cleanly on SIGINT/SIGTERM with exit code 0.
+The set of objects SHALL grow with later objects the set owns and with objects of the instance created again. Watch mode SHALL exit cleanly on SIGINT/SIGTERM with exit code 0.
 
 #### Scenario: Watch mode streams new events
 
@@ -184,7 +184,10 @@ The UID set for filtering SHALL be computed once at startup. Watch mode SHALL ex
 - **WHEN** the user presses Ctrl+C during watch mode
 - **THEN** the command SHALL exit with code 0
 
----
+#### Scenario: Watch mode follows later objects
+
+- **WHEN** watch mode is active and a rollout creates a new ReplicaSet and Pod
+- **THEN** their events SHALL be shown
 
 ### Requirement: Events command takes the instance as a positional argument
 

@@ -142,6 +142,13 @@ func (r *Record) InventoryKnown() bool {
 	return r.Inventory.Revision > 0 || ResolveOwnership(r) == ModeControllerOwned
 }
 
+// LastApplied reports that renderDigest is that of the render last applied with
+// success for the instance, by the CLI or by the controller. An apply of the
+// CLI that ends partly records no digest.
+func (r *Record) LastApplied(renderDigest string) bool {
+	return r != nil && renderDigest != "" && r.LastAppliedRenderDigest == renderDigest
+}
+
 // ApplyUnfinished reports whether the last apply of the CLI did not finish:
 // it wrote an inventory and no digest of a full apply. Every full apply of
 // every release writes both digests.

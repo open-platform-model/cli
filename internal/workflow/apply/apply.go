@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -235,7 +236,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	currentEntries := CurrentInventoryEntries(resources)
 	staleSet := ComputeStaleInventorySet(prevEntries, currentEntries)
 
-	if err := GuardEmptyRender(len(result.Resources), prevEntries, req.Options.Force, instanceLog); err != nil {
+	if err := GuardEmptyRender(len(result.Resources), prevEntries, req.Options.Force, req.Options.NoPrune, instanceLog); err != nil {
 		return err
 	}
 	if len(result.Resources) == 0 && len(prevEntries) == 0 {
@@ -300,6 +301,14 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 	if leftOut {
 		instanceLog.Warn(providerNotRegisteredNotice)
+	}
+
+	// An app must not start on an empty disk while its data is on another.
+	// This stands before every other question to the API server about the
+	// objects, so that the refusal the user sees is the one that says how to
+	// keep the data.
+	if err := guardDisks(ctx, req, prevRecord, applyResources, newNamespacesOf(createNamespace, namespace), false, nothingChanged); err != nil {
+		return err
 	}
 
 	// A finished one-time task that the cluster has cleaned up is not run
@@ -417,6 +426,20 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// stays in the record, so a later apply with the flag finds it stale.
 	removal := inventory.PlanRemoval(ctx, req.K8sClient, staleSet, req.Options.NoPrune, req.Options.DeleteData)
 	prunable, protected, keptClaims := removal.Prunable, removal.Protected, removal.KeptClaims
+	// Said on a dry run and a real run alike; the record below holds none.
+	for _, e := range removal.Released {
+		instanceLog.Info(fmt.Sprintf("%s %s/%s no longer has the label %s, so it is not this instance's; left in place",
+			e.Kind, e.Namespace, e.Name, opmlabels.ModuleInstanceName))
+	}
+	// An interrupt after the last object stops here, before any delete: a plan
+	// read with a canceled context is no plan.
+	if !dryRun && canceled(ctx) {
+		partial := partialApply{
+			req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
+			result: applyResult, digest: manifestDigest, log: instanceLog,
+		}
+		return partial.interrupted(ctx, len(applyResources), nil)
+	}
 
 	// The preview asks the verdict of the real prune, with the identity the
 	// record holds. A stale object it cannot read fails the dry run after
@@ -481,6 +504,10 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 		}
 
+		if len(notPruned) > 0 && canceled(ctx) {
+			return interrupted(instanceLog, fmt.Sprintf(
+				"everything was applied, %d stale resource(s) were not pruned and stay in the inventory; run apply again to finish", len(notPruned)))
+		}
 		if len(notPruned) > 0 {
 			err := fmt.Errorf("%d stale resource(s) could not be pruned and stay in the inventory; fix the cause and run apply again to retry", len(notPruned))
 			instanceLog.Error(err.Error())
@@ -501,6 +528,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 
 	if previewErr != nil {
 		return previewErr
+	}
+
+	// An interrupt that came after the last write is not lost: the command
+	// says so and does not exit 0, so that nothing after it goes on.
+	if !dryRun && canceled(ctx) {
+		return interrupted(instanceLog, "everything was applied and recorded before it stopped")
 	}
 
 	switch {
@@ -578,6 +611,11 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, namespace string
 	if !errors.As(err, &pruneErr) {
 		instanceLog.Error("pruning stale resources failed", "error", err)
 		return nil, pruned, exitCode, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+	}
+	// After an interrupt each delete fails for that one reason, which the
+	// caller says once.
+	if canceled(ctx) {
+		return pruneErr.Failed, pruned, exitCode, nil
 	}
 	for i, e := range pruneErr.Failed {
 		instanceLog.Error(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, statusPruneFailed), "error", pruneErr.Errs[i])
@@ -1041,12 +1079,16 @@ func ComputeStaleInventorySet(prevEntries, currentEntries []k8sinventory.Entry) 
 	return k8sinventory.StaleSet(prevEntries, currentEntries)
 }
 
-func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force bool, instanceLog *log.Logger) error {
+func GuardEmptyRender(resourceCount int, prevEntries []k8sinventory.Entry, force, noPrune bool, instanceLog *log.Logger) error {
 	if resourceCount != 0 {
 		return nil
 	}
 	if len(prevEntries) > 0 && !force {
-		return fmt.Errorf("render produced 0 resources but previous inventory has %d entries — this would prune all resources; use --force to proceed or --no-prune to skip pruning", len(prevEntries))
+		way := "use --force to prune them all"
+		if noPrune {
+			way = "use --force with --no-prune to proceed and keep them in the cluster"
+		}
+		return fmt.Errorf("render produced 0 resources but previous inventory has %d entries: %s", len(prevEntries), way)
 	}
 	if len(prevEntries) == 0 {
 		instanceLog.Info("no resources to apply")

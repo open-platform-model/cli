@@ -92,6 +92,8 @@ func setOwnership(obj *unstructured.Unstructured, managedBy, uuid string) {
 	}
 	if uuid != "" {
 		labels[opmlabels.ModuleInstanceUUID] = uuid
+		// Every rendered object names its instance beside its identity.
+		labels[opmlabels.ModuleInstanceName] = "demo"
 	}
 	obj.SetLabels(labels)
 }

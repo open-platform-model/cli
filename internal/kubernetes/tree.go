@@ -111,6 +111,7 @@ const (
 const (
 	kindDeployment            = "Deployment"
 	kindStatefulSet           = "StatefulSet"
+	kindPod                   = "Pod"
 	kindDaemonSet             = "DaemonSet"
 	kindReplicaSet            = "ReplicaSet"
 	kindJob                   = "Job"
@@ -698,7 +699,7 @@ func collectResourceRows(node ResourceNode, prefix string, isLast, isChild, colo
 		} else if node.Kind == kindDaemonSet && rawReplicas != "" {
 			replicasColored = output.Dim(rawReplicas)
 		}
-		if node.Kind == "Pod" {
+		if node.Kind == kindPod {
 			statusColored = output.FormatPodPhase(rawStatus, node.Ready)
 		} else {
 			statusColored = output.FormatHealthStatus(rawStatus)

@@ -34,7 +34,7 @@ func makeCRClient(objs ...*unstructured.Unstructured) *kubernetes.Client {
 		runtimeObjs[i] = o
 	}
 	listKinds := map[schema.GroupVersionResource]string{
-		inventory.ModuleInstanceGVR: "ModuleInstanceList",
+		inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
 	}
 	return &kubernetes.Client{
 		Resources: kubetest.Resources(),

@@ -36,7 +36,9 @@ func configMapEntry(name string) map[string]any {
 func liveClaim(name string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
-		"metadata": map[string]any{"name": name, "namespace": "default", "labels": map[string]any{opmlabels.ManagedBy: opmlabels.ManagedByCLI}},
+		"metadata": map[string]any{"name": name, "namespace": "default", "labels": map[string]any{
+			opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceName: "demo",
+		}},
 	}}
 }
 

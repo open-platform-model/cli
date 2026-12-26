@@ -86,7 +86,11 @@ func testPaths(t *testing.T, mapping string, f *fakeRender) paths {
 	dir := t.TempDir()
 	crdDir := filepath.Join(dir, "crds")
 	require.NoError(t, os.MkdirAll(crdDir, 0o755))
-	return paths{mapping: mapping, pin: filepath.Join(dir, "pin.go"), crds: crdDir, render: f.render}
+	p := paths{mapping: mapping, pin: filepath.Join(dir, "pin.go"), crds: crdDir, render: f.render,
+		releaseConfig: filepath.Join(dir, "release-please-config.json"), releaseManifest: filepath.Join(dir, "manifest.json")}
+	require.NoError(t, os.WriteFile(p.releaseConfig, []byte(`{"packages": {".": {}}}`), 0o644))
+	require.NoError(t, os.WriteFile(p.releaseManifest, []byte(`{".": "1.0.0"}`), 0o644))
+	return p
 }
 
 // readDir returns the manifest directory's *.yaml files by name.
@@ -285,6 +289,48 @@ func TestPin_Check(t *testing.T) {
 	assert.Contains(t, stderr, "looking up")
 }
 
+// The pinned controller shares MAJOR.MINOR with the cli released next:
+// release-as when set, else the manifest.
+func TestPin_CheckSharedMinor(t *testing.T) {
+	reg := pinRegistry(t)
+	cases := map[string]struct {
+		config, manifest string
+		ok               bool
+	}{
+		"a patch apart":                   {manifest: "1.0.9", ok: true},
+		"the controller behind":           {manifest: "1.4.0"},
+		"the controller ahead":            {manifest: "0.9.0"},
+		"release-as wins":                 {manifest: "0.9.0", config: `{"packages": {".": {"release-as": "1.0.3"}}}`, ok: true},
+		"release-as moves on":             {manifest: "1.0.0", config: `{"packages": {".": {"release-as": "1.5.0"}}}`},
+		"release-as at the top":           {manifest: "0.9.0", config: `{"release-as": "1.0.0", "packages": {".": {}}}`, ok: true},
+		"a pre-release of the same minor": {manifest: "1.0.0-beta.2", ok: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := testPaths(t, reg, &fakeRender{})
+			data, err := renderPin("0.2.0", "v1.0.0-beta.6")
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(p.pin, data, 0o644))
+			for file, body := range manifests(t, "v0.2.0") {
+				require.NoError(t, os.WriteFile(filepath.Join(p.crds, file), []byte(body), 0o644))
+			}
+			require.NoError(t, os.WriteFile(p.releaseManifest, []byte(`{".": "`+tc.manifest+`"}`), 0o644))
+			if tc.config != "" {
+				require.NoError(t, os.WriteFile(p.releaseConfig, []byte(tc.config), 0o644))
+			}
+
+			code, _, stderr := runTool(t, p, "--check")
+
+			if tc.ok {
+				assert.Equal(t, 0, code, stderr)
+				return
+			}
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, "same MAJOR.MINOR")
+		})
+	}
+}
+
 func TestPin_Select(t *testing.T) {
 	p := testPaths(t, pinRegistry(t), &fakeRender{})
 
@@ -304,6 +350,12 @@ func TestPin_Select(t *testing.T) {
 	code, stdout, _ = runTool(t, p, "select", "0.3.0", "0.9.0")
 	assert.Equal(t, exitNone, code)
 	assert.Empty(t, stdout)
+
+	// A release-as is the version released next.
+	require.NoError(t, os.WriteFile(p.releaseConfig, []byte(`{"packages": {".": {"release-as": "1.1.0"}}}`), 0o644))
+	code, stdout, _ = runTool(t, p, "select", "0.3.0", "1.0.0")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "0.3.0\n", stdout)
 }
 
 func TestPin_Usage(t *testing.T) {

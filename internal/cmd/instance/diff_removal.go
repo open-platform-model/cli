@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -18,6 +19,8 @@ const (
 	fateNoPrune = "kept: --no-prune removes nothing"
 	fateClaim   = "kept: pass --delete-data to remove it and its data"
 	fateUnknown = "cannot tell whether the next apply removes it"
+	// fateReleased is a claim the user took the instance label off.
+	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
 )
 
 func fateKey(kind, namespace, name string) string { return kind + "/" + namespace + "/" + name }
@@ -46,6 +49,7 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 	removal := inventory.PlanRemoval(ctx, client, stale, false, flags.DeleteData)
 	set(removal.Protected, "left behind: "+kubernetes.ProtectedKindReason)
 	set(removal.KeptClaims, fateClaim)
+	set(removal.Released, fateReleased)
 
 	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
 	namer := inventory.NewOwnerNamer(client, rec.Namespace)
@@ -61,7 +65,13 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 
 // controllerFates says what the controller does with each stale entry of an
 // instance it manages: its spec decides, and no flag of the CLI does.
-func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry) map[string]string {
+func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*unstructured.Unstructured) map[string]string {
+	released := map[string]bool{}
+	for _, obj := range live {
+		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && disks.Released(obj.GetLabels()) {
+			released[fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName())] = true
+		}
+	}
 	fates := map[string]string{}
 	for _, e := range stale {
 		fate := "the controller removes it"
@@ -72,6 +82,8 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry) map[stri
 			fate = "left behind: " + kubernetes.ProtectedKindReason
 		case kubernetes.IsDataClaim(e.Group, e.Kind) && rec.DataPolicy != dataPolicyDelete:
 			fate = "kept: spec.dataPolicy of the instance is not Delete"
+		case released[fateKey(e.Kind, e.Namespace, e.Name)]:
+			fate = "no longer has the instance label: controller 1.5.0 and later keep it, an older controller removes it"
 		}
 		fates[fateKey(e.Kind, e.Namespace, e.Name)] = fate
 	}

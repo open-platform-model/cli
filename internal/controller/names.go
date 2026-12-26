@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
 // The controller's fixed names. The running-controller check (CheckReady) locates
@@ -19,7 +20,7 @@ import (
 const (
 	// ControllerInstanceName and ControllerNamespace are the coordinates of the
 	// ModuleInstance that deploys the controller when it is installed as a module.
-	ControllerInstanceName = "opm-controller"
+	ControllerInstanceName = kubernetes.ControllerInstanceName
 	ControllerNamespace    = inventory.ControllerNamespace
 
 	// ControllerDeploymentName is the controller's Deployment, in

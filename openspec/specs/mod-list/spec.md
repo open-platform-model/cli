@@ -72,17 +72,17 @@ The `opm instance list` command SHALL expose instance ownership derived from inv
 
 ### Requirement: List command default table output
 
-The default output format SHALL be a table with columns: NAME, MODULE, OWNER, VERSION, STATUS, AGE. When `-A` is used, a NAMESPACE column SHALL be prepended. Results SHALL be sorted alphabetically by instance name. The table SHALL use space-padded columns consistent with kubectl output conventions.
+The default output format SHALL be a table with columns: NAME, MODULE, OWNER, VERSION, STATUS, APPLIED. When `-A` is used, a NAMESPACE column SHALL be prepended. The APPLIED column is the time since the last apply, not the age of the object. Results SHALL be sorted alphabetically by instance name. The table SHALL use space-padded columns consistent with kubectl output conventions.
 
 #### Scenario: Default table columns
 
 - **WHEN** the user runs `opm instance list -n production`
-- **THEN** the table SHALL have columns: NAME, MODULE, OWNER, VERSION, STATUS, AGE
+- **THEN** the table SHALL have columns: NAME, MODULE, OWNER, VERSION, STATUS, APPLIED
 
 #### Scenario: All-namespaces table columns
 
 - **WHEN** the user runs `opm instance list -A`
-- **THEN** the table SHALL have columns: NAMESPACE, NAME, MODULE, OWNER, VERSION, STATUS, AGE
+- **THEN** the table SHALL have columns: NAMESPACE, NAME, MODULE, OWNER, VERSION, STATUS, APPLIED
 
 #### Scenario: Sorted by name
 
@@ -189,3 +189,17 @@ Owner display metadata SHALL come from the top-level `createdBy` field, defaulti
 
 - **WHEN** `opm instance list` reads a persisted instance inventory record that holds no inventory change-history metadata such as latest change source version, raw values, or per-change timestamps
 - **THEN** `opm instance list` SHALL NOT require that metadata
+
+### Requirement: An empty result is an empty list in structured output
+
+With `-o json` or `-o yaml`, a command that prints a list SHALL print an empty list when there is nothing to list, and no sentence on standard output.
+
+#### Scenario: No instance
+
+- **WHEN** `opm instance list -o json` or `-o yaml` finds no instance
+- **THEN** standard output is `[]` and the exit code is 0
+
+#### Scenario: A render of nothing
+
+- **WHEN** `instance build` or `module build` renders no resource
+- **THEN** standard output is `[]` with `-o json`, and empty in the YAML stream

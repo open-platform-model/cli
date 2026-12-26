@@ -361,3 +361,49 @@ For a resource that exists, `opm instance diff` SHALL compare the live object wi
 
 - **WHEN** a Secret key is removed
 - **THEN** the diff names the key and prints no value
+
+### Requirement: Delete waits for the controller to let go
+
+Before it reads the list of objects of a CLI-owned instance, `instance delete` SHALL wait, while the controller Deployment runs, until `Ready` has reason `ManagedExternally` at the present generation. No wait SHALL exceed `--timeout`.
+
+#### Scenario: Right after a change of owner
+
+- **WHEN** the controller has not yet acknowledged the change
+- **THEN** delete waits and then deletes by the list it reads afterwards
+
+#### Scenario: No answer from a controller that took the instance over
+
+- **WHEN** no acknowledgement comes within `--timeout`
+- **THEN** delete fails and deletes nothing
+
+#### Scenario: No controller
+
+- **WHEN** there is no controller Deployment, or it asks for no replica
+- **THEN** delete does not wait
+
+#### Scenario: An instance the controller never took over
+
+- **WHEN** no acknowledgement comes within 10 seconds
+- **THEN** delete warns and goes on
+
+#### Scenario: A Deployment that may not be read
+
+- **WHEN** the caller may not read the controller Deployment and no acknowledgement comes within 15 seconds
+- **THEN** delete warns what was not known and goes on
+
+#### Scenario: Only the earlier install may not be read
+
+- **WHEN** the present Deployment was read and holds no running controller, and that of the earlier install may not be read
+- **THEN** delete does not wait, and warns that an earlier controller would not be seen
+
+#### Scenario: An interrupt during the wait
+
+- **WHEN** the command is interrupted while it waits
+- **THEN** it says that it was interrupted, deletes nothing and exits with a failure code
+
+#### Scenario: A read that fails during the wait
+
+- **WHEN** a read of the instance fails during the wait
+- **THEN** it is tried again
+- **AND** when an instance the controller took over cannot be read by the end, delete deletes nothing
+- **AND** any other instance goes on with a warning

@@ -43,3 +43,57 @@ func TestExecute_SignalRecordsWhatWasApplied(t *testing.T) {
 		})
 	}
 }
+
+// A signal that arrives while the apply prunes, writes the record or waits is
+// not lost: the apply says that it was interrupted and fails.
+func TestExecute_SignalNearTheEndIsSaid(t *testing.T) {
+	cases := map[string]struct {
+		verb, resource string
+		opts           Options
+		want           string
+	}{
+		"during the prune":        {verb: "delete", resource: "configmaps", want: "interrupted"},
+		"during the record write": {verb: "patch", resource: "moduleinstances", want: "everything was applied and recorded before it stopped"},
+		"during the wait":         {verb: "get", resource: "configmaps", opts: Options{Wait: true}, want: "the wait for health was not finished"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			withReleasedCLIVersion(t)
+			logBuf := captureLog(t)
+			cluster := newApplyCluster(cliOwnedInstance("demo", "default", "one", "old"), renderedConfigMap("old"))
+			applied, sent := false, false
+			cluster.dyn.PrependReactor("*", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				applied = applied || action.GetVerb() == "patch" && action.GetResource().Resource == "configmaps" && !isDryRun(action)
+				if !applied || sent || action.GetVerb() != tc.verb || action.GetResource().Resource != tc.resource {
+					return false, nil, nil
+				}
+				// The record write is the status one, and the wait reads
+				// what was applied.
+				if tc.resource == "moduleinstances" && action.GetSubresource() != "status" {
+					return false, nil, nil
+				}
+				if get, ok := action.(k8stesting.GetAction); ok && tc.verb == "get" && get.GetName() != "one" {
+					return false, nil, nil
+				}
+				sent = true
+				require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+				time.Sleep(200 * time.Millisecond) // signal delivery is asynchronous
+				return false, nil, nil
+			})
+
+			var err error
+			stdout := captureStdout(t, func() {
+				err = Execute(context.Background(), cluster.request(tc.opts, "one"))
+			})
+
+			require.True(t, sent, "the signal was sent")
+			requireExitCode(t, err, opmexit.ExitGeneralError)
+			assert.Contains(t, err.Error(), "interrupted")
+			assert.Contains(t, err.Error()+logBuf.String(), tc.want)
+			assert.NotContains(t, logBuf.String(), "context canceled")
+			assert.NotContains(t, stdout, "Instance healthy")
+			_, written := cluster.writtenInventory(t)
+			assert.True(t, written, "what was applied is recorded")
+		})
+	}
+}
