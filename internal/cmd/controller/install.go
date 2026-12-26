@@ -74,10 +74,14 @@ every recorded value it does not change; --reset-values starts from the
 module's defaults instead.
 
 A full install then creates the singleton cluster Platform, subscribed to the
-newest published release of the first-party catalog. The version is resolved
-from the registry before anything is applied. If the catalog has published
-no release yet, the command refuses and names --catalog-prerelease; an
-existing Platform is reported and left untouched, never rewritten.
+newest published release of each major of the first-party catalog: catalog 4
+(opmodel.dev/catalogs/opm@v4) and catalog 5 (opmodel.dev/catalogs/opm@v5).
+Both versions are resolved from the registry before anything is applied. A
+major with no release in the registry is left out, with a warning; catalog 5
+is also left out when the controller to install is older than 1.5. When
+neither has a release, the command refuses and names --catalog-prerelease,
+which takes the newest prerelease of each major instead. An existing
+Platform is reported and left untouched, never rewritten.
 
 --crds-only applies just the CRDs, for clusters where the CLI drives module
 lifecycle without a running controller. They are the CRDs the pinned module
@@ -138,7 +142,7 @@ Examples:
 	c.Flags().StringArrayVarP(&valuesFlag, "values", "f", nil, "Values file in CUE, JSON or YAML, layered over the controller instance's recorded values (repeatable)")
 	c.Flags().BoolVar(&resetValuesFlag, "reset-values", false, "Ignore the controller instance's recorded values and start from the module's defaults")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", defaultControllerInstallTimeout, "How long to wait, in total, for terminating objects to clear, the CRDs to be served and the controller to roll out")
-	c.Flags().BoolVar(&catalogPrereleaseFlag, "catalog-prerelease", false, "Subscribe the cluster Platform to the newest catalog prerelease instead of the newest release")
+	c.Flags().BoolVar(&catalogPrereleaseFlag, "catalog-prerelease", false, "Subscribe the cluster Platform to the newest prerelease of each catalog major instead of the newest release")
 	c.Flags().BoolVar(&skipPlatformFlag, "skip-platform", false, "Do not create the cluster Platform")
 
 	return c
@@ -188,6 +192,10 @@ func (f installFlags) validate() error {
 // newClusterClient builds the cluster client install talks to; tests replace it.
 var newClusterClient = cmdutil.NewK8sClient
 
+// resolveCatalogSeed reads the catalog versions of a new Platform; tests
+// replace it.
+var resolveCatalogSeed = platform.ResolveSeed
+
 // newModuleRegistry builds the registry client install reads the controller
 // module through; tests replace it.
 var newModuleRegistry = func(registry string) (ctrllib.ModuleRegistry, error) {
@@ -217,13 +225,13 @@ func runControllerInstall(ctx context.Context, cfg *config.GlobalConfig, kf *cmd
 
 	// --crds-only needs no registry: its CRDs are carried in this CLI.
 	var (
-		catalogVersion string
-		res            *modref.Resolution
-		target         = ctrllib.PinnedTarget()
+		seed   platform.Seed
+		res    *modref.Resolution
+		target = ctrllib.PinnedTarget()
 	)
 	if !flags.crdsOnly {
 		var err error
-		catalogVersion, res, target, err = resolveBeforeCluster(ctx, cfg, flags)
+		seed, res, target, err = resolveBeforeCluster(ctx, cfg, flags)
 		if err != nil {
 			return err
 		}
@@ -284,7 +292,7 @@ func runControllerInstall(ctx context.Context, cfg *config.GlobalConfig, kf *cmd
 	// before the write is attempted.
 	switch {
 	case flags.seedsPlatform():
-		if err := platform.EnsureClusterPlatformForCatalog(ctx, k8sClient.Dynamic, platform.DefaultCatalogPath, catalogVersion); err != nil {
+		if err := platform.EnsureClusterPlatform(ctx, k8sClient.Dynamic, seed); err != nil {
 			return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 		}
 	case flags.skipPlatform:
@@ -302,46 +310,52 @@ func withRerunHint(result *ctrllib.InstallResult, err error) error {
 	return err
 }
 
-// resolveBeforeCluster resolves the catalog version (when the Platform is
+// resolveBeforeCluster resolves the catalog versions (when the Platform is
 // seeded) and the controller module before the cluster is touched: a lookup
 // that cannot produce a version must fail with nothing applied.
-func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags installFlags) (catalogVersion string, res *modref.Resolution, target ctrllib.Target, err error) {
+func resolveBeforeCluster(ctx context.Context, cfg *config.GlobalConfig, flags installFlags) (seed platform.Seed, res *modref.Resolution, target ctrllib.Target, err error) {
 	if flags.seedsPlatform() {
-		catalogVersion, err = platform.ResolveCatalogVersion(ctx, cfg.Registry, platform.DefaultCatalogPath, flags.catalogPrerelease)
+		seed, err = resolveCatalogSeed(ctx, cfg.Registry, flags.catalogPrerelease)
 		if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
-			return "", nil, ctrllib.Target{}, noReg
+			return platform.Seed{}, nil, ctrllib.Target{}, noReg
 		}
 		if err != nil {
 			var refusal interface{ Unserved() string }
 			if errors.As(err, &refusal) && refusal.Unserved() != "" {
 				if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
-					return "", nil, ctrllib.Target{}, denied
+					return platform.Seed{}, nil, ctrllib.Target{}, denied
 				}
 			}
-			return "", nil, ctrllib.Target{}, catalogResolveError(err)
+			return platform.Seed{}, nil, ctrllib.Target{}, catalogResolveError(err)
 		}
 	}
 
 	reg, err := newModuleRegistry(cfg.Registry)
 	if err != nil {
-		return "", nil, ctrllib.Target{}, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+		return platform.Seed{}, nil, ctrllib.Target{}, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
 	}
 	res, target, err = ctrllib.ResolveTarget(ctx, reg, modref.Route(cfg.Registry, ctrllib.ControllerModulePath), flags.version)
 	if noReg := cmdutil.UnservedError(cfg, err); noReg != nil {
-		return "", nil, ctrllib.Target{}, noReg
+		return platform.Seed{}, nil, ctrllib.Target{}, noReg
 	}
 	if err != nil {
 		var refusal interface{ Unserved() string }
 		if errors.As(err, &refusal) && refusal.Unserved() != "" {
 			if denied := cmdutil.DeniedError(ctx, cfg, nil, refusal.Unserved()); denied != nil {
-				return "", nil, ctrllib.Target{}, denied
+				return platform.Seed{}, nil, ctrllib.Target{}, denied
 			}
 		}
-		return "", nil, ctrllib.Target{}, installError(err)
+		return platform.Seed{}, nil, ctrllib.Target{}, installError(err)
 	}
 	output.Info(fmt.Sprintf("controller module %s %s (%s; deploys opm-controller %s)",
 		ctrllib.ControllerModulePath, target.Module(), selectionLabel(target, flags.version), target.ControllerVersion))
-	return catalogVersion, res, target, nil
+	if flags.seedsPlatform() {
+		seed, err = seed.ForController(target.ControllerVersion)
+		if err != nil {
+			return platform.Seed{}, nil, ctrllib.Target{}, catalogResolveError(err)
+		}
+	}
+	return seed, res, target, nil
 }
 
 // selectionLabel says how the module version was chosen.

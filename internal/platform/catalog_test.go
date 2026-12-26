@@ -184,8 +184,8 @@ func TestResolveCatalogVersionListingFailureIsConnectivity(t *testing.T) {
 	assert.False(t, errors.As(err, &refusal), "an unjudged listing is never a refusal")
 }
 
-func TestResolveCatalogVersionRejectsUnusableRegistry(t *testing.T) {
-	_, err := ResolveCatalogVersion(context.Background(), "!!not a registry!!", DefaultCatalogPath, false)
+func TestResolveSeedRejectsUnusableRegistry(t *testing.T) {
+	_, err := ResolveSeed(context.Background(), "!!not a registry!!", false)
 
 	require.Error(t, err)
 }
