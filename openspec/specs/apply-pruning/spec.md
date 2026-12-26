@@ -1071,3 +1071,13 @@ A dry run and `instance diff` SHALL name each field that a real apply removes on
 
 - **WHEN** the controller applied a key that the render no longer holds
 - **THEN** both outputs name it
+
+### Requirement: A claim released by the user is left in place
+
+A PersistentVolumeClaim that carries the instance identity and component labels of OPM and no longer the instance name label SHALL NOT be deleted by a prune or by `instance delete`, also with `--delete-data`.
+
+#### Scenario: Prune with delete-data
+
+- **WHEN** a stale claim has lost the label `module-instance.opmodel.dev/name` and the apply runs with `--delete-data`
+- **THEN** the claim stays, is reported as left behind and leaves the record
+
