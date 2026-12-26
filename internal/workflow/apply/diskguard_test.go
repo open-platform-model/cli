@@ -67,6 +67,15 @@ func diskClaim(name string) *unstructured.Unstructured {
 	}}
 }
 
+// releasedDisk is a claim the user took the instance label off.
+func releasedDisk(name string) *unstructured.Unstructured {
+	claim := diskClaim(name)
+	labels := claim.GetLabels()
+	delete(labels, opmlabels.ModuleInstanceName)
+	claim.SetLabels(labels)
+	return claim
+}
+
 // diskRender is the new version of the app in one of the two shapes.
 func diskRender(templated bool) []*unstructured.Unstructured {
 	if templated {
@@ -123,6 +132,10 @@ func TestExecute_RefusesAnEmptyDisk(t *testing.T) {
 			live: []*unstructured.Unstructured{diskClaim(templateClaim)}, templated: false,
 			today: templateClaim, fresh: namedClaim,
 		},
+		"both claims exist, the StatefulSet was deleted": {
+			live: []*unstructured.Unstructured{diskClaim(namedClaim), diskClaim(templateClaim)}, templated: true,
+			today: namedClaim, fresh: templateClaim,
+		},
 		"an empty leftover beside the running app": {
 			live: []*unstructured.Unstructured{diskSet(false), diskClaim(namedClaim), diskClaim(templateClaim)}, templated: true,
 			today: namedClaim, fresh: templateClaim,
@@ -162,8 +175,11 @@ func TestExecute_DiskGuardLetsThrough(t *testing.T) {
 	}{
 		"a first install": {templated: true},
 		"the same shape":  {live: []*unstructured.Unstructured{diskSet(true), diskClaim(templateClaim)}, templated: true},
+		"the data was copied and the old claim lost its label": {
+			live: []*unstructured.Unstructured{releasedDisk(namedClaim), diskClaim(templateClaim)}, templated: true,
+		},
 		"the disk was moved and the StatefulSet deleted": {
-			live: []*unstructured.Unstructured{diskClaim(namedClaim), diskClaim(templateClaim)}, templated: true,
+			live: []*unstructured.Unstructured{diskClaim(templateClaim)}, templated: true,
 		},
 		"the old claim was deleted with the app": {templated: false},
 	}
