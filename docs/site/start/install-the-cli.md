@@ -178,6 +178,12 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.6.0
+
+**`opm module init` now makes a module on catalog 5.** The `Platform` of your cluster must have `opmodel.dev/catalogs/opm@v5` before you apply such a module. An existing `Platform` does not change at an upgrade. To add it, use `opm` and the controller 1.5.0 or newer and read [Move to catalog 5](/docs/authoring/move-to-catalog-5/). To stay on catalog 4, name the older template: `opm module init <module-path> standard@v1`. Your existing modules do not change.
+
+**`opm controller install` gives a new cluster both catalogs.** A cluster that already has a `Platform` keeps it as it is. With `--catalog-prerelease`, the command takes the newest prerelease of each catalog, and leaves out a catalog that has none. Check a script that expects one entry in the `Platform`.
+
 ### 1.5.0
 
 **`opm controller install` now installs controller 1.5.0.** Upgrade `opm` and the controller together: from `1.5` on, both have the same middle number. After a cluster has controller 1.5.0, an `opm` older than 1.5 stops before each apply to it with "upgrade the CLI before applying against this cluster". So upgrade `opm` for every person and every script that applies to that cluster. Read the controller's [upgrade notes](/docs/start/install-the-controller/#upgrade-notes) first.

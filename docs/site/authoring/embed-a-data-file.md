@@ -33,7 +33,7 @@ This is CUE's own `embed` attribute, and OPM takes along each file that an attri
 
    package my_module
 
-   import res "opmodel.dev/catalogs/opm/resources/v1beta1"
+   import res "opmodel.dev/catalogs/opm/resources/v1beta2"
 
    #components: config: {
    	res.#ConfigMaps
