@@ -51,7 +51,8 @@ func printedStrings(t *testing.T) map[string]string {
 
 // hinted is the rest of a line from each "opm " on, up to what ends a command
 // in a sentence.
-var hinted = regexp.MustCompile(`\bopm ([^'"` + "`" + `\n;:,()]*)`)
+// A colon ends it only before a space or the end: a version has one inside.
+var hinted = regexp.MustCompile(`\bopm ((?:[^'"` + "`" + `\n;:,()]|:[^\s'"` + "`" + `])*)`)
 
 // flagWord is a flag as a message writes it.
 var flagWord = regexp.MustCompile(`(?:^|[\s'"(=` + "`" + `\[])(--[a-z][a-z0-9-]*)`)
@@ -75,7 +76,15 @@ func checkHint(root *cobra.Command, line string) string {
 	if cmd.HasSubCommands() && !cmd.Runnable() && len(words) > 0 && regexp.MustCompile(`^[a-z][a-z-]*$`).MatchString(words[0]) && words[0] != "commands" {
 		return "no command " + words[0] + " under " + cmd.CommandPath()
 	}
+	if len(words) > 0 && takesNoArgument(cmd) && regexp.MustCompile(`^[a-z][a-z-]*$`).MatchString(words[0]) {
+		return cmd.CommandPath() + " takes no argument, and the line gives " + words[0]
+	}
 	return checkFlags(cmd, words)
+}
+
+// takesNoArgument reports a command that runs and refuses any argument.
+func takesNoArgument(cmd *cobra.Command) bool {
+	return cmd.Runnable() && cmd.ValidateArgs(nil) == nil && cmd.ValidateArgs([]string{"x"}) != nil
 }
 
 // checkFlags says which of the flags in words cmd does not have, up to a
@@ -134,6 +143,9 @@ func TestCheckHint(t *testing.T) {
 	assert.Empty(t, checkHint(root, "instance status web -n apps"))
 	assert.NotEmpty(t, checkHint(root, "instance events --instance-name x"))
 	assert.NotEmpty(t, checkHint(root, "instance upgrade web"))
+	assert.NotEmpty(t, checkHint(root, "controller install now please"))
+	m := hinted.FindStringSubmatch("run: opm module apply example.com/m@v1:1.0.0 --remove-finalizers")
+	assert.NotEmpty(t, checkHint(root, m[1]), "a colon inside a word does not cut the line")
 }
 
 // A flag a message names without its command is a flag of some command.
