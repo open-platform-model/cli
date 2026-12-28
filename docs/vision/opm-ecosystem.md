@@ -480,7 +480,7 @@ bottom-up: Layer 1 first, Layer 2 next, Layer 3 when the foundations are solid.
 
 Full lifecycle management of applications using the CLI. The priority items are:
 
-- Secrets injection — [RFC-0002](../rfc/0002-sensitive-data-model.md): `#Secret` type
+- Secrets — [enhancement 0013](https://github.com/open-platform-model/enhancements/tree/main/openspec/changes/0013-secret-field-attributes)
   as a first-class concept, `@` tag injection from CLI, external reference support,
   and platform-appropriate output (K8s Secrets, ExternalSecrets, CSI volumes)
 - Immutable config — [RFC-0003](../rfc/0003-immutable-config.md): content-hash suffixed

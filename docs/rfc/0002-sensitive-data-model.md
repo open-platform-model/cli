@@ -2,9 +2,11 @@
 
 | Field        | Value              |
 |--------------|------------------  |
-| **Status**   | Draft              |
+| **Status**   | Superseded         |
 | **Created**  | 2026-02-09         |
 | **Authors**  | OPM Contributors   |
+
+> **Superseded (2026-12-28)** by enhancement [0013](https://github.com/open-platform-model/enhancements/tree/main/openspec/changes/0013-secret-field-attributes). The `#Secret` type below, with `$secretName` and `$dataKey`, is not in use: the catalog dropped it in 3.0.0. Kept for the record.
 
 ## Summary
 
