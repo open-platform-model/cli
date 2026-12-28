@@ -480,9 +480,9 @@ bottom-up: Layer 1 first, Layer 2 next, Layer 3 when the foundations are solid.
 
 Full lifecycle management of applications using the CLI. The priority items are:
 
-- Secrets — [enhancement 0013](https://github.com/open-platform-model/enhancements/tree/main/openspec/changes/0013-secret-field-attributes)
-  as a first-class concept, `@` tag injection from CLI, external reference support,
-  and platform-appropriate output (K8s Secrets, ExternalSecrets, CSI volumes)
+- Secrets — [enhancement 0013](https://github.com/open-platform-model/enhancements/tree/main/openspec/changes/0013-secret-field-attributes):
+  the author marks a sensitive field once, and the deployer gives a value or
+  points to a Secret that exists already
 - Immutable config — [RFC-0003](../rfc/0003-immutable-config.md): content-hash suffixed
   ConfigMaps and Secrets with `spec.immutable: true`, automatic rolling updates on
   config change, garbage collection of old resources
