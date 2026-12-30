@@ -47,7 +47,7 @@ func TestRecord_PruneIsTheValueThatCounts(t *testing.T) {
 		{"the annotation keeps what the spec would delete", true, pruneStatus(false, "Namespace"), 2, false, []string{"opmodel.dev/prune", "shop"}},
 		{"the annotation deletes", nil, pruneStatus(true, "Namespace"), 2, true, []string{"opmodel.dev/prune", "shop"}},
 		{"the default deletes", nil, pruneStatus(true, "Default"), 2, true, []string{"default"}},
-		{"the default keeps", nil, pruneStatus(false, "Default"), 2, false, nil},
+		{"the default keeps", nil, pruneStatus(false, "Default"), 2, false, []string{"by default"}},
 		{"the spec deletes", true, pruneStatus(true, "Spec"), 2, true, []string{"spec.prune"}},
 		{"the spec keeps", false, pruneStatus(false, "Spec"), 2, false, []string{"spec.prune"}},
 		{"the spec keeps before the controller has seen it", false, pruneStatus(true, "Namespace"), 1, false, []string{"spec.prune"}},

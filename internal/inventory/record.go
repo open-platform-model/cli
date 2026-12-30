@@ -75,6 +75,12 @@ type Record struct {
 	// report it. Such a controller knows no annotation of a Namespace either.
 	PruneReport *PruneReport
 
+	// PruneReportDue says that the ModuleInstance CRD has status.prune, so
+	// that a missing report means that the controller has not looked at the
+	// instance yet. No read of the record sets it: a caller that has read the
+	// CRD does.
+	PruneReportDue bool
+
 	// DataPolicy is the CR's spec.dataPolicy as it is written, empty when the
 	// field is absent. The controller reads it to decide whether a prune or a
 	// deletion removes PersistentVolumeClaims: only "Delete" removes them. The

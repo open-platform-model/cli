@@ -418,3 +418,49 @@ func (s *claimScenario) deleteWith(t *testing.T, flags deleteFlags, answer strin
 	})
 	return stdout, strings.ReplaceAll(stderr, `\"`, `"`), err
 }
+
+// A controller that reports status.prune and has not looked at the instance at
+// all, as right after its upgrade, is not taken for an older one.
+func TestDelete_SaysThatTheControllerHasNotLookedAtAll(t *testing.T) {
+	scenario := func(d decided) *claimScenario {
+		s := newClaimScenario()
+		s.controllerManaged(t, false, dataPolicyDelete)
+		s.installController(t, withPruneReport(t, moduleInstanceCRD(true)))
+		s.changeRecord(t, func(mi *unstructured.Unstructured) { d.write(t, mi) })
+		return s
+	}
+	for _, flags := range []deleteFlags{{}, {DryRun: true}} {
+		s := scenario(decided{})
+		out, err := s.confirm(t, "demo", flags, "n\n")
+		require.NoError(t, err, out)
+		assert.Contains(t, out, saysTheyMay)
+		assert.NotContains(t, out, saysTheyStay)
+		assert.NotContains(t, out, "left running")
+	}
+
+	out, err := scenario(decided{spec: no()}).confirm(t, "demo", deleteFlags{}, "n\n")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, saysTheyStay, "spec.prune false is a no at once")
+}
+
+func withPruneReport(t *testing.T, crd *unstructured.Unstructured) *unstructured.Unstructured {
+	t.Helper()
+	versions, found, err := unstructured.NestedSlice(crd.Object, "spec", "versions")
+	require.NoError(t, err)
+	require.True(t, found)
+	version, ok := versions[0].(map[string]any)
+	require.True(t, ok)
+	require.NoError(t, unstructured.SetNestedMap(version, map[string]any{"type": "object"},
+		"schema", "openAPIV3Schema", "properties", "status", "properties", "prune"))
+	require.NoError(t, unstructured.SetNestedSlice(crd.Object, versions, "spec", "versions"))
+	return crd
+}
+
+// The value that is not allowed is named also when spec.prune says no.
+func TestDelete_WarnsOfAWrongValueThatDidNotDecide(t *testing.T) {
+	s := decidedScenario(t, decided{spec: no(), value: false, from: "Spec", message: "the value is not allowed"})
+	out, err := s.confirm(t, "demo", deleteFlags{DryRun: true}, "")
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, "WARN", "the value is not allowed"), out)
+	assert.Contains(t, out, "spec.prune is false")
+}

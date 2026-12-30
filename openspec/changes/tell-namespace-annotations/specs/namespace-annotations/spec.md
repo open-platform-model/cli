@@ -40,6 +40,14 @@ When `status.prune` is present, `status.observedGeneration` is behind `metadata.
 - **WHEN** `opm instance delete` asks its question
 - **THEN** it SHALL say that the controller leaves the tracked resources running, because `spec.prune` is `false`
 
+### Requirement: An instance the controller has not looked at at all is told
+When a controller-owned instance has no `status.prune` and the installed `ModuleInstance` CRD has that field, `opm instance delete` SHALL treat it as a change that the controller has not seen, unless `spec.prune` is `false`.
+
+#### Scenario: Right after the controller was upgraded
+- **GIVEN** a CRD with `status.prune`, and an instance without it whose `spec.prune` is not set
+- **WHEN** `opm instance delete` asks its question
+- **THEN** it SHALL say that the controller may delete the tracked resources
+
 ### Requirement: Diff and apply take the answer the controller will reach
 While the controller has not looked at the last change, `opm instance diff` and an apply SHALL take the answer that it will most likely reach: no while the annotation says no, else yes when `spec.prune` is true, else the reported value, and yes when what decided it is gone.
 
