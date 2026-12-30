@@ -25,6 +25,37 @@ func (t TakenOver) TookLines() []string {
 	return t.lines("%s/%s: took %s back from %s")
 }
 
+// notChecked ends each line about a takeover that did not happen: the API
+// server stops at the first refusal, and only a write would get past it.
+const notChecked = "; the rest of this object is not checked"
+
+// WouldTakeLines words what a real apply takes back, for a dry run.
+func (t TakenOver) WouldTakeLines() []string {
+	return t.lines("%s/%s: would take %s back from %s" + notChecked)
+}
+
+// DiffLines words what the apply takes back, for a diff. An older controller
+// is refused where that of controllerVersion takes the field back.
+func (t TakenOver) DiffLines(byController bool) []string {
+	who, since := "the apply", ""
+	if byController {
+		who, since = "the controller", " (from "+controllerVersion+" on)"
+	}
+	lines := make([]string, 0, len(t.Fields))
+	for _, f := range t.Fields {
+		lines = append(lines, fmt.Sprintf("%s takes %s back from %s%s%s", who, f.Field, f.Manager, since, notChecked))
+	}
+	return lines
+}
+
+// controllerVersion is the first controller that takes such a field back.
+const controllerVersion = "1.6.1"
+
+// HeldByText says why a field stays with a program other than kubectl.
+func HeldByText(f fieldowner.TakenField) string {
+	return fmt.Sprintf("%s holds %s, and OPM takes back only what kubectl changed", f.Manager, f.Field)
+}
+
 // OwnershipLines words a takeover after which the object is not applied.
 func (t TakenOver) OwnershipLines() []string {
 	return t.lines("%s/%s: only the ownership of %s changed, it was that of %s; no value changed")
@@ -38,22 +69,48 @@ func (t TakenOver) lines(format string) []string {
 	return lines
 }
 
-// TakeOverRefused answers the refusals of a preflight that come from fields
-// kubectl or the other OPM runtime owns: it takes these fields over and asks
-// the API server again. Each answered refusal leaves refused.Errors. When it
-// cannot answer all of them it changes nothing, and names in HeldBy the other
-// programs that stand in the way. A refusal after a takeover is final: it has
-// another cause, and it ends the work on the objects after it.
-func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) []TakenOver {
-	moves := make([]fieldowner.Takeover, len(refused.Errors))
-	all := true
+// AddRefusal adds the refusal of a dry run of obj to r.
+func (r *ApplyResult) AddRefusal(obj *unstructured.Unstructured, err error) {
+	r.Errors = append(r.Errors, resourceError{
+		Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: err, Unanswered: Unanswered(err),
+	})
+}
+
+// PlanTakeOver says what the apply by manager takes over to answer the
+// refusals in refused, one entry for each of them. ok is false when it cannot
+// answer all of them, and then the apply takes over nothing; HeldBy names the
+// other programs that stand in the way. It writes nothing.
+func PlanTakeOver(ctx context.Context, client *Client, refused *ApplyResult, manager string) (plan []TakenOver, ok bool) {
+	moves, ok := planAll(ctx, client, refused, manager)
+	if !ok {
+		return nil, false
+	}
 	for i := range refused.Errors {
 		e := &refused.Errors[i]
-		var ok bool
-		moves[i], e.HeldBy, ok = planTakeover(ctx, client, e.Object, e.Err)
-		all = all && ok
+		plan = append(plan, TakenOver{Kind: e.Kind, Name: e.Name, Fields: moves[i].Fields})
 	}
-	if !all {
+	return plan, true
+}
+
+func planAll(ctx context.Context, client *Client, refused *ApplyResult, manager string) (moves []fieldowner.Takeover, ok bool) {
+	moves, ok = make([]fieldowner.Takeover, len(refused.Errors)), true
+	for i := range refused.Errors {
+		e := &refused.Errors[i]
+		var planned bool
+		moves[i], e.HeldBy, planned = planTakeover(ctx, client, e.Object, e.Err, manager)
+		ok = ok && planned
+	}
+	return moves, ok
+}
+
+// TakeOverRefused answers the refusals of a preflight that come from fields
+// kubectl or the other OPM runtime owns: it takes these fields over, as
+// PlanTakeOver says, and asks the API server again. Each answered refusal
+// leaves refused.Errors. A refusal after a takeover is final: it has another
+// cause, and it ends the work on the objects after it.
+func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) []TakenOver {
+	moves, ok := planAll(ctx, client, refused, fieldManagerName)
+	if !ok {
 		return nil
 	}
 
@@ -74,11 +131,11 @@ func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) 
 	return taken
 }
 
-// planTakeover asks the library what has to be taken over for the apply of
+// planTakeover asks the library what manager has to take over for its apply of
 // rendered to be accepted. When that is not allowed, heldBy names the other
 // programs that hold it. The library reads every kind of answer: a node port
 // used twice comes as an internal error.
-func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Unstructured, refusal error) (move fieldowner.Takeover, heldBy []fieldowner.TakenField, ok bool) {
+func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Unstructured, refusal error, manager string) (move fieldowner.Takeover, heldBy []fieldowner.TakenField, ok bool) {
 	if rendered == nil {
 		return move, nil, false
 	}
@@ -88,7 +145,7 @@ func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Un
 	}
 	in := fieldowner.TakeoverInput{
 		Input:   fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers},
-		Owner:   fieldManagerName,
+		Owner:   manager,
 		Refusal: refusal,
 		From:    fieldowner.Kubectl,
 	}
@@ -127,7 +184,7 @@ func takeOver(ctx context.Context, client *Client, rendered *unstructured.Unstru
 			return nil, outcome
 		}
 		var ok bool
-		if move, _, ok = planTakeover(ctx, client, rendered, outcome.err); !ok {
+		if move, _, ok = planTakeover(ctx, client, rendered, outcome.err, fieldManagerName); !ok {
 			return nil, outcome
 		}
 	}
@@ -147,7 +204,7 @@ func checkAgain(ctx context.Context, client *Client, rendered *unstructured.Unst
 // applied now.
 func takeOverInTurn(ctx context.Context, client *Client, rendered *unstructured.Unstructured, refusal error) (taken TakenOver, heldBy []fieldowner.TakenField, left error) {
 	taken = TakenOver{Kind: rendered.GetKind(), Name: rendered.GetName()}
-	move, heldBy, ok := planTakeover(ctx, client, rendered, refusal)
+	move, heldBy, ok := planTakeover(ctx, client, rendered, refusal, fieldManagerName)
 	if !ok {
 		return taken, heldBy, refusal
 	}
