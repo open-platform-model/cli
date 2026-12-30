@@ -178,6 +178,17 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.7.0
+
+**You can mark an object to stay.** With the annotation `opmodel.dev/keep=true`, OPM does not delete an object when you delete its instance or when a new version no longer has it. Read [Mark an object to stay](/docs/diagnostics/kept-volume-claims/#mark-an-object-to-stay). Upgrade the controller too: an older controller, and an older `opm`, deletes a marked object without a word. If you go back to an older `opm`, the mark protects nothing there.
+
+**The question before a delete names disks that go along.** Kubernetes deletes a disk claim when the object it belongs to is deleted, such as the database of an operator. `opm instance delete` now names such a claim and the command that keeps it. With `--yes` and `--dry-run` it prints the same lines as warnings, so a script that fails on a `WARN` line can stop now. The delete needs one more right to know this: `list` on `persistentvolumeclaims`. Without it, it says so and goes on.
+
+Check scripts that read the output of `opm`:
+
+- The question of `opm instance delete` says "the PersistentVolumeClaims it tracks are kept". Before, it said "PersistentVolumeClaims are kept".
+- The last line of `opm controller uninstall` counts marked objects apart when there are any, for example `1 kept`.
+
 ### 1.6.0
 
 **`opm module init` now makes a module on catalog 5.** If your cluster has a `Platform`, it must have `opmodel.dev/catalogs/opm@v5` before you apply such a module. To add it, use `opm` and the controller 1.5.0 or newer and read [Move to catalog 5](/docs/authoring/move-to-catalog-5/). When a `Platform` does not have the catalog major that a module uses, `opm` refuses the module and prints a hint with the command that adds it. A cluster without a `Platform` needs nothing: each module brings its own catalog. An existing `Platform` does not change at an upgrade. To stay on catalog 4, name the older template: `opm module init <module-path> standard@v1`. Your existing modules do not change.
