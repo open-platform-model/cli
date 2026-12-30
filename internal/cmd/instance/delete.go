@@ -264,12 +264,24 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	}
 
 	confirm := func(opClaims controllerClaims) bool {
-		if flags.DryRun || flags.SkipConfirm {
+		asked := !flags.DryRun && !flags.SkipConfirm
+		deleteData := flags.DeleteData
+		if controllerManaged {
+			deleteData = opClaims.fate() == claimsDeleted
+		}
+		lines := deleteView{inv: inv, live: liveResources, unreadable: unreadable, deleteData: deleteData, asked: asked}.lines(ctx, k8sClient)
+		if !asked {
+			for _, line := range lines {
+				instanceLog.Warn(line)
+			}
 			return true
 		}
 		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData))
 		if controllerManaged {
 			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv.Prune, opClaims)
+		}
+		if len(lines) > 0 {
+			prompt = strings.Join(lines, "\n") + "\n" + prompt
 		}
 		output.Prompt(prompt)
 		return readConfirmation(in)
@@ -782,7 +794,7 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 	if instanceName == "" {
 		subject = fmt.Sprintf("instance-id %q", instanceID)
 	}
-	left := "CRDs and Namespaces are left behind, PersistentVolumeClaims are kept"
+	left := "CRDs and Namespaces are left behind, the PersistentVolumeClaims it tracks are kept"
 	if len(claims) > 0 {
 		left = "CRDs and Namespaces are left behind"
 	}
@@ -808,6 +820,7 @@ func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, in
 		}
 		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted: the controller finished its cleanup, and %d of %d tracked resource(s) are gone", left.gone, total)))
 		left.log(instanceLog)
+		reportMarked(left.marked)
 		return
 	}
 
@@ -829,6 +842,7 @@ func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, in
 	}
 	b.WriteString("To have the controller delete claims with an instance, set spec.dataPolicy to Delete before deleting it.")
 	output.Details(b.String())
+	reportMarked(left.marked)
 }
 
 // dataPolicyDelete is the one value of a ModuleInstance's spec.dataPolicy

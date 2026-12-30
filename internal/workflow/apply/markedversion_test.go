@@ -119,7 +119,7 @@ func demoObject(kind, name, identity string) *unstructured.Unstructured {
 // version is a Platform that may not be read.
 func previewHello(t *testing.T, version string, rec *inventory.Record, denied string, objects ...*unstructured.Unstructured) (string, *applyCluster) {
 	t.Helper()
-	live := []*unstructured.Unstructured{makePlatform(version)}
+	live := append(make([]*unstructured.Unstructured, 0, 1+len(objects)), makePlatform(version))
 	rec.InstanceUUID, rec.Inventory.Entries = guardedUUID, nil
 	for _, o := range objects {
 		rec.Inventory.Entries = append(rec.Inventory.Entries, k8sinventory.NewEntry(o))

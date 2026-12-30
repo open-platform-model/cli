@@ -205,6 +205,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	case diffResult.Orphaned == 0:
 	case byController:
 		fates = controllerFates(rec, stale, diffOpts.InventoryLive)
+		nameMarks(ctx, k8sClient, rec, diffOpts.InventoryLive, fates)
 	default:
 		fates = applyFates(ctx, k8sClient, rec, stale, removal)
 		if rendersNothing {

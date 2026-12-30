@@ -64,3 +64,19 @@ func OwnedStale(ctx context.Context, client *kubernetes.Client, stale []k8sinven
 	}
 	return out
 }
+
+// SplitMarked reads each of entries and splits off, in input order, the ones
+// that only their keep annotation holds for the instance known by owner and,
+// before, by also. An entry that cannot be read counts as without the
+// annotation.
+func SplitMarked(ctx context.Context, client *kubernetes.Client, entries []k8sinventory.Entry, owner, also string) (marked, others []k8sinventory.Entry) {
+	for _, e := range entries {
+		live, err := getEntry(ctx, client, e)
+		if err == nil && kubernetes.JudgeLive(live, owner, also).Skip == ownership.SkipMarkedKeep {
+			marked = append(marked, e)
+		} else {
+			others = append(others, e)
+		}
+	}
+	return marked, others
+}

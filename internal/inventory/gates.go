@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"golang.org/x/mod/semver"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -177,9 +178,26 @@ type KeepSupport struct {
 }
 
 // ControllerKnowsKeep compares the version of the running controller with
-// KeepMarkSince.
-func ControllerKnowsKeep(_ context.Context, _ *kubernetes.Client) KeepSupport {
-	return KeepSupport{}
+// KeepMarkSince, by MAJOR.MINOR. A Platform that is absent, cannot be read or
+// reports no version says nothing about the controller.
+func ControllerKnowsKeep(ctx context.Context, client *kubernetes.Client) KeepSupport {
+	plat, err := client.Dynamic.Resource(PlatformGVR).Get(ctx, PlatformSingletonName, metav1.GetOptions{})
+	if err != nil {
+		output.Debug("cannot read which controller runs", "error", err)
+		return KeepSupport{}
+	}
+	//nolint:errcheck // best-effort read; wrong-typed status.controllerVersion treated as absent
+	version, _, _ := unstructured.NestedString(plat.Object, "status", "controllerVersion")
+	if !semver.IsValid(ensureVPrefix(version)) {
+		return KeepSupport{}
+	}
+	knows := semver.Compare(semver.MajorMinor(ensureVPrefix(version)), semver.MajorMinor(ensureVPrefix(KeepMarkSince))) >= 0
+	return KeepSupport{Known: true, Knows: knows, Version: version}
+}
+
+// UnknownMark says that the controller deletes marked objects.
+func (s KeepSupport) UnknownMark() string {
+	return fmt.Sprintf("The controller in this cluster (%s) does not know the mark %s and deletes marked objects too.", s.Version, opmlabels.AnnotationKeep)
 }
 
 // GateStatusRBAC issues a SelfSubjectAccessReview for patching
