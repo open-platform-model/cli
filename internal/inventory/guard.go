@@ -128,7 +128,11 @@ func Guard(ctx context.Context, client *kubernetes.Client, in GuardInput) (Guard
 		switch {
 		case verdict.Allowed():
 			if !inInventory && opmlabels.IsOPMManagedBy(live.GetLabels()[opmlabels.ManagedBy]) {
-				result.Managed = append(result.Managed, entry)
+				if ownership.MarkedKeep(live.GetAnnotations()) {
+					result.Marked = append(result.Marked, entry)
+				} else {
+					result.Managed = append(result.Managed, entry)
+				}
 			}
 		case verdict.Refuse == ownership.RefuseAdoptedElsewhere && !in.RefuseLetGo:
 			result.LetGo = append(result.LetGo, LetGo{Entry: entry, Message: verdict.Message})

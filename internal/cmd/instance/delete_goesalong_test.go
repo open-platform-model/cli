@@ -492,7 +492,7 @@ func TestInstanceDelete_AControllerOfUnknownVersion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := newClub(t, clubCluster("guestbook-db", "true")).managedByController(t, version, true, "").question(t, deleteFlags{})
 
-			_, list, found := strings.Cut(q, "Marked to stay (a controller older than 1.7.0 deletes them):")
+			_, list, found := strings.Cut(q, "Marked to stay (a controller older than 1.7.0 deletes them, and their disk claims with them):")
 			require.True(t, found, q)
 			assert.Contains(t, list, "Cluster/club/guestbook-db")
 			assert.NotContains(t, q, "does not know the mark")

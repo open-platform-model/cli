@@ -82,7 +82,7 @@ When the claims of a namespace cannot be listed, the lines SHALL say so, name th
 
 ### Requirement: A run without a question prints the same lines as warnings
 
-With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHALL print the lines that the question would print as warnings and go on. The text SHALL NOT tell the user to answer.
+With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHALL print the lines that the question would print as warnings and go on. The text SHALL NOT tell the user to answer. The line about a controller that is older than the mark SHALL be printed here only when a tracked object is marked.
 
 #### Scenario: Delete with yes
 
@@ -116,12 +116,12 @@ For a controller-managed instance with `spec.prune` set, the command SHALL compa
 
 ### Requirement: The question does not guess the version of the controller
 
-When the version of the controller cannot be read or is no version, the lines SHALL NOT say that the controller is too old. When an object is marked, they SHALL name the version from which a controller keeps it.
+When the version of the controller cannot be read or is no version, the lines SHALL NOT say that the controller is too old. When an object is marked, they SHALL name the version from which a controller keeps it, and that an older one deletes it and the claims that belong to it. The same note SHALL follow the command that marks an owner.
 
 #### Scenario: The Platform cannot be read
 
 - **WHEN** the user may not read the `Platform` and a tracked object is marked
-- **THEN** the lines name the object and say that a controller older than the first version that knows the mark deletes it
+- **THEN** the lines name the object and say that a controller older than the first version that knows the mark deletes it, and its disk claims with it
 
 #### Scenario: The Platform cannot be read and nothing is marked
 

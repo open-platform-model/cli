@@ -3,10 +3,12 @@ package instance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -20,8 +22,10 @@ const (
 	fateNoPrune = "kept: --no-prune removes nothing"
 	fateClaim   = "kept: pass --delete-data to remove it and its data"
 	// fateMarked is an object the keep annotation holds.
-	fateMarked  = "kept: " + kubernetes.MarkedReason
-	fateUnknown = "cannot tell whether the next apply removes it"
+	fateMarked = "kept: " + kubernetes.MarkedReason
+	// fateByController is an object that the controller of the instance prunes.
+	fateByController = "the controller removes it"
+	fateUnknown      = "cannot tell whether the next apply removes it"
 	// fateReleased is a claim the user took the instance label off.
 	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
 )
@@ -82,7 +86,7 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 	}
 	fates := map[string]string{}
 	for _, e := range stale {
-		fate := "the controller removes it"
+		fate := fateByController
 		switch {
 		case !rec.Prune:
 			fate = "kept: spec.prune of the instance is not set"
@@ -96,4 +100,30 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 		fates[fateKey(e.Kind, e.Namespace, e.Name)] = fate
 	}
 	return fates
+}
+
+// nameMarks corrects, in fates, what the controller does with an object that
+// it would remove but for its keep annotation: the version of the controller
+// decides whether it keeps the object.
+func nameMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, live []*unstructured.Unstructured, fates map[string]string) {
+	var marked []string
+	for _, obj := range live {
+		key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName())
+		if fates[key] == fateByController && kubernetes.JudgeLive(obj, rec.InstanceUUID, rec.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
+			marked = append(marked, key)
+		}
+	}
+	if len(marked) == 0 {
+		return
+	}
+	fate := fateMarked
+	switch support := inventory.ControllerKnowsKeep(ctx, client); {
+	case !support.Known:
+		fate = fmt.Sprintf("%s: controller %s and later keep it, an older controller removes it", kubernetes.MarkedReason, inventory.KeepMarkSince)
+	case !support.Knows:
+		fate = fmt.Sprintf("%s: controller %s does not know the mark %s", fateByController, support.Version, opmlabels.AnnotationKeep)
+	}
+	for _, key := range marked {
+		fates[key] = fate
+	}
 }

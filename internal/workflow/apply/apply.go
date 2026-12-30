@@ -269,6 +269,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	if err != nil {
 		return err
 	}
+	if req.Options.WarnUnrecorded && prevRecord == nil && len(guard.Managed) == 0 && len(guard.Marked) > 0 {
+		instanceLog.Info(takingBackLine(len(guard.Marked), dryRun))
+	}
 	if req.Options.WarnUnrecorded && prevRecord == nil && len(guard.Managed) > 0 {
 		instanceLog.Warn(unrecordedResourcesWarning(len(guard.Managed), len(currentEntries), name, instanceID, dryRun))
 	}
@@ -1251,6 +1254,16 @@ func withoutLetGo(resources []*unstructured.Unstructured, letGo []inventory.LetG
 // lastMigratingRelease is the last opm release that moved an inventory kept
 // in a Secret into the ModuleInstance record.
 const lastMigratingRelease = "v1.0.0-beta.10"
+
+// takingBackLine is said by a first install that found no objects of OPM but
+// marked ones: an earlier delete kept them on purpose.
+func takingBackLine(marked int, dryRun bool) string {
+	verb := "taking back"
+	if dryRun {
+		verb = "a real apply would take back"
+	}
+	return fmt.Sprintf("%s %d object(s) that %s kept", verb, marked, opmlabels.AnnotationKeep)
+}
 
 // unrecordedResourcesWarning is the warning of a first install that found
 // existing of its rendered resources already in the cluster under OPM
