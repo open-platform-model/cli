@@ -49,6 +49,8 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return err
 	}
 
+	warnControllerSuspended(ctx, req, rec)
+
 	// The edit carries the instance's CURRENT owner, not an empty one. Under
 	// server-side apply this manager's document is its complete declared
 	// intent, so omitting spec.owner would release the field and let the API
@@ -123,6 +125,8 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return err
 	}
 
+	warnControllerSuspended(ctx, req, rec)
+
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
@@ -181,8 +185,8 @@ func warnThinEditorFlags(req Request, name string) {
 }
 
 // guardThinEdit refuses an edit of a controller-managed instance that would
-// do what the flags forbid, or remove everything without --force. Under
-// spec.prune the controller removes what the module no longer renders, so
+// do what the flags forbid, or remove everything without --force. When the
+// controller removes what the module no longer renders,
 // --no-prune cannot be kept, and a render of nothing removes the instance's
 // objects as an apply of the CLI would.
 func guardThinEdit(req Request, rec *inventory.Record) error {
@@ -191,19 +195,20 @@ func guardThinEdit(req Request, rec *inventory.Record) error {
 	}
 	if req.Options.NoPrune {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
-			"--no-prune has no effect on instance %q: the opm-controller manages it, and spec.prune of its ModuleInstance says to remove what the module no longer renders\n"+
+			"--no-prune has no effect on instance %q: the opm-controller manages it and removes what the module no longer renders, because %s\n"+
 				"Leave the flag out, or set spec.prune to false to keep those objects",
-			req.Result.Instance.Name)}
+			req.Result.Instance.Name, rec.PruneReason())}
 	}
 	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
 		return fmt.Errorf(
-			"render produced 0 resources but previous inventory has %d entries: the controller would prune all resources; use --force to proceed", tracked)
+			"render produced 0 resources but previous inventory has %d entries: the controller would prune all resources, because %s; use --force to proceed", tracked, rec.PruneReason())
 	}
 	return nil
 }
 
 // previewControllerRemoval lists what the controller would do with the objects
-// the module no longer renders, by the spec of the instance.
+// the module no longer renders, by its answer about pruning
+// and spec.dataPolicy.
 func previewControllerRemoval(req Request, rec *inventory.Record) {
 	sent := CurrentInventoryEntries(req.Result.Resources)
 	stale := ComputeStaleInventorySet(rec.Inventory.Entries, sent)
@@ -211,7 +216,7 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 		return
 	}
 	if !rec.Prune {
-		req.Log.Info(fmt.Sprintf("spec.prune is not set: the controller would keep %d resource(s) the module no longer renders", len(stale)))
+		req.Log.Info(fmt.Sprintf("%s: the controller would keep %d resource(s) the module no longer renders", rec.PruneReason(), len(stale)))
 		return
 	}
 	prunable, protected := inventory.SplitProtected(stale)
@@ -220,7 +225,7 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 		prunable, claims = inventory.SplitDataClaims(prunable)
 	}
 	if len(prunable) > 0 {
-		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s)", len(prunable)))
+		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s), because %s", len(prunable), rec.PruneReason()))
 		for _, e := range prunable {
 			req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
 		}

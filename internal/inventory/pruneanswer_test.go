@@ -73,3 +73,35 @@ func TestRecord_PruneIsTheValueThatCounts(t *testing.T) {
 		})
 	}
 }
+
+// Before the controller has looked at the last change, the record holds the
+// answer that the controller will most likely reach, and says that it is not
+// settled.
+func TestRecord_PruneBeforeTheControllerHasLooked(t *testing.T) {
+	tests := []struct {
+		name      string
+		spec      any
+		status    any
+		want      bool
+		unsettled bool
+		reason    string
+	}{
+		{"spec.prune set over the default", true, pruneStatus(false, "Default"), true, true, "spec.prune is set"},
+		{"the annotation still keeps", true, pruneStatus(false, "Namespace"), false, true, "opmodel.dev/prune"},
+		{"the annotation still deletes", nil, pruneStatus(true, "Namespace"), true, true, "opmodel.dev/prune"},
+		{"another change under the default", nil, pruneStatus(false, "Default"), false, true, "spec.prune is not set"},
+		{"spec.prune taken away", nil, pruneStatus(false, "Spec"), true, true, "has not looked"},
+		{"spec.prune false", false, pruneStatus(true, "Spec"), false, false, "spec.prune is false"},
+		{"an older controller", true, nil, true, false, "spec.prune is set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, 2, 1)), "web", "shop")
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, rec.Prune)
+			assert.Equal(t, tt.unsettled, rec.PruneUnsettled())
+			assert.Contains(t, rec.PruneReason(), tt.reason)
+		})
+	}
+}

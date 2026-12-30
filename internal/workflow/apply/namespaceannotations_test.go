@@ -221,6 +221,20 @@ func TestExecute_WarnsInASuspendedNamespaceForAnAppOfTheController(t *testing.T)
 	assert.Empty(t, c.stored())
 }
 
+// A controller that reports no status.prune can be older than the annotation,
+// and then it applies the change. The warning promises nothing for it.
+func TestExecute_SuspendWarningForAControllerThatCanBeOlder(t *testing.T) {
+	const older = "older than the annotation"
+	log, err := controllerShop(t, nil, nil, "Suspended", suspended()).apply(Options{DryRun: true}, "keep", "stale")
+	require.NoError(t, err, log)
+	assert.Contains(t, log, older)
+
+	log, err = controllerShop(t, nil, statusPrune(false, "Default"), "Suspended", suspended()).apply(Options{DryRun: true}, "keep", "stale")
+	require.NoError(t, err, log)
+	assertWarnsOf(t, log, opmlabels.AnnotationSuspend)
+	assert.NotContains(t, log, older)
+}
+
 // A value that is not allowed suspends. The warning names it, and the values
 // that are allowed.
 func TestExecute_NamesASuspendValueThatIsNotAllowed(t *testing.T) {

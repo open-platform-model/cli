@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
@@ -64,7 +65,9 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 }
 
 // controllerFates says what the controller does with each stale entry of an
-// instance it manages: its spec decides, and no flag of the CLI does.
+// instance it manages: its spec, the
+// annotation of its namespace and the default of the controller decide, and no
+// flag of the CLI does.
 func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*unstructured.Unstructured) map[string]string {
 	released := map[string]bool{}
 	for _, obj := range live {
@@ -72,12 +75,14 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 			released[fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName())] = true
 		}
 	}
+	// The lines are about resources, so spec.prune is named as the instance's.
+	reason := strings.Replace(rec.PruneReason(), "spec.prune is", "spec.prune of the instance is", 1)
 	fates := map[string]string{}
 	for _, e := range stale {
-		fate := "the controller removes it"
+		fate := "the controller removes it: " + reason
 		switch {
 		case !rec.Prune:
-			fate = "kept: spec.prune of the instance is not set"
+			fate = "kept: " + reason
 		case kubernetes.IsProtectedKind(e.Group, e.Kind):
 			fate = "left behind: " + kubernetes.ProtectedKindReason
 		case kubernetes.IsDataClaim(e.Group, e.Kind) && rec.DataPolicy != dataPolicyDelete:
