@@ -55,6 +55,37 @@ func TestDiff_NoDifferenceOfAMarkSetByHand(t *testing.T) {
 	}
 }
 
+// An older controller writes the value of the module over the mark, and the
+// diff shows that.
+func TestDiff_AnOlderControllerTakesOffAMarkSetByHand(t *testing.T) {
+	c := newClub(t, markedByHand(t, opmlabels.ManagedByController, "true")).managedByController(t, "1.6.0", true, "")
+
+	out, err := c.diffServed(t, keepingSecret("login", "false"))
+
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, noDifferences)
+	assert.Contains(t, out, opmlabels.AnnotationKeep)
+}
+
+// The version of the controller is read only when the module sets false.
+func TestDiff_NoReadOfTheVersionWithoutNeed(t *testing.T) {
+	c := newClub(t, markedByHand(t, opmlabels.ManagedByController, "true")).managedByController(t, "1.6.0", true, "")
+
+	out, err := c.diffServed(t, keepingSecret("login", "true"))
+
+	require.NoError(t, err, out)
+	assert.Zero(t, c.requests("get", "platforms"))
+}
+
+// An object that opm could not read may carry a value.
+func TestInstanceDelete_TheCommandForAnUnreadableOwnerOverwrites(t *testing.T) {
+	db := clubCluster("guestbook-db", "false")
+	c := newClub(t, db).add(t, operatorClaim("guestbook-db-1", db)).
+		managedByController(t, "1.7.0", true, "").deny("get", "clusters")
+
+	assert.Contains(t, c.question(t, deleteFlags{}), "guestbook-db -n club opmodel.dev/keep=true --overwrite\n")
+}
+
 // A user who may only read gets the diff without a dry run.
 func TestDiff_AMarkSetByHandWithoutTheRightToDryRun(t *testing.T) {
 	readOnly := func(t *testing.T, live *unstructured.Unstructured) string {

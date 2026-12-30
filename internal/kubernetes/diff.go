@@ -373,6 +373,10 @@ type DiffOptions struct {
 	// would store, so that added and removed fields show and server defaults
 	// do not. Empty compares only the fields the render holds.
 	FieldManager string
+
+	// TakesOffMarks is set when the apply overwrites a keep mark that was set
+	// by hand: that of a controller that does not know the mark.
+	TakesOffMarks bool
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
@@ -422,6 +426,10 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Err: fmt.Errorf("reading the live object: %w", err),
 			})
 			continue
+		}
+
+		if !diffOpts.TakesOffMarks {
+			res = withoutOverwrittenMark(res, live)
 		}
 
 		var notes []string

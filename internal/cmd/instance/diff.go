@@ -179,6 +179,10 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	}
 	byController := controllerOwned(ctx, k8sClient, name, namespace)
 	diffOpts.FieldManager = applyManager(byController)
+	if byController && kubernetes.SetsNoMark(resources) {
+		support := inventory.ControllerKnowsKeep(ctx, k8sClient)
+		diffOpts.TakesOffMarks = support.Known && !support.Knows
+	}
 	if !byController {
 		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
 	}

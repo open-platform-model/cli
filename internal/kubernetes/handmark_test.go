@@ -322,3 +322,22 @@ func TestDiff_NoChangeOfAMarkedClaimThatKeepsItsSize(t *testing.T) {
 
 	assert.True(t, result.IsEmpty(), "%+v", result.Resources)
 }
+
+// The check before the first write sends what the apply sends: a namespace
+// that only its mark distinguishes does not count as changed, so what is in it
+// is checked too.
+func TestPreflight_AMarkedNamespaceDoesNotCountAsChanged(t *testing.T) {
+	namespace := func(annotations map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": settings("red", without).GetNamespace(), "annotations": annotations},
+		}}
+	}
+	rendered := namespace(map[string]any{keepKey: "false"})
+	live := kubetest.Annotated(t, kubetest.Applied(t, nil, rendered, theCLI), keepKey, "true")
+	client, _ := servingClient(live)
+
+	_, sent, err := Preflight(context.Background(), client, []*unstructured.Unstructured{rendered, settings("red", without)}, ApplyOptions{})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, sent, "the object in the namespace is asked about")
+}

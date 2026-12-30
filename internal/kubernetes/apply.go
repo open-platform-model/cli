@@ -518,7 +518,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	existing, getErr := client.ResourceClient(gvr, ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
 	if getErr == nil {
 		existingVersion = existing.GetResourceVersion()
-		obj = guardPVCResize(ctx, client, obj, existing)
+		obj = guardPVCResize(ctx, client, withoutOverwrittenMark(obj, existing), existing)
 		changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
 		if err != nil {
 			return "", false, notes, err

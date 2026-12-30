@@ -12,7 +12,11 @@ Considered: apply `true` in the name of the CLI. Then the mark would count as on
 
 ### One place for the apply and the diff
 
-The same function in `internal/kubernetes` cuts the object for the apply, its dry run, the diff, and the comparison without a dry run. So none of them can promise what the others do not do.
+The same function in `internal/kubernetes` cuts the object for the apply, its dry run, the diff, and the comparison without a dry run, and the check of definitions and claims before the first write. So none of them can promise what the others do not do.
+
+### The diff for a controller that is older than the mark
+
+Such a controller writes `false` over the mark. The diff then compares with the annotation, so that it shows the loss. The version is read only when the render sets the annotation to `false`.
 
 ### A finished task that is replaced
 
