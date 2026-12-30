@@ -180,7 +180,7 @@ func TestExecuteInstanceDelete_DryRunReportsKeptClaims(t *testing.T) {
 // The prompt names every claim --delete-data deletes and says the data goes;
 // without the flag it says claims are kept and names none.
 func TestDeletePrompt(t *testing.T) {
-	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"})
+	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"}, false)
 	assert.Contains(t, with, "media/config")
 	assert.Contains(t, with, "media/library")
 	assert.Contains(t, with, "the data on them will be deleted")
@@ -188,12 +188,12 @@ func TestDeletePrompt(t *testing.T) {
 	assert.True(t, strings.HasSuffix(with, "[y/N]: "), "the question comes last")
 	assert.NotContains(t, with, "are kept")
 
-	without := deletePrompt("jellyfin", "", "media", nil)
+	without := deletePrompt("jellyfin", "", "media", nil, false)
 	assert.Contains(t, without, "the PersistentVolumeClaims it tracks are kept")
 	assert.NotContains(t, without, "will be deleted")
 	assert.Equal(t, 0, strings.Count(without, "\n"), "one line when no claim is deleted")
 
-	byID := deletePrompt("", "abc-123", "media", nil)
+	byID := deletePrompt("", "abc-123", "media", nil, false)
 	assert.Contains(t, byID, `instance-id "abc-123"`)
 }
 

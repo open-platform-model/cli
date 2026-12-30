@@ -149,7 +149,7 @@ When the version of the controller cannot be read or is no version, the lines SH
 
 #### Scenario: The Platform cannot be read and nothing is marked
 
-- **WHEN** the user may not read the `Platform` and no tracked object is marked
+- **WHEN** the user may not read the `Platform` no tracked object is marked and no claim goes along
 - **THEN** no line speaks of the version of the controller
 
 ### Requirement: The closing text of a controller-managed delete names a marked object as kept
@@ -163,7 +163,7 @@ After the delete of a controller-managed instance with `spec.prune` set, a marke
 
 ### Requirement: A claim that goes with its owner is not reported as kept
 
-When `opm instance delete` of a CLI-owned instance deletes the last owner of a tracked claim that it does not delete itself, its output SHALL list the claim as deleted, with that owner, and SHALL NOT count it as kept. A dry run SHALL list it as one that would be deleted. When an object could not be deleted, the claim SHALL be listed as before.
+When `opm instance delete` of a CLI-owned instance deletes the last owner of a tracked claim that it does not delete itself, its output SHALL list the claim as deleted, with that owner, and SHALL NOT count it as kept. A dry run SHALL list it as one that would be deleted. When an object could not be deleted, the claim SHALL be listed as before. With `--wait` the command SHALL wait for the claim too.
 
 #### Scenario: A tracked claim of a deleted database
 
@@ -185,12 +185,34 @@ When `--delete-data` is set, the instance is CLI-owned and the delete removes at
 
 ### Requirement: Without delete-data the prompt says PersistentVolumeClaims are kept
 
-Without `--delete-data` the prompt for a CLI-owned instance SHALL say that the PersistentVolumeClaims it tracks are kept.
+Without `--delete-data` the prompt for a CLI-owned instance SHALL say that the PersistentVolumeClaims it tracks are kept. When one of them goes with its deleted owner, the prompt SHALL say that the other ones are kept.
 
 #### Scenario: Prompt without delete-data
 
 - **WHEN** running `opm instance delete jellyfin -n media` without `--yes`
 - **THEN** the prompt SHALL say that the PersistentVolumeClaims it tracks are kept
+
+### Requirement: A controller-managed delete that may have kept claims does not claim a full prune
+
+When the delete of a controller-managed instance with `spec.prune` set completes, its inventory tracked at least one PersistentVolumeClaim, its `spec.dataPolicy` is not `Delete` and the installed `ModuleInstance` CRD has `spec.dataPolicy` or has no schema that can be read, the closing output SHALL NOT say that every tracked resource was pruned and SHALL NOT say that the claims are still in the cluster. Only a marked claim that was read after the delete is listed as `= kept`.
+
+#### Scenario: No claim of a full prune and no claim of claims in the cluster
+
+- **WHEN** the delete of a controller-managed instance with `spec.prune` set completes, its inventory tracked at least one unmarked PersistentVolumeClaim, its `spec.dataPolicy` is not `Delete` and the installed `ModuleInstance` CRD has `spec.dataPolicy` or has no schema that can be read
+- **THEN** the closing output SHALL NOT say that every tracked resource was pruned and SHALL NOT say that the claims are still in the cluster
+
+### Requirement: The closing output of a controller-managed delete that may have kept claims names them
+
+When the delete of a controller-managed instance with `spec.prune` set completes, its `spec.dataPolicy` is not `Delete` and the installed `ModuleInstance` CRD has `spec.dataPolicy` or no schema that can be read, the closing output SHALL name each tracked claim that is not listed as kept by its mark, SHALL say that a controller with `spec.dataPolicy` keeps them and that a controller older than its CRDs deleted them, and SHALL print the `kubectl delete pvc` command for each.
+
+#### Scenario: Controller-managed delete that may have kept claims closes without claiming either outcome
+
+- **WHEN** `opm instance delete --yes` completes for a controller-managed instance whose `spec.prune` is true, whose `spec.dataPolicy` is absent and whose inventory tracks the unmarked PersistentVolumeClaim `data` in namespace `apps`
+- **AND** the installed `ModuleInstance` CRD has `spec.dataPolicy`
+- **THEN** the closing output SHALL NOT say that the controller pruned every tracked resource
+- **AND** it SHALL NOT say that the claim is still in the cluster
+- **AND** it SHALL name the claim and carry `kubectl delete pvc data -n apps`
+- **AND** it SHALL say that a controller older than its CRDs deleted the claim
 
 ### Requirement: The prompt for a controller-managed instance with prune set and no claim says nothing about claims
 

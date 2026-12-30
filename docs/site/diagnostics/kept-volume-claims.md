@@ -50,11 +50,11 @@ What happens to the claim next depends on the command:
 | Command | The claim afterwards |
 | --- | --- |
 | `opm instance delete` | The `ModuleInstance` is deleted, so OPM no longer tracks the claim. No later `opm` command deletes it. If you apply the instance again, the apply takes the claim back and warns that it was not recorded. For a marked claim it prints one short line in place of the warning. |
-| `opm instance apply`, `opm module apply` | The claim stays in the inventory of the instance. Every later apply lists it as kept again, until an apply with `--delete-data` prunes it or you delete the claim yourself. An apply drops a claim that is no longer in the cluster from the inventory and does not list it. |
+| `opm instance apply`, `opm module apply` | The claim stays in the inventory of the instance. Every later apply lists it as kept again, until an apply with `--delete-data` prunes it or you delete the claim yourself. An apply drops a claim that is no longer in the cluster from the inventory and does not list it. A marked claim leaves the inventory at once, and `--delete-data` does not prune it. |
 
 ## Mark an object to stay
 
-Set the annotation `opmodel.dev/keep` to `true` on an object, and OPM does not delete it: not when you delete the instance, and not when a new version of the module no longer has it. This works for every kind of object. A marked claim stays also with `--delete-data`.
+Set the annotation `opmodel.dev/keep` to `true` on an object, and OPM does not delete it: not when you delete the instance, and not when a new version of the module no longer has it. This works for every kind of object. A marked claim stays also with `--delete-data`, but not when [the object it belongs to](#a-disk-that-goes-with-a-deleted-object) is deleted.
 
 Set the mark in the module, or on the object in the cluster:
 
@@ -103,7 +103,9 @@ WARN Cluster/club/guestbook-db: the annotation opmodel.dev/keep has the value "t
 
 ## A disk that goes with a deleted object
 
-An object can make a claim that OPM does not track. CloudNativePG, for example, makes the claim for the disk of each `Cluster`. The claim belongs to the `Cluster`, and Kubernetes deletes it, with its data, when the `Cluster` is deleted. The rule at the top of this page does not help there, because `opm` does not delete the claim itself.
+A claim can belong to another object. CloudNativePG, for example, makes the claim for the disk of each `Cluster`. The claim belongs to the `Cluster`, and Kubernetes deletes it, with its data, when the `Cluster` is deleted. The rule at the top of this page does not help there, because `opm` does not delete the claim itself.
+
+**A mark on the claim does not help either:** Kubernetes does not know the mark. Mark the object that the claim belongs to.
 
 So the question before a delete names each claim that belongs directly to an object that is deleted:
 
@@ -157,7 +159,7 @@ Run the apply once with `--delete-data`. It prunes every stale claim of the inst
 - **Claims that a StatefulSet creates.** A StatefulSet creates one claim per replica from its `volumeClaimTemplates`. OPM does not track those claims, so `opm` never deletes them, with or without `--delete-data`. Kubernetes keeps them when the StatefulSet is deleted, unless the StatefulSet sets `persistentVolumeClaimRetentionPolicy`. Then they go with the StatefulSet, and the question names them. Delete them with `kubectl delete pvc`.
 - **Controller-managed instances.** There the controller deletes, not `opm`, and `--delete-data` does not change what it does. See [Controller-managed instances](#controller-managed-instances).
 - **Other kinds.** Without a mark, only a `PersistentVolumeClaim` of the core API group is kept. Namespaces and CustomResourceDefinitions are never deleted, and no flag changes that.
-- **`opm controller uninstall`.** The controller module renders no claim, so uninstall has nothing to keep.
+- **`opm controller uninstall`.** The controller module renders no claim, so uninstall has no claim to keep. It keeps a marked object, and its last line counts it.
 
 ## Controller-managed instances
 
