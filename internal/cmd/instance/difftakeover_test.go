@@ -8,12 +8,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -118,6 +120,13 @@ func diffShop(t *testing.T, owner string, live []*unstructured.Unstructured, ref
 		objs = append(objs, obj.DeepCopy())
 	}
 	client, fake := fakeClusterClient(objs...)
+	rights := k8sfake.NewClientset()
+	rights.PrependReactor("create", "selfsubjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		review := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SelfSubjectAccessReview).DeepCopy()
+		review.Status.Allowed = !apierrors.IsForbidden(refusals[review.Spec.ResourceAttributes.Resource])
+		return true, review, nil
+	})
+	client.Clientset = rights
 	manager := byCLI
 	if owner == inventory.OwnerController {
 		manager = byController
@@ -248,6 +257,18 @@ func TestExecuteInstanceDiff_PromisesNothingWhenAnotherObjectStaysRefused(t *tes
 		}, shopService(rendered), deployment(2))
 
 		assert.Equal(t, 2, strings.Count(out, "apply would be refused: "), out)
+		assert.NotContains(t, out, " takes ")
+	})
+
+	t.Run("an object that the user may not write", func(t *testing.T) {
+		configMap := shopObject("v1", "ConfigMap", "shop", nil)
+
+		out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{edited, configMap}, map[string]error{
+			"services":   doubledPorts(rendered),
+			"configmaps": apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "shop", nil),
+		}, shopService(rendered), configMap)
+
+		assert.Equal(t, 1, strings.Count(out, "apply would be refused: "), out)
 		assert.NotContains(t, out, " takes ")
 	})
 

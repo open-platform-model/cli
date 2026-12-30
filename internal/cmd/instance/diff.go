@@ -411,14 +411,15 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 		}
 	}
 	// The apply takes something back only when that answers every object, so
-	// one without an answer counts too.
+	// one without an answer counts too, and so does one the caller may not write.
 	for _, p := range diffResult.Partial {
 		if kubernetes.Unanswered(p.Err) {
 			refused.AddRefusal(p.Object, p.Err)
 		}
 	}
 	plan, ok := kubernetes.PlanTakeOver(ctx, k8sClient, refused, applyManager(byController))
-	if ok && !running && len(diffResult.Errors) == 0 {
+	mayWrite := byController || !diffResult.NoDryRun
+	if ok && mayWrite && !running && len(diffResult.Errors) == 0 {
 		for i, t := range plan {
 			e := &refused.Errors[i]
 			notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(t.DiffLines(byController), "\n")
@@ -439,11 +440,11 @@ func noteOtherPrograms(diffResult *kubernetes.DiffResult, refused *kubernetes.Ap
 		if len(e.HeldBy) == 0 {
 			continue
 		}
-		lines := []string{"apply would be refused: " + e.Err.Error()}
+		note := "apply would be refused: " + e.Err.Error()
 		for _, f := range e.HeldBy {
-			lines = append(lines, kubernetes.HeldByText(f))
+			note += "\n" + kubernetes.HeldByText(f)
 		}
-		notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(lines, "\n")
+		notes[fateKey(e.Kind, e.Namespace, e.Name)] = note
 		// This was an answer after all.
 		diffResult.Partial = slices.DeleteFunc(diffResult.Partial, func(p *kubernetes.DiffError) bool { return p.Object == e.Object })
 	}

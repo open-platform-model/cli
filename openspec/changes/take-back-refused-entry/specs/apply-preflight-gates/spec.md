@@ -48,7 +48,7 @@ When the API server refuses objects in the check before the first write, and eac
 
 ### Requirement: The apply names each entry that it took back
 
-For each entry that it took over, the apply SHALL print one line with the object, the field and the program that owned it. The field SHALL have the form in which Kubernetes prints it in a conflict, such as `.spec.ports[port=8080,protocol="TCP"]`.
+For each entry that it took over, the apply SHALL print one line with the object, the field and the program that owned it. When the apply is interrupted by Ctrl-C or SIGTERM during the takeover, it SHALL finish the object in hand, SHALL name the fields it took so far, and SHALL apply nothing. The field SHALL have the form in which Kubernetes prints it in a conflict, such as `.spec.ports[port=8080,protocol="TCP"]`.
 
 #### Scenario: Taken from kubectl
 
@@ -60,14 +60,24 @@ For each entry that it took over, the apply SHALL print one line with the object
 - **WHEN** the apply took a port over from the controller
 - **THEN** the line names `opm-controller`
 
+#### Scenario: Interrupted during the takeover
+
+- **WHEN** SIGTERM arrives while the first of two objects is taken over
+- **THEN** the output names the field of the first one, the ownership of the second one is as before, and nothing is applied
+
 ### Requirement: Nothing is taken over when one object stays refused
 
-When at least one refused object cannot be repaired by a takeover, or the cluster gave no answer about one, the apply SHALL take over nothing for any object and SHALL stop as it does for a refusal. A finished one-time task that the apply replaces and an unchanged one that it leaves alone SHALL NOT count as refused here.
+When at least one refused object cannot be repaired by a takeover, or the cluster gave no answer about one, or the user may not write one, the apply SHALL take over nothing for any object and SHALL stop as it does for a refusal. A finished one-time task that the apply replaces and an unchanged one that it leaves alone SHALL NOT count as refused here.
 
 #### Scenario: A second object with a mistake
 
 - **WHEN** a Service can be repaired and a Deployment of the same instance is refused for a mistake in the module
 - **THEN** the apply exits 1, the ownership of both objects is as before, and both refusals are printed
+
+#### Scenario: The user may not write a second object
+
+- **WHEN** a Deployment can be repaired, and the user may not patch the Service of the same instance
+- **THEN** the apply exits 1, the ownership of both objects is as before, and the missing right is printed
 
 #### Scenario: A finished task of the same instance changed
 
