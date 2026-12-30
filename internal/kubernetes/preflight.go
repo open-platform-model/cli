@@ -147,6 +147,9 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 			out.absent = true
 		}
 	}
+	if live != nil {
+		obj = withoutOverwrittenMark(obj, live)
+	}
 	if live != nil && isClaim {
 		obj, _ = keepClaimSize(ctx, client, obj, live)
 	}

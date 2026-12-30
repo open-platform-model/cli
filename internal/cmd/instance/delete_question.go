@@ -113,6 +113,11 @@ func (v deleteView) howToKeep(ctx context.Context, client *kubernetes.Client, cl
 	for i := range claims {
 		for _, owner := range claims[i].Owners {
 			command := fmt.Sprintf("  kubectl annotate %s %s=true", kubernetes.KubectlArgsOf(ctx, client, owner), opmlabels.AnnotationKeep)
+			// kubectl refuses to change a value without the flag. What opm
+			// could not read may have one.
+			if _, set := owner.GetAnnotations()[opmlabels.AnnotationKeep]; set || owner.GetUID() == "" {
+				command += " --overwrite"
+			}
 			if !slices.Contains(commands, command) {
 				commands = append(commands, command)
 			}

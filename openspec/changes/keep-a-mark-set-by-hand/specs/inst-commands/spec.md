@@ -14,6 +14,11 @@
 - **WHEN** the same diff runs for a user who may only read
 - **THEN** it does not name the annotation
 
+#### Scenario: A controller that is older than the mark
+
+- **WHEN** the instance is managed by a controller that does not know the mark, which writes `false`
+- **THEN** the diff shows the change to `false`
+
 #### Scenario: The mark of an earlier version of the module
 
 - **WHEN** only the CLI set the live value `true` and the render sets `false`

@@ -1,6 +1,9 @@
 package kubernetes
 
 import (
+	"slices"
+
+	"github.com/open-platform-model/library/opm/k8s/fieldowner"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -22,6 +25,27 @@ func WrongMarks(objects []*unstructured.Unstructured) []WrongMark {
 		}
 	}
 	return wrong
+}
+
+// withoutOverwrittenMark is rendered as an apply sends it over live: without
+// the keep annotation when that would take off a mark that somebody set by
+// hand. rendered is not changed.
+func withoutOverwrittenMark(rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
+	if !fieldowner.KeepSetByHand(fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers}) {
+		return rendered
+	}
+	sent := rendered.DeepCopy()
+	unstructured.RemoveNestedField(sent.Object, "metadata", "annotations", opmlabels.AnnotationKeep)
+	return sent
+}
+
+// SetsNoMark reports whether one of objects carries the keep annotation with
+// a value that does not hold it.
+func SetsNoMark(objects []*unstructured.Unstructured) bool {
+	return slices.ContainsFunc(objects, func(obj *unstructured.Unstructured) bool {
+		_, set := obj.GetAnnotations()[opmlabels.AnnotationKeep]
+		return set && !ownership.MarkedKeep(obj.GetAnnotations())
+	})
 }
 
 // markAfterApply is the object to look at for the mark that rendered has after
