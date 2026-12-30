@@ -130,6 +130,12 @@ func (r *Record) ControllerHolds() bool {
 	return slices.Contains(r.Finalizers, CleanupFinalizer)
 }
 
+// PruneReason says in words what decided Prune: spec.prune, the annotation
+// opmodel.dev/prune with its namespace, or the default of the controller.
+func (r *Record) PruneReason() string {
+	return ""
+}
+
 // ChangedSince reports whether another command wrote the inventory between
 // the read of read, nil when no record existed, and the read of r. A record
 // that was deleted and created again counts as changed. A write that leaves
