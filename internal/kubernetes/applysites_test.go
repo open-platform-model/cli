@@ -35,6 +35,8 @@ import (
 //     is about to apply, which the guard allowed with it.
 //   - internal/kubernetes/preflight.go:DryRunApply: a server-side dry run,
 //     which stores nothing.
+//   - internal/kubernetes/kubetest/serverside.go: the API server of a test,
+//     which writes to the fake cluster in memory. Only tests import it.
 //   - internal/workflow/apply/keptidentity.go:relabelOne: the identity label
 //     of an object the record keeps, after the delete verdict allowed it.
 var allowedApplySites = []string{
@@ -46,6 +48,9 @@ var allowedApplySites = []string{
 	"internal/kubernetes/apply.go:ApplyOne",
 	"internal/kubernetes/apply.go:applyOne",
 	"internal/kubernetes/apply.go:applyStage",
+	"internal/kubernetes/kubetest/serverside.go:Annotated",
+	"internal/kubernetes/kubetest/serverside.go:ServerSideApply",
+	"internal/kubernetes/kubetest/serverside.go:applied",
 	"internal/kubernetes/preflight.go:DryRunApply",
 	"internal/kubernetes/transitions.go:mergePatch",
 	"internal/kubernetes/transitions.go:transition",
