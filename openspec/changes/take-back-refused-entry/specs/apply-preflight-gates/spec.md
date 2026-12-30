@@ -84,6 +84,11 @@ When the entry in the way is owned by a program other than `kubectl` and OPM, th
 - **THEN** the apply exits 1 and changes nothing
 - **AND** the output names `some-ui` and `.spec.ports[port=8080,protocol="TCP"]`
 
+#### Scenario: Another program changed the port of a Service with a fixed node port
+
+- **WHEN** `some-ui` owns the port in the way, and the API server answers with an internal error for the node port used twice
+- **THEN** the apply exits 1, names `some-ui` and the field, and does not say to try again
+
 ### Requirement: A takeover holds only for the object that was read
 
 When another writer changes the object between the read and the takeover, the apply SHALL read it and check it again, three times at most. When the API server refuses the object again after the takeover, the apply SHALL stop with that refusal, SHALL NOT try another takeover, and SHALL say that only the ownership of the named fields changed.

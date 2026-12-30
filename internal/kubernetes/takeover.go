@@ -98,6 +98,9 @@ func planAll(ctx context.Context, client *Client, refused *ApplyResult, manager 
 		e := &refused.Errors[i]
 		var planned bool
 		moves[i], e.HeldBy, planned = planTakeover(ctx, client, e.Object, e.Err, manager)
+		// A node port used twice comes as an internal error, which reads like no
+		// answer until the library finds what stands in the way.
+		e.Unanswered = e.Unanswered && len(e.HeldBy) == 0
 		ok = ok && planned
 	}
 	return moves, ok
