@@ -327,6 +327,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return err
 		}
 		applyResources = withoutObjects(applyResources, unchanged)
+		warnWrongMarks(kubernetes.WrongMarks(unchanged), cliKeeps, instanceLog)
 	}
 
 	// From the first write on, SIGINT and SIGTERM stop the apply instead of
@@ -371,6 +372,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			Before:            replaceBefore(req.K8sClient, replace, timeout, instanceLog),
 		})
 		if applyResult != nil {
+			warnWrongMarks(applyResult.WrongMarks, cliKeeps, instanceLog)
 			req.applied = append(req.applied, applyResult.Objects...)
 		}
 		// An apply that did not finish prunes nothing and records what it
@@ -401,6 +403,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 			}
 			logWouldReplace(would, instanceLog)
+			warnWrongMarks(kubernetes.WrongMarks(would), cliKeeps, instanceLog)
 			applyResult.Applied += len(would)
 			applyResult.Replaced = len(would)
 		}
@@ -451,7 +454,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
 		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
-		logMarked(removal.Marked, true, instanceLog)
+		logMarked(ctx, req.K8sClient, removal.Marked, true, instanceLog)
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
@@ -484,7 +487,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				instanceLog.Warn(fmt.Sprintf("leaving %d resource(s) behind", len(protected)))
 				logLeftBehind(protected, instanceLog)
 			}
-			logMarked(removal.Marked, false, instanceLog)
+			logMarked(ctx, req.K8sClient, removal.Marked, false, instanceLog)
 			if len(keptClaims) > 0 {
 				logKeptClaims(keptClaims, false, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
@@ -608,7 +611,7 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, namespace string
 	for i := range leftBehind {
 		lb := &leftBehind[i]
 		if lb.Skip == ownership.SkipMarkedKeep {
-			logMarked([]k8sinventory.Entry{lb.Entry}, false, instanceLog)
+			logMarked(ctx, client, []k8sinventory.Entry{lb.Entry}, false, instanceLog)
 			continue
 		}
 		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
@@ -662,7 +665,7 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, namespace stri
 	for i := range leftBehind {
 		lb := &leftBehind[i]
 		if lb.Skip == ownership.SkipMarkedKeep {
-			logMarked([]k8sinventory.Entry{lb.Entry}, true, instanceLog)
+			logMarked(ctx, client, []k8sinventory.Entry{lb.Entry}, true, instanceLog)
 			continue
 		}
 		status := output.StatusWouldKeep
@@ -717,14 +720,27 @@ func logKeptClaims(claims []k8sinventory.Entry, preview bool, instanceLog *log.L
 
 // logMarked prints one line per stale entry that the keep annotation holds,
 // with the status "kept". The user asked for it, so it is no warning. The entry
-// leaves the record, which nothing else on screen says.
-func logMarked(marked []k8sinventory.Entry, preview bool, instanceLog *log.Logger) {
+// leaves the record, which nothing else on screen says. A value of the
+// annotation that is not allowed is reported with it.
+func logMarked(ctx context.Context, client *kubernetes.Client, marked []k8sinventory.Entry, preview bool, instanceLog *log.Logger) {
 	reason := kubernetes.MarkedReason + "; no longer tracked"
 	if preview {
 		reason = kubernetes.MarkedReason + "; would no longer be tracked"
 	}
 	for _, e := range marked {
 		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept), "reason", reason)
+	}
+	warnWrongMarks(inventory.WrongMarksOf(ctx, client, marked), cliKeeps, instanceLog)
+}
+
+// cliKeeps is what the CLI does with a marked object that it applies itself.
+var cliKeeps = inventory.KeepSupport{Known: true, Knows: true}
+
+// warnWrongMarks prints one warning per keep annotation whose value is not
+// allowed; support says who deletes the objects.
+func warnWrongMarks(wrong []kubernetes.WrongMark, support inventory.KeepSupport, instanceLog *log.Logger) {
+	for _, m := range wrong {
+		instanceLog.Warn(support.DescribeWrongMark(m))
 	}
 }
 

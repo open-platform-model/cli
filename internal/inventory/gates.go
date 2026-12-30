@@ -202,8 +202,29 @@ func (s KeepSupport) UnknownMark() string {
 
 // DescribeWrongMark names the object of m, its value and the allowed ones, and
 // says what happens to the object.
-func (s KeepSupport) DescribeWrongMark(_ kubernetes.WrongMark) string {
-	return ""
+func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
+	object := m.Kind + "/" + m.Name
+	if m.Namespace != "" {
+		object = m.Kind + "/" + m.Namespace + "/" + m.Name
+	}
+	fate := "The object is kept until it is corrected"
+	switch {
+	case !s.Known:
+		fate = fmt.Sprintf("A controller from %s on keeps the object until it is corrected, an older one deletes it", KeepMarkSince)
+	case !s.Knows:
+		fate = fmt.Sprintf("The controller in this cluster (%s) does not know the annotation and deletes the object all the same", s.Version)
+	}
+	return fmt.Sprintf(`%s: the annotation %s has the value %q; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)
+}
+
+// KeepSupportOf is who deletes the objects of rec, and whether that knows the
+// keep annotation: the CLI does, and where nothing is deleted a mark holds as
+// well. It reads the Platform for an instance that the controller prunes.
+func KeepSupportOf(ctx context.Context, client *kubernetes.Client, rec *Record) KeepSupport {
+	if rec == nil || ResolveOwnership(rec) != ModeControllerOwned || !rec.Prune {
+		return KeepSupport{Known: true, Knows: true}
+	}
+	return ControllerKnowsKeep(ctx, client)
 }
 
 // GateStatusRBAC issues a SelfSubjectAccessReview for patching

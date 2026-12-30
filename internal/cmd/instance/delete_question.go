@@ -34,11 +34,9 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) []stri
 	if (byController && !v.inv.Prune) || len(v.live)+len(v.unreadable) == 0 {
 		return nil
 	}
-	support := inventory.KeepSupport{Known: true, Knows: true}
-	if byController {
-		support = inventory.ControllerKnowsKeep(ctx, client)
-	}
+	support := inventory.KeepSupportOf(ctx, client, v.inv)
 	split := v.judge(byController)
+	marked := split.Marked
 
 	var lines []string
 	tooOld := support.Known && !support.Knows
@@ -57,6 +55,14 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) []stri
 	lines = append(lines, claimLines(claims)...)
 	if len(claims) > 0 && !tooOld {
 		lines = append(lines, v.howToKeep(ctx, client, claims, support)...)
+	}
+	// A claim that goes or stays for another reason than its mark is not
+	// reported: what the report says would not be true of it.
+	marked = slices.DeleteFunc(slices.Clone(marked), func(obj *unstructured.Unstructured) bool {
+		return goesWithOwner(obj, claims) || (tooOld && !slices.Contains(split.Going, obj))
+	})
+	for _, m := range kubernetes.WrongMarks(marked) {
+		lines = append(lines, support.DescribeWrongMark(m))
 	}
 	for _, u := range unread {
 		lines = append(lines, fmt.Sprintf("opm cannot tell which disk claims in namespace %s go too: %v", u.Namespace, u.Err))
@@ -125,16 +131,20 @@ func (v deleteView) howToKeep(ctx context.Context, client *kubernetes.Client, cl
 	return lines
 }
 
+// goesWithOwner reports whether obj is one of claims.
+func goesWithOwner(obj *unstructured.Unstructured, claims []kubernetes.OwnedClaim) bool {
+	return kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) &&
+		slices.ContainsFunc(claims, func(c kubernetes.OwnedClaim) bool {
+			return c.Namespace == obj.GetNamespace() && c.Name == obj.GetName()
+		})
+}
+
 // markedLines names the objects that their mark keeps. A marked claim whose
 // owner goes is left out: Kubernetes does not know the mark.
 func markedLines(marked []*unstructured.Unstructured, goAlong []kubernetes.OwnedClaim, support inventory.KeepSupport) []string {
 	var lines []string
 	for _, obj := range marked {
-		goes := kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) &&
-			slices.ContainsFunc(goAlong, func(c kubernetes.OwnedClaim) bool {
-				return c.Namespace == obj.GetNamespace() && c.Name == obj.GetName()
-			})
-		if !goes {
+		if !goesWithOwner(obj, goAlong) {
 			lines = append(lines, "  "+objectName(obj))
 		}
 	}

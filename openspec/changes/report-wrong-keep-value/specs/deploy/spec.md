@@ -24,6 +24,11 @@
 - **WHEN** a recorded object now belongs to another instance and carries a wrong value
 - **THEN** it is left behind for that reason, and its value is not reported
 
+#### Scenario: A claim that the mark does not decide about
+
+- **WHEN** a claim with a wrong value goes with its deleted owner, or an older controller keeps it for another reason
+- **THEN** its value is not reported, because the object is not kept by it
+
 ### Requirement: The report of a wrong value says what the controller does
 
 For an instance that the controller manages, the report of a wrong value SHALL say that the object is kept until the value is corrected only when the controller knows the annotation. For an older controller it SHALL say that this controller deletes the object. When the version cannot be read, it SHALL name the version from which a controller keeps it.

@@ -213,6 +213,9 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 		}
 	}
 
+	orphans := kubernetes.WrongMarks(markedOf(rec, diffOpts.InventoryLive))
+	warnWrongMarks(ctx, k8sClient, rec, slices.Concat(diffResult.WrongMarks, orphans), instanceLog)
+
 	dropUnchangedTasks(diffResult, rec, removal.RenderDigest)
 	warnPartial(diffResult, instanceLog)
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))

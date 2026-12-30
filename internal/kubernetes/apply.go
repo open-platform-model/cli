@@ -49,6 +49,16 @@ type ApplyOptions struct {
 	// needs gone, so that nothing can stop the apply in between. An error
 	// keeps the object from being applied.
 	Before func(ctx context.Context, obj *unstructured.Unstructured) error
+
+	// onStored, when set, gets each object as the API server answers it.
+	onStored func(*unstructured.Unstructured)
+}
+
+// stored hands on what the API server answered, if somebody asked for it.
+func (o ApplyOptions) stored(answer *unstructured.Unstructured) {
+	if o.onStored != nil && answer != nil {
+		o.onStored(answer)
+	}
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -155,6 +165,7 @@ type stageOutcome struct {
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
 	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
+	opts.onStored = result.addWrongMark
 	instanceLog := output.InstanceLogger(instanceName)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
@@ -246,6 +257,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		if reason := skips.reason(res); reason != "" {
 			instanceLog.Warn(reason)
 			result.Skipped++
+			result.addWrongMark(res)
 			continue
 		}
 
@@ -298,6 +310,11 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *ApplyResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
 }
 
 // addStoredTask counts obj, whose create failed, as created when it is a Job
@@ -531,6 +548,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	if patchErr != nil {
 		return "", absentBefore, notes, patchErr
 	}
+	opts.stored(result)
 
 	// Determine status from before/after comparison.
 	if existingVersion == "" {

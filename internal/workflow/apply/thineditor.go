@@ -35,6 +35,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	warnThinEditorFlags(req, name)
+	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
@@ -109,6 +110,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	warnThinEditorFlags(req, name)
+	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
@@ -177,6 +179,14 @@ func warnThinEditorFlags(req Request, name string) {
 	if req.Options.Platform != "" {
 		req.Log.Warn(fmt.Sprintf(
 			"--platform changes only what this command renders: the opm-controller renders instance %q with the Platform of the cluster", name))
+	}
+}
+
+// warnModuleMarks reports the wrong keep annotations that the module sets. The
+// controller reports the ones that were set by hand.
+func warnModuleMarks(ctx context.Context, req Request, rec *inventory.Record) {
+	if wrong := kubernetes.WrongMarks(req.Result.Resources); len(wrong) > 0 {
+		warnWrongMarks(wrong, inventory.KeepSupportOf(ctx, req.K8sClient, rec), req.Log)
 	}
 }
 
