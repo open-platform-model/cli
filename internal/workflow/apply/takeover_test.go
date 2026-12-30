@@ -228,6 +228,33 @@ func TestExecute_AFixedNodePortIsTakenBack(t *testing.T) {
 	}
 }
 
+// The entry itself is rendered, and only a field in it is in the way.
+func TestExecute_AVariableFromASecretIsTakenBack(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	withEnv := func(variable map[string]any) func(*unstructured.Unstructured) {
+		return func(obj *unstructured.Unstructured) {
+			containersOf(obj)[0].(map[string]any)["env"] = []any{variable}
+		}
+	}
+	rendered := deployment(80)
+	withEnv(map[string]any{"name": "MODE", "value": "a"})(rendered)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, rendered)
+	cluster.editAs(byEdit, rendered, withEnv(map[string]any{
+		"name": "MODE", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "s", "key": "k"}},
+	}))
+	const field = `.spec.template.spec.containers[name="web"].env[name="MODE"].valueFrom`
+
+	require.NoError(t, cluster.execute(Options{DryRun: true}, rendered), logBuf.String())
+	assert.Contains(t, logBuf.String(), "Deployment/shop: would take "+field+" back from "+byEdit)
+
+	require.NoError(t, cluster.execute(Options{}, rendered), logBuf.String())
+	assert.Equal(t, []any{map[string]any{"name": "MODE", "value": "a"}},
+		containersOf(cluster.stands(rendered))[0].(map[string]any)["env"])
+	assert.Contains(t, logBuf.String(), "Deployment/shop: took "+field+" back from "+byEdit)
+}
+
 // Only the port in the way goes. What was added by hand beside it stays, with
 // its owner, also when one edit did both, and a second apply does nothing.
 func TestExecute_WhatWasAddedByHandStays(t *testing.T) {

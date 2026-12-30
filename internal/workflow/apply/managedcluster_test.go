@@ -341,6 +341,14 @@ func mistakesOf(obj *unstructured.Unstructured) field.ErrorList {
 		if container.(map[string]any)["image"] == nil {
 			errs = append(errs, field.Required(containersPath.Index(i).Child("image"), ""))
 		}
+		env, _ := container.(map[string]any)["env"].([]any)
+		for j, e := range env {
+			variable := e.(map[string]any)
+			if variable["value"] != nil && variable["valueFrom"] != nil {
+				errs = append(errs, field.Invalid(containersPath.Index(i).Child("env").Index(j).Child("valueFrom"), "",
+					"may not be specified when `value` is not empty"))
+			}
+		}
 	}
 	return errs
 }
