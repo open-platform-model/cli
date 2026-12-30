@@ -22,6 +22,10 @@ type Removal struct {
 	// Released are the stale claims the user took the instance label off.
 	// They are left in place and leave the record.
 	Released []k8sinventory.Entry
+	// Marked are the stale claims that their opmodel.dev/keep annotation
+	// holds, split off when deleteData is not set. They are left in place,
+	// leave the record and never reach a prune.
+	Marked []k8sinventory.Entry
 }
 
 // PlanRemoval splits stale by the rules of apply. deleteData prunes data

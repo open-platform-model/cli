@@ -208,6 +208,10 @@ type UninstallResult struct {
 	// identity.
 	LeftBehind int
 
+	// Kept is the number of recorded objects that their opmodel.dev/keep
+	// annotation holds. LeftBehind does not count them.
+	Kept int
+
 	// Errors contains per-resource delete errors. Uninstall is fire-and-report:
 	// one resource failing to delete does not stop the rest, and the record is
 	// then kept so a re-run retries.
