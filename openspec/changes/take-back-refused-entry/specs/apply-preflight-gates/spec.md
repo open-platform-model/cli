@@ -11,6 +11,11 @@ When the API server refuses objects in the check before the first write, and eac
 - **WHEN** `kubectl edit` changed port 80 named `http` of a Deployment to 8080, and the instance is applied with port 9090
 - **THEN** the apply exits 0, and the Deployment has the one port 9090 of that name
 
+#### Scenario: A Service with a fixed node port
+
+- **WHEN** `kubectl` changed the port of a Service whose render fixes the node port, and the API server answers the next apply with an internal error for the node port used twice
+- **THEN** the entry is taken over and the apply exits 0
+
 #### Scenario: The instance came back from the controller
 
 - **WHEN** only `opm-controller` owns the port, and the instance is applied by the CLI with another port

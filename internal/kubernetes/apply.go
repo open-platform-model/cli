@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/open-platform-model/cli/internal/output"
+	"github.com/open-platform-model/library/opm/k8s/fieldowner"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/object"
 )
@@ -109,6 +110,10 @@ type resourceError struct {
 	// Said reports that the reason was printed already, so that it is not
 	// printed again with another remedy.
 	Said bool
+
+	// HeldBy is what programs other than kubectl own and what makes the API
+	// server refuse the object.
+	HeldBy []fieldowner.TakenField
 
 	// Object is the rendered object that was refused.
 	Object *unstructured.Unstructured
@@ -254,7 +259,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
 		reqCtx, cancel := Detached(ctx, cancelGrace)
-		status, absentBefore, notes, err := applyOne(reqCtx, client, res, opts)
+		status, absentBefore, notes, heldBy, err := applyInTurn(reqCtx, client, res, opts, instanceLog)
 		cancel()
 		for _, note := range notes {
 			instanceLog.Info(fmt.Sprintf("%s/%s: %s", kind, name, note))
@@ -270,6 +275,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 				Kind:      kind,
 				Name:      name,
 				Namespace: ns,
+				HeldBy:    heldBy,
 				Object:    res,
 				Err:       err,
 			})
@@ -293,6 +299,28 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// applyInTurn is applyOne that takes back what kubectl changed when the API
+// server refuses res because of it. heldBy is what another program holds
+// instead.
+func applyInTurn(ctx context.Context, client *Client, res *unstructured.Unstructured, opts ApplyOptions, instanceLog *log.Logger) (status string, absentBefore bool, notes []string, heldBy []fieldowner.TakenField, err error) {
+	status, absentBefore, notes, err = applyOne(ctx, client, res, opts)
+	if err == nil || opts.DryRun || IsDiscoveryFailure(err) || IsKindNotServed(err) {
+		return status, absentBefore, notes, nil, err
+	}
+	taken, heldBy, err := takeOverInTurn(ctx, client, res, err)
+	if err == nil {
+		status, absentBefore, notes, err = applyOne(ctx, client, res, opts)
+	}
+	lines := taken.TookLines()
+	if err != nil {
+		lines = taken.OwnershipLines()
+	}
+	for _, line := range lines {
+		instanceLog.Info(line)
+	}
+	return status, absentBefore, notes, heldBy, err
 }
 
 // addStoredTask counts obj, whose create failed, as created when it is a Job

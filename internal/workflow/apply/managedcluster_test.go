@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -202,6 +203,9 @@ func (c *managedCluster) update(changed *unstructured.Unstructured, manager stri
 // store judges obj and stores it, unless it equals live or dryRun is set.
 func (c *managedCluster) store(live, obj *unstructured.Unstructured, dryRun bool) (*unstructured.Unstructured, error) {
 	setPortDefaults(obj)
+	if err := doubledNodePort(obj); err != nil {
+		return nil, err
+	}
 	if errs := mistakesOf(obj); len(errs) > 0 {
 		return nil, apierrors.NewInvalid(obj.GroupVersionKind().GroupKind(), obj.GetName(), errs)
 	}
@@ -228,6 +232,26 @@ func (c *managedCluster) store(live, obj *unstructured.Unstructured, dryRun bool
 	}
 	obj.SetResourceVersion(strconv.Itoa(version + 1))
 	return obj, c.dyn.Tracker().Update(gvr, obj, obj.GetNamespace())
+}
+
+// doubledNodePort is the answer to a Service that uses a node port twice. The
+// API server gives it before it validates the object, as an internal error
+// without a reason or a cause.
+func doubledNodePort(obj *unstructured.Unstructured) error {
+	if obj.GetKind() != "Service" {
+		return nil
+	}
+	seen := map[any]bool{}
+	for _, p := range portsOf(obj) {
+		number, ok := p.(map[string]any)["nodePort"]
+		if ok && seen[number] {
+			return &apierrors.StatusError{ErrStatus: metav1.Status{
+				Status: metav1.StatusFailure, Code: 500, Message: fmt.Sprintf("duplicate nodePort: {TCP %v}", number),
+			}}
+		}
+		seen[number] = ok
+	}
+	return nil
 }
 
 // live is a copy of the stored object, or nil.
