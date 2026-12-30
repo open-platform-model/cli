@@ -292,7 +292,7 @@ func Uninstall(ctx context.Context, client *kubernetes.Client, opts UninstallOpt
 	if err != nil {
 		return nil, err
 	}
-	result := &UninstallResult{Deleted: stopped + deleted.Deleted, LeftBehind: len(deleted.LeftBehind)}
+	result := &UninstallResult{Deleted: stopped + deleted.Deleted, LeftBehind: len(deleted.LeftBehind), Kept: len(deleted.Marked)}
 	for i := range deleted.Errors {
 		result.Errors = append(result.Errors, &deleted.Errors[i])
 	}

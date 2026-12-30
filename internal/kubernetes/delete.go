@@ -132,6 +132,9 @@ type LeftBehindResource struct {
 	Namespace string
 	Name      string
 	Reason    string
+	// Resource is the name kubectl knows the kind by, with its API group. It
+	// is set in DeleteResult.Marked only.
+	Resource string
 }
 
 // KeptClaimReason is the reason of every entry in DeleteResult.Kept.
@@ -198,8 +201,12 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 		for _, res := range resources {
 			if IsDataClaim(res.GroupVersionKind().Group, res.GetKind()) {
 				reason := KeptClaimReason
-				if releasedByUser(res) {
+				switch {
+				case releasedByUser(res):
 					reason = releasedClaim(k8sinventory.NewEntry(res))
+				case JudgeLive(res, opts.InstanceUUID, opts.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep:
+					result.Marked = append(result.Marked, markedResource(ctx, client, k8sinventory.NewEntry(res)))
+					continue
 				}
 				result.Kept = append(result.Kept, LeftBehindResource{Kind: res.GetKind(), Namespace: res.GetNamespace(), Name: res.GetName(), Reason: reason})
 			}
@@ -220,6 +227,10 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 		AlsoOwners: []string{opts.PreviousInstanceUUID},
 		OnStep: func(step StepResult) {
 			if _, reported := unreadable[entryObject(step.Entry)]; reported {
+				return
+			}
+			if step.Outcome.Skip == ownership.SkipMarkedKeep {
+				result.Marked = append(result.Marked, markedResource(ctx, client, step.Entry))
 				return
 			}
 			recordStep(result, step, opts.DryRun, instanceLog)

@@ -37,7 +37,7 @@ func PlanRemoval(ctx context.Context, client *kubernetes.Client, stale []k8sinve
 	if !deleteData {
 		r.Prunable, r.KeptClaims = SplitDataClaims(r.Prunable)
 		if !noPrune {
-			r.KeptClaims, r.Released = ClaimsInCluster(ctx, client, r.KeptClaims)
+			r.KeptClaims, r.Released, r.Marked = ClaimsInCluster(ctx, client, r.KeptClaims)
 		}
 	}
 	return r

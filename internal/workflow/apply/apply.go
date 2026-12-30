@@ -448,6 +448,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	wouldPrune := 0
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
 		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
+		logMarked(removal.Marked, true, instanceLog)
 		logKeptClaims(keptClaims, true, instanceLog)
 	}
 
@@ -480,6 +481,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				instanceLog.Warn(fmt.Sprintf("leaving %d resource(s) behind", len(protected)))
 				logLeftBehind(protected, instanceLog)
 			}
+			logMarked(removal.Marked, false, instanceLog)
 			if len(keptClaims) > 0 {
 				logKeptClaims(keptClaims, false, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
@@ -602,6 +604,10 @@ func pruneStale(ctx context.Context, client *kubernetes.Client, namespace string
 	namer := inventory.NewOwnerNamer(client, namespace)
 	for i := range leftBehind {
 		lb := &leftBehind[i]
+		if lb.Skip == ownership.SkipMarkedKeep {
+			logMarked([]k8sinventory.Entry{lb.Entry}, false, instanceLog)
+			continue
+		}
 		instanceLog.Warn(output.FormatResourceLine(lb.Entry.Kind, lb.Entry.Namespace, lb.Entry.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
 	}
 	if err == nil {
@@ -635,7 +641,7 @@ const statusPruneFailed = "prune failed"
 // what the prune would delete is listed under "would prune", what the verdict
 // leaves in place as "would keep" (not OPM's, or another instance's) or
 // "would let go" (another instance is adopting it) with the library's reason,
-// which names the owner; an entry that is already gone is not listed. Then
+// which names the owner, and as "kept" what is marked to stay; an entry that is already gone is not listed. Then
 // the protected half (inventory.SplitProtected) as left behind.
 //
 // An entry the preview could not read is listed as "cannot check" with the
@@ -652,6 +658,10 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, namespace stri
 	namer := inventory.NewOwnerNamer(client, namespace)
 	for i := range leftBehind {
 		lb := &leftBehind[i]
+		if lb.Skip == ownership.SkipMarkedKeep {
+			logMarked([]k8sinventory.Entry{lb.Entry}, true, instanceLog)
+			continue
+		}
 		status := output.StatusWouldKeep
 		if lb.Skip == ownership.SkipAdoptedElsewhere {
 			status = output.StatusWouldLetGo
@@ -699,6 +709,19 @@ func logKeptClaims(claims []k8sinventory.Entry, preview bool, instanceLog *log.L
 	instanceLog.Info(fmt.Sprintf("%s %d stale PersistentVolumeClaim(s) and the data on them; pass --delete-data to prune them", verb, len(claims)))
 	for _, e := range claims {
 		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept))
+	}
+}
+
+// logMarked prints one line per stale entry that the keep annotation holds,
+// with the status "kept". The user asked for it, so it is no warning. The entry
+// leaves the record, which nothing else on screen says.
+func logMarked(marked []k8sinventory.Entry, preview bool, instanceLog *log.Logger) {
+	reason := kubernetes.MarkedReason + "; no longer tracked"
+	if preview {
+		reason = kubernetes.MarkedReason + "; would no longer be tracked"
+	}
+	for _, e := range marked {
+		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept), "reason", reason)
 	}
 }
 
