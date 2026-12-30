@@ -3,6 +3,7 @@ package instance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -91,14 +92,20 @@ func readLeftAfterPrune(ctx context.Context, k8sClient *kubernetes.Client, inv *
 	left.unreadable = unreadable
 	keptClaims := claims.fate() == claimsKept || claims.fate() == claimsUndecided
 	for _, obj := range live {
-		claim := keptClaims && kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind())
-		if !claim && kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
+		if kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
 			left.marked = append(left.marked, kubernetes.Marked(ctx, k8sClient, obj))
 			continue
 		}
 		left.add(obj, keptClaims)
 	}
 	return left
+}
+
+// keepsForMark reports whether e is still there because it is marked.
+func (l *leftAfterPrune) keepsForMark(e k8sinventory.Entry) bool {
+	return slices.ContainsFunc(l.marked, func(m kubernetes.LeftBehindResource) bool {
+		return m.Kind == e.Kind && m.Namespace == e.Namespace && m.Name == e.Name
+	})
 }
 
 func (l *leftAfterPrune) add(obj *unstructured.Unstructured, keptClaims bool) {

@@ -64,6 +64,8 @@ kubectl annotate clusters.postgresql.cnpg.io guestbook-db -n club opmodel.dev/ke
 
 A mark that you set by hand stays when you apply the instance again, also when the module sets the annotation to `false`. Then `kubectl annotate` needs `--overwrite`, because the object carries a value already. Only you take such a mark off again: remove the annotation, or set it to `false`. A mark that the module set goes when a new version of the module sets `false` or leaves the annotation out.
 
+One thing takes a mark off without you: a finished `Job` that a new version of the module changes is deleted and created again, and the new one has the annotations of the module.
+
 The question before a delete names what stays, and the end of the output gives the command that deletes it:
 
 ```text
@@ -118,7 +120,7 @@ An apply gives no such warning. When a new version of the module no longer has t
 > [!WARNING]
 > **The list can miss a disk**
 >
-> `opm` finds a claim only when the claim itself names the deleted object as its owner. It does not find a claim that belongs to an object between the two, or data that an operator removes in its own way. Mark the object that holds your data when you want to keep it.
+> `opm` finds a claim only when the claim itself names the deleted object as its owner. It does not find a claim that belongs to an object between the two, or data that an operator removes in its own way. For an object without a namespace, it looks only in the namespace of the instance. Mark the object that holds your data when you want to keep it.
 
 `opm` needs the right to list claims for this. Without it, the question says `opm cannot tell which disk claims in namespace club go too`, with the reason, and is asked all the same.
 
@@ -219,7 +221,7 @@ When `spec.prune` is set and the inventory tracks a PersistentVolumeClaim, the p
 | The CRD has the field, and the value is `Keep`, not set, or unknown | The controller keeps the claims. One more sentence says that a controller older than its CRDs deletes them. |
 | The CRD has no schema that `opm` can read | A controller with the field keeps the claims, an older one deletes them, and `opm` could not tell which runs. |
 
-When marked objects stay, the prompt leaves them out: `the controller deletes its tracked resources (but not the 2 marked to stay)`.
+When marked objects stay, the prompt leaves them out: `the controller deletes its tracked resources (but not the 2 marked to stay)`. When `opm` cannot read the version of the controller, it says `(a controller from 1.7.0 on keeps the 2 marked to stay)`.
 
 An instance that tracks no PersistentVolumeClaim gets no sentence about tracked claims. The lines about marked objects, and about a claim that goes with a deleted object, stand before these sentences.
 

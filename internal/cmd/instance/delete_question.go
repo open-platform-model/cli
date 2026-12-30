@@ -28,12 +28,12 @@ type deleteView struct {
 
 // lines says what the delete keeps because of its mark, which disk claims go
 // with a deleted object and how to keep them, and what opm could not find out.
-// A failed read is one of the lines and stops nothing. stay is the number of
-// objects that the lines name as marked to stay.
-func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines []string, stay int) {
+// A failed read is one of the lines and stops nothing. except is what a
+// sentence about all tracked resources has to add about the marked ones.
+func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines []string, except string) {
 	byController := inventory.ResolveOwnership(v.inv) == inventory.ModeControllerOwned
 	if (byController && !v.inv.Prune) || len(v.live)+len(v.unreadable) == 0 {
-		return nil, 0
+		return nil, ""
 	}
 	support := inventory.KeepSupportOf(ctx, client, v.inv)
 	split := v.judge(byController)
@@ -41,17 +41,19 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines
 
 	tooOld := support.Known && !support.Knows
 	if tooOld {
-		// Without a question the line would stand in every run, so it is
-		// said only when it is about something.
-		if v.asked || len(split.Marked) > 0 {
-			lines = append(lines, support.UnknownMark()+" "+v.adviceForOldController())
-		}
 		split = v.withoutMarks(split)
-		lines = append(lines, deletedMarkedLines(marked, split.Going)...)
 	}
 
 	staying := append(slices.Clone(split.Staying), split.Marked...)
 	claims, unread := kubernetes.OwnedClaims(ctx, client, v.inv.Namespace, split.Going, staying)
+	if tooOld {
+		// Without a question the line would stand in every run, so it is
+		// said only when it is about something.
+		if v.asked || len(marked)+len(claims) > 0 {
+			lines = append(lines, support.UnknownMark()+" "+v.adviceForOldController())
+		}
+		lines = append(lines, deletedMarkedLines(marked, split.Going)...)
+	}
 	stays := markedToStay(split.Marked, claims)
 	lines = append(lines, markedLines(stays, support)...)
 	lines = append(lines, claimLines(claims)...)
@@ -69,7 +71,7 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines
 	for _, u := range unread {
 		lines = append(lines, fmt.Sprintf("opm cannot tell which disk claims in namespace %s go too: %v", u.Namespace, u.Err))
 	}
-	return lines, len(stays)
+	return lines, exceptMarked(len(stays), support)
 }
 
 // judge splits the tracked objects by what the delete does with them. The
@@ -163,6 +165,19 @@ func markedLines(stay []*unstructured.Unstructured, support inventory.KeepSuppor
 		head = fmt.Sprintf("Marked to stay (a controller older than %s deletes them, and their disk claims with them):", inventory.KeepMarkSince)
 	}
 	return append([]string{head}, objectLines(stay)...)
+}
+
+// exceptMarked is what follows "its tracked resources" when stay of them are
+// marked to stay.
+func exceptMarked(stay int, support inventory.KeepSupport) string {
+	switch {
+	case stay == 0:
+		return ""
+	case !support.Known:
+		return fmt.Sprintf(" (a controller from %s on keeps the %d marked to stay)", inventory.KeepMarkSince, stay)
+	default:
+		return fmt.Sprintf(" (but not the %d marked to stay)", stay)
+	}
 }
 
 // deletedMarkedLines names the marked objects that a controller deletes

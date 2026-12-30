@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -108,6 +109,11 @@ type DeleteResult struct {
 	// without DeleteOptions.DeleteData. A resource is in one group only, and
 	// a marked one is neither left behind nor an error.
 	Marked []LeftBehindResource
+
+	// WithOwner lists the PersistentVolumeClaims that this delete does not
+	// delete itself, and that Kubernetes deletes because their last owner is
+	// deleted. They are in no other group. Reason names that owner.
+	WithOwner []LeftBehindResource
 
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
@@ -240,10 +246,43 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 	if err != nil {
 		return nil, err
 	}
+	result.splitOwned(opts)
 
 	// The ModuleInstance CR is deleted last by the caller (after this returns),
 	// so the inventory record is only removed once the instance is fully torn down.
 	return result, nil
+}
+
+// splitOwned moves the claims that go with a deleted owner out of Kept and
+// Marked. An owner that this run failed on may still be there, so after an
+// error every claim stays where it is.
+func (result *DeleteResult) splitOwned(opts DeleteOptions) {
+	if len(result.Errors) > 0 {
+		return
+	}
+	split := JudgeDelete(opts.InventoryLive, opts.InstanceUUID, opts.PreviousInstanceUUID, opts.DeleteData)
+	owned := map[string]string{}
+	for _, obj := range slices.Concat(split.Marked, split.Staying) {
+		if !IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) {
+			continue
+		}
+		if claim, goes := goesAlong(obj, split.Going, slices.Concat(split.Marked, split.Staying)); goes && len(claim.AlsoOwnedBy) == 0 {
+			owner := claim.Owners[0]
+			owned[claim.Namespace+"/"+claim.Name] = fmt.Sprintf("belongs to %s/%s, which is deleted", owner.GetKind(), owner.GetName())
+		}
+	}
+	move := func(from []LeftBehindResource) []LeftBehindResource {
+		return slices.DeleteFunc(from, func(r LeftBehindResource) bool {
+			reason, goes := owned[r.Namespace+"/"+r.Name]
+			if !goes || r.Kind != KindPersistentVolumeClaim {
+				return false
+			}
+			r.Reason = reason
+			result.WithOwner = append(result.WithOwner, r)
+			return true
+		})
+	}
+	result.Kept, result.Marked = move(result.Kept), move(result.Marked)
 }
 
 // WaitUntilGone waits, for at most timeout from now, until the objects whose

@@ -82,7 +82,7 @@ When the claims of a namespace cannot be listed, the lines SHALL say so, name th
 
 ### Requirement: A run without a question prints the same lines as warnings
 
-With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHALL print the lines that the question would print as warnings and go on. The text SHALL NOT tell the user to answer. The line about a controller that is older than the mark SHALL be printed here only when a tracked object is marked.
+With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHALL print the lines that the question would print as warnings and go on. The text SHALL NOT tell the user to answer. The line about a controller that is older than the mark SHALL be printed here only when a tracked object is marked or a claim goes along.
 
 #### Scenario: Delete with yes
 
@@ -93,6 +93,11 @@ With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHAL
 
 - **WHEN** the same delete runs with `--dry-run`
 - **THEN** the same warnings are printed and nothing is deleted
+
+#### Scenario: An older controller and a claim that goes along
+
+- **WHEN** the controller does not know the mark, nothing is marked, a claim goes along and `--dry-run` is set
+- **THEN** the warnings name the claim, and say to upgrade the controller or to set `spec.prune` to false
 
 #### Scenario: No warning without a cause
 
@@ -125,7 +130,7 @@ When a controller that is older than the mark manages the instance, the lines SH
 
 ### Requirement: What the controller deletes is said without the marked objects
 
-When the lines name objects that are marked to stay, the prompt of a controller-managed instance with `spec.prune` set and the last line of its dry run SHALL say that the controller does not delete them, with their number.
+When the lines name objects that are marked to stay, the prompt of a controller-managed instance with `spec.prune` set and the last line of its dry run SHALL say that the controller does not delete them, with their number. When the version of the controller is unknown, they SHALL say from which version on a controller keeps them.
 
 #### Scenario: A marked claim and the data policy Delete
 
@@ -149,14 +154,34 @@ When the version of the controller cannot be read or is no version, the lines SH
 
 ### Requirement: The closing text of a controller-managed delete names a marked object as kept
 
-After the delete of a controller-managed instance with `spec.prune` set, a marked object that is still there and is not being deleted SHALL be listed as `= kept` without a warning, with the command that deletes it.
+After the delete of a controller-managed instance with `spec.prune` set, a marked object that is still there and is not being deleted SHALL be listed as `= kept` without a warning, with the command that deletes it. A marked claim SHALL be listed there too, and not among the claims that `spec.dataPolicy` keeps.
 
 #### Scenario: The controller kept a marked object
 
 - **WHEN** the controller finished its cleanup and a marked `Cluster` is still there
 - **THEN** its line is `= kept`, and the closing text holds the `kubectl delete` command for it
 
+### Requirement: A claim that goes with its owner is not reported as kept
+
+When `opm instance delete` of a CLI-owned instance deletes the last owner of a tracked claim that it does not delete itself, its output SHALL list the claim as deleted, with that owner, and SHALL NOT count it as kept. A dry run SHALL list it as one that would be deleted. When an object could not be deleted, the claim SHALL be listed as before.
+
+#### Scenario: A tracked claim of a deleted database
+
+- **WHEN** a tracked claim, marked or not, belongs to a tracked `Cluster` that the delete removes
+- **THEN** its line says that it is deleted and names the `Cluster`, and no `= kept` line names it
+
 ## MODIFIED Requirements
+
+### Requirement: The prompt names the claims that delete-data deletes
+
+When `--delete-data` is set, the instance is CLI-owned and the delete removes at least one live tracked PersistentVolumeClaim, the confirmation prompt SHALL name every claim that the delete removes by namespace and name and SHALL say that the data on them is deleted. A claim that is marked to stay is not removed.
+
+#### Scenario: Prompt lists the claims
+
+- **WHEN** running `opm instance delete jellyfin -n media --delete-data` without `--yes`
+- **AND** the inventory tracks the claims `config` and `media` in namespace `media`
+- **THEN** the prompt SHALL name `media/config` and `media/media`
+- **AND** the prompt SHALL say that their data is deleted
 
 ### Requirement: Without delete-data the prompt says PersistentVolumeClaims are kept
 
