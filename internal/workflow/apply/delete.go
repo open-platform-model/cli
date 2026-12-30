@@ -81,6 +81,11 @@ func logDeleteResult(ctx context.Context, deleteResult *kubernetes.DeleteResult,
 		instanceLog.Info(output.FormatResourceLine(k.Kind, k.Namespace, k.Name, output.StatusKept))
 	}
 
+	for i := range deleteResult.Marked {
+		m := &deleteResult.Marked[i]
+		instanceLog.Info(output.FormatResourceLine(m.Kind, m.Namespace, m.Name, output.StatusKept))
+	}
+
 	if len(deleteResult.Errors) > 0 {
 		instanceLog.Warn(fmt.Sprintf("%d resource(s) had errors", len(deleteResult.Errors)))
 		for _, e := range deleteResult.Errors {

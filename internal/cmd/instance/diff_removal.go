@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -18,6 +19,8 @@ const (
 	fateRemoved = "will be removed on next apply"
 	fateNoPrune = "kept: --no-prune removes nothing"
 	fateClaim   = "kept: pass --delete-data to remove it and its data"
+	// fateMarked is an object the keep annotation holds.
+	fateMarked  = "kept: " + kubernetes.MarkedReason
 	fateUnknown = "cannot tell whether the next apply removes it"
 	// fateReleased is a claim the user took the instance label off.
 	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
@@ -50,10 +53,15 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 	set(removal.Protected, "left behind: "+kubernetes.ProtectedKindReason)
 	set(removal.KeptClaims, fateClaim)
 	set(removal.Released, fateReleased)
+	set(removal.Marked, fateMarked)
 
 	_, leftBehind, err := inventory.PreviewPruneStaleResources(ctx, client, removal.Prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
 	namer := inventory.NewOwnerNamer(client, rec.Namespace)
 	for i := range leftBehind {
+		if leftBehind[i].Skip == ownership.SkipMarkedKeep {
+			set([]k8sinventory.Entry{leftBehind[i].Entry}, fateMarked)
+			continue
+		}
 		set([]k8sinventory.Entry{leftBehind[i].Entry}, "left behind: "+namer.Name(ctx, leftBehind[i].Reason))
 	}
 	var pruneErr *inventory.PruneError

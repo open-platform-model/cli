@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -326,8 +327,10 @@ func claimsToDelete(inv *inventory.Record, live []*unstructured.Unstructured, de
 	}
 	var claims []string
 	for _, obj := range live {
-		// A claim the user took the instance label off is not removed.
-		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && !disks.Released(obj.GetLabels()) {
+		// A claim the user took the instance label off is not removed, and
+		// neither is one that is marked to stay.
+		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && !disks.Released(obj.GetLabels()) &&
+			kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip != ownership.SkipMarkedKeep {
 			claims = append(claims, obj.GetNamespace()+"/"+obj.GetName())
 		}
 	}
@@ -666,13 +669,16 @@ func reportInstanceDelete(deleteResult *kubernetes.DeleteResult, flags deleteFla
 		output.Details("Remove them with 'kubectl delete' once nothing else needs them.")
 	default:
 		switch {
-		case len(deleteResult.Kept) > 0:
+		case len(deleteResult.Kept)+len(deleteResult.Marked) > 0:
 		case flags.Wait:
 			instanceLog.Info("all resources have been deleted")
 		default:
 			instanceLog.Info(deleteRequested)
 		}
 		output.Println(output.FormatCheckmark("Instance deleted"))
+	}
+	if !dryRun {
+		reportMarked(deleteResult.Marked)
 	}
 	reportKeptClaims(deleteResult.Kept, dryRun, instanceLog)
 	return nil
@@ -707,6 +713,25 @@ func reportTerminating(deleteResult *kubernetes.DeleteResult, instanceLog *log.L
 		"Run the same command again to wait again; re-running is safe.\n" +
 		"Without --wait the command deletes the ModuleInstance and does not wait for them.")
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+}
+
+// reportMarked closes a delete that kept objects because of their keep
+// annotation: how many, that OPM no longer tracks them, and the command that
+// deletes each one.
+func reportMarked(marked []kubernetes.LeftBehindResource) {
+	if len(marked) == 0 {
+		return
+	}
+	var b strings.Builder
+	if len(marked) == 1 {
+		b.WriteString("Kept 1 marked object. OPM no longer tracks it.\nApplying the instance again takes it back. To delete it:")
+	} else {
+		fmt.Fprintf(&b, "Kept %d marked objects. OPM no longer tracks them.\nApplying the instance again takes them back. To delete them:", len(marked))
+	}
+	for i := range marked {
+		b.WriteString("\n  kubectl delete " + marked[i].KubectlArgs())
+	}
+	output.Details(b.String())
 }
 
 // reportKeptClaims closes a delete that kept PersistentVolumeClaims: how many,

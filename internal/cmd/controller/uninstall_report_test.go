@@ -15,7 +15,7 @@ func TestReportUninstalled_SaysWhatStays(t *testing.T) {
 	require.NoError(t, err)
 	stdout, stderr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = w, w
-	reportUninstalled(3, 4)
+	reportUninstalled(3, 4, 0)
 	os.Stdout, os.Stderr = stdout, stderr
 	require.NoError(t, w.Close())
 	out, err := io.ReadAll(r)

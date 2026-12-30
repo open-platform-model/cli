@@ -113,13 +113,17 @@ func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, opts
 		}
 	}
 
-	reportUninstalled(result.Deleted, result.LeftBehind)
+	reportUninstalled(result.Deleted, result.LeftBehind, result.Kept)
 	return nil
 }
 
 // reportUninstalled closes a successful uninstall.
-func reportUninstalled(deleted, leftBehind int) {
-	output.Println(output.FormatCheckmark(fmt.Sprintf("opm-controller uninstalled (%d resource(s) deleted, %d left behind)", deleted, leftBehind)))
+func reportUninstalled(deleted, leftBehind, kept int) {
+	counts := fmt.Sprintf("%d resource(s) deleted, %d left behind", deleted, leftBehind)
+	if kept > 0 {
+		counts += fmt.Sprintf(", %d kept", kept)
+	}
+	output.Println(output.FormatCheckmark("opm-controller uninstalled (" + counts + ")"))
 	output.Details(uninstallLeaves)
 }
 
