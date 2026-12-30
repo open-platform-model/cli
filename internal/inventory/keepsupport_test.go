@@ -14,6 +14,8 @@ import (
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+
+	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
 // The controller knows the mark from the MAJOR.MINOR of KeepMarkSince on.
@@ -99,4 +101,34 @@ func TestGuard_MarkedObjectOfAnotherInstanceIsRefused(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Empty(t, result.Marked)
 	assert.Empty(t, result.Managed)
+}
+
+// The text names the object, its value and the allowed ones, and says what the
+// one that deletes the instance does with the object.
+func TestKeepSupport_DescribeWrongMark(t *testing.T) {
+	const (
+		says = `Cluster/club/guestbook-db: the annotation opmodel.dev/keep has the value "ture"; allowed are "true" and "false". `
+		kept = "The object is kept until it is corrected"
+	)
+	mark := kubernetes.WrongMark{Kind: "Cluster", Namespace: "club", Name: "guestbook-db", Value: "ture"}
+
+	assert.Equal(t, says+kept, KeepSupport{Known: true, Knows: true}.DescribeWrongMark(mark))
+	assert.Equal(t, says+kept, KeepSupport{Known: true, Knows: true, Version: "1.7.0"}.DescribeWrongMark(mark))
+	assert.Equal(t, says+"The controller in this cluster (1.6.0) does not know the annotation and deletes the object all the same",
+		KeepSupport{Known: true, Version: "1.6.0"}.DescribeWrongMark(mark))
+	assert.Equal(t, says+"A controller from 1.7.0 on keeps the object until it is corrected, an older one deletes it",
+		KeepSupport{}.DescribeWrongMark(mark))
+}
+
+// An object of the cluster has no namespace, and whatever stands in the value
+// stays on one line and cannot move the cursor of a terminal.
+func TestKeepSupport_DescribeWrongMark_QuotesTheValue(t *testing.T) {
+	for _, tc := range []struct{ value, quoted string }{
+		{"", `""`}, {"false ", `"false "`}, {"True", `"True"`}, {`"true"`, `"\"true\""`}, {"tr\x1b[2Jue\n", `"tr\x1b[2Jue\n"`},
+	} {
+		got := KeepSupport{Known: true, Knows: true}.DescribeWrongMark(kubernetes.WrongMark{Kind: "ClusterRole", Name: "reader", Value: tc.value})
+
+		assert.Equal(t, `ClusterRole/reader: the annotation opmodel.dev/keep has the value `+tc.quoted+
+			`; allowed are "true" and "false". The object is kept until it is corrected`, got)
+	}
 }

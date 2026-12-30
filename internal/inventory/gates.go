@@ -200,6 +200,12 @@ func (s KeepSupport) UnknownMark() string {
 	return fmt.Sprintf("The controller in this cluster (%s) does not know the mark %s and deletes marked objects too.", s.Version, opmlabels.AnnotationKeep)
 }
 
+// DescribeWrongMark names the object of m, its value and the allowed ones, and
+// says what happens to the object.
+func (s KeepSupport) DescribeWrongMark(_ kubernetes.WrongMark) string {
+	return ""
+}
+
 // GateStatusRBAC issues a SelfSubjectAccessReview for patching
 // moduleinstances/status in the target namespace. It runs in CLI-executor mode
 // only and aborts before any resource is applied when access is denied, so

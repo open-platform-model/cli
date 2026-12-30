@@ -74,6 +74,9 @@ type DiffResult struct {
 	Partial []*DiffError
 	// NoDryRun reports that the caller may not send a dry run.
 	NoDryRun bool
+	// WrongMarks are the rendered resources whose keep annotation has, after
+	// an apply, a value that is not allowed.
+	WrongMarks []WrongMark
 }
 
 // DiffError is a rendered resource Diff could not read or compare.
