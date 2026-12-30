@@ -64,7 +64,15 @@ that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
 
-On a controller-managed instance with spec.prune, apply also refuses --no-prune
+The annotations of the namespace change nothing for an instance that the CLI
+applies. Apply warns when opmodel.dev/suspend suspends the namespace, and before
+it removes resources that opmodel.dev/prune protects. For a controller-managed
+instance in a suspended namespace apply writes the change and warns: the
+controller applies nothing until the annotation is gone, so the wait for it ends
+with exit code 1. A user who may not read the namespace gets no warning.
+
+On a controller-managed instance whose controller prunes (status.prune, or
+spec.prune when the controller does not report it), apply also refuses --no-prune
 (exit code 2), and values that render nothing need --force. The dry run lists
 what the controller would remove. --platform changes only the local render
 there, and apply warns about it.

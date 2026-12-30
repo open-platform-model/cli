@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -69,12 +70,21 @@ here, with or without the flag: Kubernetes keeps them by default.
 
 None of this holds for a controller-managed instance: there the controller
 deletes what the instance tracks when spec.prune is set, and leaves all of it
-running otherwise. A controller that has spec.dataPolicy keeps
+running otherwise. The annotation opmodel.dev/prune on the namespace and the
+default of the controller can decide it too: "false" on the namespace wins over
+spec.prune, and "true" and the default count when spec.prune is not set. The
+controller reports the result in status.prune, and opm goes by that; without it,
+opm goes by spec.prune. A controller that has spec.dataPolicy keeps
 PersistentVolumeClaims unless that field of the instance is Delete; a
 controller without the field deletes them. The confirmation prompt says which
-holds: it reads spec.prune and spec.dataPolicy from the instance, and from the
+holds: it reads both answers from the instance, and from the
 ModuleInstance CRD whether the controller has the field. --delete-data does not
 change what the controller does.
+
+An instance that the CLI applies is deleted whatever the annotations of its
+namespace say. When opmodel.dev/suspend suspends the namespace, or
+opmodel.dev/prune protects its objects, delete says so before it asks, and as a
+warning with --yes and --dry-run.
 
 CustomResourceDefinitions and Namespaces are never deleted, since deleting one
 takes every custom resource of its kind, or everything inside it, with it.
@@ -99,7 +109,8 @@ controller-managed instance the command always waits, bounded by --timeout,
 until the ModuleInstance is gone, with or without --wait; it does not check
 the resources the controller prunes.
 
-For a controller-managed instance with spec.prune, the controller must have
+For a controller-managed instance whose resources the controller deletes, or may
+delete because it has not looked at the last change yet, the controller must have
 taken the instance over (finalizer opmodel.dev/cleanup). When it has not, delete
 waits for it up to --timeout, and then refuses with exit code 2 and deletes
 nothing. After the cleanup, only resources that are gone are counted as pruned;
@@ -258,23 +269,53 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	if controllerManaged && flags.DeleteData {
 		instanceLog.Warn(workflowapply.DeleteDataControllerManagedNote)
 	}
+	if message := inv.PruneMessage(); controllerManaged && message != "" {
+		instanceLog.Warn(message)
+	}
 	if flags.DryRun {
 		instanceLog.Info("dry run - no changes will be made")
 	}
 
 	confirm := func(opClaims controllerClaims) bool {
+		// The controller follows the annotations of the namespace by itself;
+		// opm only names them.
+		var notices []string
+		if !controllerManaged {
+			notices = namespaceNotices(ctx, k8sClient, inv.Namespace)
+		}
 		if flags.DryRun || flags.SkipConfirm {
+			for _, notice := range notices {
+				instanceLog.Warn(notice)
+			}
 			return true
 		}
 		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData))
 		if controllerManaged {
-			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv.Prune, opClaims)
+			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv, opClaims)
+		}
+		for _, notice := range notices {
+			output.Prompt("Warning: " + notice + ".\n")
 		}
 		output.Prompt(prompt)
 		return readConfirmation(in)
 	}
 
 	return deleteResolvedInstance(ctx, k8sClient, rsf, namespace, inv, liveResources, unreadable, confirm, flags, instanceLog)
+}
+
+// namespaceNotices names each annotation of the namespace that speaks against
+// the delete of an instance the CLI owns. opm does not refuse for them.
+func namespaceNotices(ctx context.Context, k8sClient *kubernetes.Client, namespace string) []string {
+	const goesOn = ". It does not stop this command, because opm manages the instance and not the controller"
+	marks := inventory.ReadNamespaceMarks(ctx, k8sClient, namespace)
+	var notices []string
+	if marks.Suspends() {
+		notices = append(notices, marks.SuspendNotice()+goesOn)
+	}
+	if marks.Protects() {
+		notices = append(notices, marks.ProtectNotice()+goesOn)
+	}
+	return notices
 }
 
 // awaitHandover waits, for an instance the CLI owns, until the controller has
@@ -472,19 +513,19 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		return nil
 	}
 
-	// spec.prune decides whether removing the CR removes the workloads. It has
-	// no CRD default, so it is false unless someone set it, and the controller
-	// then orphans the workloads on purpose. The CLI does not write this field,
-	// so a CLI-created instance orphans by default — say so rather than
-	// reporting a cleanup that will not happen.
+	// Whether removing the CR removes the workloads is the controller's
+	// decision (inventory.Record.PruneReason), and without spec.prune, an
+	// annotation or a launch parameter it orphans them on purpose: say so
+	// rather than reporting a cleanup that will not happen. While it has not
+	// looked at the last change, the delete is handled as one that removes them.
 	//
-	// spec.dataPolicy decides, under spec.prune, whether the controller's prune
+	// spec.dataPolicy decides then whether the controller's prune
 	// takes the PersistentVolumeClaims too, for a controller that has the
 	// field; claims carries what opm could read about that.
 	entries := len(inv.Inventory.Entries)
 	// Without the controller's finalizer the CR goes at once and nothing is
 	// pruned, so there is no one to delegate to yet.
-	takeover := inv.Prune && entries > 0 && !inv.ControllerHolds()
+	takeover := inv.MayPrune() && entries > 0 && !inv.ControllerHolds()
 	if dryRun {
 		previewControllerDelete(inv, claims, takeover, instanceLog)
 		return nil
@@ -494,15 +535,9 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		if inv, err = waitForTakeover(ctx, k8sClient, inv, timeout, instanceLog); err != nil {
 			return err
 		}
-		entries = len(inv.Inventory.Entries)
 	}
 
-	if inv.Prune {
-		instanceLog.Info("deleting the ModuleInstance — the controller prunes its resources"+claims.outcome(), "instance", inv.Name)
-	} else {
-		instanceLog.Warn("spec.prune is not set — the controller will remove the ModuleInstance but leave its resources running",
-			"instance", inv.Name, "resources", entries)
-	}
+	announceControllerDelete(inv, claims, instanceLog)
 
 	// Before the delete: the controller reads it when the deletion starts.
 	if p.Force {
@@ -522,7 +557,7 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 
 	// The CR's disappearance proves the finalizer completed; it does not prove
 	// anything was pruned. Report only what was actually established.
-	if inv.Prune {
+	if inv.MayPrune() {
 		reportControllerPrune(ctx, k8sClient, inv, claims, instanceLog)
 		return nil
 	}
@@ -531,18 +566,48 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	return nil
 }
 
+// announceControllerDelete says, before the delete, what the controller does
+// with the resources.
+func announceControllerDelete(inv *inventory.Record, claims controllerClaims, instanceLog *log.Logger) {
+	switch {
+	case inv.PruneUnsettled():
+		instanceLog.Warn("deleting the ModuleInstance: "+unsettledPrune+claims.outcome(), "instance", inv.Name)
+	case inv.Prune:
+		instanceLog.Info(fmt.Sprintf("deleting the ModuleInstance: %s, so the controller prunes its resources%s", inv.PruneReason(), claims.outcome()), "instance", inv.Name)
+	default:
+		instanceLog.Warn(inv.PruneReason()+" — the controller will remove the ModuleInstance but leave its resources running",
+			"instance", inv.Name, "resources", len(inv.Inventory.Entries))
+	}
+}
+
 // reportOrphaned closes a delete whose resources the controller left running.
 func reportOrphaned(inv *inventory.Record) {
 	entries := len(inv.Inventory.Entries)
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"ModuleInstance deleted — %d resource(s) left running", entries)))
-	output.Details(fmt.Sprintf(
-		"The controller orphaned them because spec.prune is not set on this instance.\n"+
-			"To have the controller remove workloads on delete, set it before deleting:\n"+
-			"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"prune\":true}}'\n"+
-			"Otherwise remove them yourself with 'kubectl delete'.",
-		inv.Name, inv.Namespace))
+	const otherwise = "Otherwise remove them yourself with 'kubectl delete'."
+	reason := inv.PruneReason()
+	patch := fmt.Sprintf("  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"prune\":true}}'\n", inv.Name, inv.Namespace)
+	if inv.PruneDecidedBy() != inventory.PruneFromNamespace {
+		output.Details(fmt.Sprintf(
+			"The controller orphaned them because %s on this instance.\n"+
+				"To have the controller remove workloads on delete, set it to true before deleting:\n", reason) + patch + otherwise)
+		return
+	}
+	// The annotation wins over spec.prune, and it holds for every app there.
+	remedy := fmt.Sprintf(
+		"The controller orphaned them because %s.\n"+
+			"It protects every app in the namespace. To have the controller remove workloads on delete, take it off before deleting:\n"+
+			"  kubectl annotate namespace %s %s-\n", reason, inv.Namespace, opmlabels.AnnotationPrune)
+	if inv.SpecPrune == nil {
+		remedy += "and set spec.prune, which this instance does not:\n" + patch
+	}
+	output.Details(remedy + otherwise)
 }
+
+// unsettledPrune is said of an instance whose last change the controller has
+// not looked at.
+const unsettledPrune = "the controller has not looked at the last change of the instance yet, so it may delete the tracked resources"
 
 // previewControllerDelete is the dry run of a controller-managed delete.
 func previewControllerDelete(inv *inventory.Record, claims controllerClaims, takeover bool, instanceLog *log.Logger) {
@@ -550,15 +615,21 @@ func previewControllerDelete(inv *inventory.Record, claims controllerClaims, tak
 		instanceLog.Info(fmt.Sprintf("the controller has not taken over this instance yet (no %s finalizer): the delete would wait for it", inventory.CleanupFinalizer))
 	}
 	entries := len(inv.Inventory.Entries)
+	if inv.PruneUnsettled() {
+		instanceLog.Info(fmt.Sprintf(
+			"dry run complete: ModuleInstance %q would be deleted; it has %d tracked resource(s), and %s%s",
+			inv.Name, entries, unsettledPrune, claims.outcome()))
+		return
+	}
 	if inv.Prune {
 		instanceLog.Info(fmt.Sprintf(
-			"dry run complete: ModuleInstance %q would be deleted and the controller would prune its %d tracked resource(s)%s",
-			inv.Name, entries, claims.outcome()))
+			"dry run complete: ModuleInstance %q would be deleted, and because %s, the controller would prune its %d tracked resource(s)%s",
+			inv.Name, inv.PruneReason(), entries, claims.outcome()))
 		return
 	}
 	instanceLog.Info(fmt.Sprintf(
-		"dry run complete: ModuleInstance %q would be deleted; its %d tracked resource(s) would be left running (spec.prune is not set)",
-		inv.Name, entries))
+		"dry run complete: ModuleInstance %q would be deleted; its %d tracked resource(s) would be left running (%s)",
+		inv.Name, entries, inv.PruneReason()))
 }
 
 // readyForControllerDelete returns the ModuleInstance CRD of a controller
@@ -765,7 +836,8 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 	return b.String()
 }
 
-// reportControllerPrune closes a controller-owned delete with spec.prune set. The
+// reportControllerPrune closes a controller-owned delete whose resources the
+// controller deletes, or may delete. The
 // ModuleInstance being gone proves that the controller's finalizer completed,
 // not which resources are left. So when the instance tracked
 // PersistentVolumeClaims that the controller may have kept, the closing output
@@ -828,7 +900,7 @@ const undecidedClaimsNote = "A controller that has spec.dataPolicy keeps Persist
 	"and opm could not read the schema of the ModuleInstance CRD to tell which runs here."
 
 // claimFate is what the controller does with the PersistentVolumeClaims of an
-// instance with spec.prune set, as far as opm can read it.
+// instance whose objects it deletes, as far as opm can read it.
 type claimFate int
 
 const (
@@ -856,10 +928,10 @@ type controllerClaims struct {
 
 // controllerClaimsOf builds the controllerClaims of a controller-managed instance
 // from its record and the live ModuleInstance CRD the readiness gate read.
-// Without spec.prune the controller leaves everything, so the zero value is
-// returned and no message speaks of claims.
+// When the controller leaves everything, the zero value is returned and no
+// message speaks of claims.
 func controllerClaimsOf(inv *inventory.Record, crd *unstructured.Unstructured) controllerClaims {
-	if !inv.Prune {
+	if !inv.MayPrune() {
 		return controllerClaims{}
 	}
 	return controllerClaims{
@@ -939,22 +1011,25 @@ func trackedClaims(inv *inventory.Record) []k8sinventory.Entry {
 
 // controllerManagedDeletePrompt is the confirmation question for a
 // controller-managed instance. opm deletes only the ModuleInstance there; the
-// controller removes what the instance tracks when spec.prune is set, and
-// leaves all of it running otherwise. When the instance tracks
+// controller removes what the instance tracks or leaves all of it running, and
+// the prompt names what decides that. When the instance tracks
 // PersistentVolumeClaims the prompt says what the controller does with them,
 // and it says that they are kept only when the installed CRD has
 // spec.dataPolicy, with what a controller older than its CRDs does.
-func controllerManagedDeletePrompt(instanceName, instanceID, namespace string, prune bool, claims controllerClaims) string {
+func controllerManagedDeletePrompt(instanceName, instanceID, namespace string, inv *inventory.Record, claims controllerClaims) string {
 	subject := fmt.Sprintf("instance %q", instanceName)
 	if instanceName == "" {
 		subject = fmt.Sprintf("instance-id %q", instanceID)
 	}
 	question := fmt.Sprintf("Delete the ModuleInstance for %s in namespace %q? [y/N]: ", subject, namespace)
-	if !prune {
-		return "This instance is controller-managed: spec.prune is not set, so the controller leaves its tracked resources running.\n" + question
+	if inv.PruneUnsettled() {
+		return "This instance is controller-managed: " + unsettledPrune + claims.outcome() + ".\n" + question
+	}
+	lead := "This instance is controller-managed: " + inv.PruneReason()
+	if !inv.Prune {
+		return lead + ", so the controller leaves its tracked resources running.\n" + question
 	}
 
-	const lead = "This instance is controller-managed: spec.prune is set"
 	switch claims.fate() {
 	case claimsDeleted:
 		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources, PersistentVolumeClaims and the data on them included.\n",

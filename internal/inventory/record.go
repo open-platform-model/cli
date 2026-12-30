@@ -61,13 +61,19 @@ type Record struct {
 	// against the registry-resolved module (enhancement 0006).
 	SpecValues map[string]any
 
-	// Prune is the CR's spec.prune marker, which governs whether the controller
-	// deletes an instance's workloads when the CR is removed. It has no CRD
-	// default, so it is false unless someone set it — and the controller then
-	// deliberately orphans the workloads ("Prune disabled, orphaning managed
-	// resources on deletion"). The CLI does not write this field; it reads it
-	// so a controller-owned delete can report what will actually happen.
+	// Prune reports whether the controller deletes the instance's objects,
+	// when the CR is removed and when the module no longer renders them. It is
+	// the answer that counts, from status.prune and spec.prune; PruneReason
+	// says what decided it. The CLI writes neither: it reads them so that a
+	// command can say what will actually happen.
 	Prune bool
+
+	// SpecPrune is the CR's spec.prune, nil when it is not set.
+	SpecPrune *bool
+
+	// PruneReport is the CR's status.prune, nil for a controller that does not
+	// report it. Such a controller knows no annotation of a Namespace either.
+	PruneReport *PruneReport
 
 	// DataPolicy is the CR's spec.dataPolicy as it is written, empty when the
 	// field is absent. The controller reads it to decide whether a prune or a
@@ -128,12 +134,6 @@ type Record struct {
 // record: a delete of the CR then waits for the controller's prune.
 func (r *Record) ControllerHolds() bool {
 	return slices.Contains(r.Finalizers, CleanupFinalizer)
-}
-
-// PruneReason says in words what decided Prune: spec.prune, the annotation
-// opmodel.dev/prune with its namespace, or the default of the controller.
-func (r *Record) PruneReason() string {
-	return ""
 }
 
 // ChangedSince reports whether another command wrote the inventory between

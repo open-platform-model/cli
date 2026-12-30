@@ -1,0 +1,106 @@
+package inventory
+
+import (
+	"fmt"
+
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+)
+
+// What decides whether the controller deletes, as status.prune.from names it.
+const (
+	PruneFromSpec      = "Spec"
+	PruneFromNamespace = "Namespace"
+	PruneFromDefault   = "Default"
+)
+
+// PruneReport is the CR's status.prune: what the controller says that it does
+// with the objects of the instance, and why.
+type PruneReport struct {
+	// Value reports whether the controller deletes them.
+	Value bool
+	// From is what decided: one of the PruneFrom constants.
+	From string
+	// Message says what is wrong with an annotation whose value is not allowed.
+	Message string
+}
+
+// PruneUnsettled reports that the controller has not looked at the last change
+// of the instance, so that its report can be older than what counts now. A
+// spec.prune that says no counts at once.
+func (r *Record) PruneUnsettled() bool {
+	return r.PruneReport != nil && !r.specKeeps() && r.ObservedGeneration < r.Generation
+}
+
+// MayPrune reports whether a delete can remove the objects of the instance:
+// the controller says so, or has not looked at the last change yet.
+func (r *Record) MayPrune() bool { return r.Prune || r.PruneUnsettled() }
+
+// PruneDecidedBy is what decided Prune: one of the PruneFrom constants, or
+// empty when the report is too old to tell.
+func (r *Record) PruneDecidedBy() string {
+	_, by := r.decidePrune()
+	return by
+}
+
+// PruneMessage says what is wrong with the annotation that decided Prune;
+// empty when nothing is.
+func (r *Record) PruneMessage() string {
+	if r.PruneDecidedBy() != PruneFromNamespace {
+		return ""
+	}
+	return r.PruneReport.Message
+}
+
+// PruneReason says in words what decided Prune: spec.prune, the annotation
+// opmodel.dev/prune with its namespace, or the default of the controller.
+func (r *Record) PruneReason() string {
+	switch r.PruneDecidedBy() {
+	case PruneFromNamespace:
+		subject := fmt.Sprintf("the annotation %s on the namespace %s", opmlabels.AnnotationPrune, r.Namespace)
+		if r.PruneReport.Message != "" {
+			return subject + " has a value that is not allowed"
+		}
+		return fmt.Sprintf("%s is %q", subject, fmt.Sprint(r.Prune))
+	case PruneFromDefault:
+		if r.Prune {
+			return "the controller deletes by default and spec.prune does not say otherwise"
+		}
+		return "spec.prune is not set"
+	case PruneFromSpec:
+		switch {
+		case r.Prune:
+			return "spec.prune is set"
+		case r.specKeeps():
+			return "spec.prune is false"
+		default:
+			return "spec.prune is not set"
+		}
+	default:
+		return "the controller has not looked at the last change yet"
+	}
+}
+
+func (r *Record) specKeeps() bool { return r.SpecPrune != nil && !*r.SpecPrune }
+
+// decidePrune is whether the controller deletes, and what decided it. A
+// controller without status.prune reads spec.prune alone. While the report is
+// older than the spec, it gives the answer that the controller will most
+// likely reach, and a yes when that cannot be told.
+func (r *Record) decidePrune() (value bool, by string) {
+	specDeletes := r.SpecPrune != nil && *r.SpecPrune
+	report := r.PruneReport
+	switch {
+	case r.specKeeps():
+		return false, PruneFromSpec
+	case report == nil:
+		return specDeletes, PruneFromSpec
+	case !r.PruneUnsettled(), report.From == PruneFromNamespace && !report.Value:
+		return report.Value, report.From
+	case specDeletes:
+		return true, PruneFromSpec
+	case report.From == PruneFromNamespace, report.From == PruneFromDefault:
+		return report.Value, report.From
+	default:
+		return true, ""
+	}
+}
