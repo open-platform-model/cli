@@ -26,14 +26,25 @@ type deleteView struct {
 	asked bool
 }
 
-// lines says what the delete keeps because of its mark, which disk claims go
+// deleteNotes is what is said of the marked objects and the disks.
+type deleteNotes struct {
+	lines []string
+	// exceptMarked is what a sentence about all tracked resources has to add
+	// about the marked ones.
+	exceptMarked string
+	// trackedGoes is whether a claim that the instance tracks goes with its
+	// owner.
+	trackedGoes bool
+}
+
+// notes says what the delete keeps because of its mark, which disk claims go
 // with a deleted object and how to keep them, and what opm could not find out.
-// A failed read is one of the lines and stops nothing. except is what a
-// sentence about all tracked resources has to add about the marked ones.
-func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines []string, except string) {
+// A failed read is one of the lines and stops nothing.
+func (v deleteView) notes(ctx context.Context, client *kubernetes.Client) deleteNotes {
+	var lines []string
 	byController := inventory.ResolveOwnership(v.inv) == inventory.ModeControllerOwned
 	if (byController && !v.inv.Prune) || len(v.live)+len(v.unreadable) == 0 {
-		return nil, ""
+		return deleteNotes{}
 	}
 	support := inventory.KeepSupportOf(ctx, client, v.inv)
 	split := v.judge(byController)
@@ -71,7 +82,11 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines
 	for _, u := range unread {
 		lines = append(lines, fmt.Sprintf("opm cannot tell which disk claims in namespace %s go too: %v", u.Namespace, u.Err))
 	}
-	return lines, exceptMarked(len(stays), support)
+	return deleteNotes{
+		lines:        lines,
+		exceptMarked: exceptMarked(len(stays), support),
+		trackedGoes:  slices.ContainsFunc(v.live, func(obj *unstructured.Unstructured) bool { return goesWithOwner(obj, claims) }),
+	}
 }
 
 // judge splits the tracked objects by what the delete does with them. The

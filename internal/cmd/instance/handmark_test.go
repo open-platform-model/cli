@@ -162,3 +162,14 @@ func TestInstanceDelete_TheCommandOverwritesAValueThatIsThere(t *testing.T) {
 	}
 	assert.ElementsMatch(t, want, markCommands(cluster().managedByController(t, "1.7.0", true, "").question(t, deleteFlags{})))
 }
+
+// With an unknown version the diff takes the controller for one that leaves
+// the mark.
+func TestDiff_AMarkSetByHandAndAnUnknownController(t *testing.T) {
+	c := newClub(t, markedByHand(t, opmlabels.ManagedByController, "true")).managedByController(t, "", true, "")
+
+	out, err := c.diffServed(t, keepingSecret("login", "false"))
+
+	require.NoError(t, err, out)
+	assert.Contains(t, out, noDifferences)
+}

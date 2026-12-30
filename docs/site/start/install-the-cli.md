@@ -187,6 +187,7 @@ To upgrade, install the new version over the old one. These versions need a look
 Check scripts that read the output of `opm`:
 
 - The question of `opm instance delete` says "the PersistentVolumeClaims it tracks are kept". Before, it said "PersistentVolumeClaims are kept".
+- A claim that the instance tracks, and that goes because its owner is deleted, is listed as `- deleted`. Before, it was listed as `= kept`, although Kubernetes deleted it.
 - The last line of `opm controller uninstall` counts marked objects apart when there are any, for example `1 kept`.
 
 ### 1.6.0

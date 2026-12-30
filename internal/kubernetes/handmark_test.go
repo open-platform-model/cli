@@ -341,3 +341,16 @@ func TestPreflight_AMarkedNamespaceDoesNotCountAsChanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, sent, "the object in the namespace is asked about")
 }
+
+// A dry run reports the value of an object that it cannot send.
+func TestApply_ADryRunReportsTheValueOfASkippedObject(t *testing.T) {
+	client, _ := servingClient()
+	obj := settings("red", "ture")
+
+	result, err := Apply(context.Background(), client, []*unstructured.Unstructured{obj}, "guestbook",
+		ApplyOptions{DryRun: true, NewNamespaces: []string{obj.GetNamespace()}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Skipped)
+	require.Len(t, result.WrongMarks, 1)
+}

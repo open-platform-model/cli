@@ -19,6 +19,11 @@
 - **WHEN** the instance is managed by a controller that does not know the mark, which writes `false`
 - **THEN** the diff shows the change to `false`
 
+#### Scenario: The version of the controller cannot be read
+
+- **WHEN** a controller manages the instance and the user may not read the `Platform`
+- **THEN** the diff does not name the annotation
+
 #### Scenario: The mark of an earlier version of the module
 
 - **WHEN** only the CLI set the live value `true` and the render sets `false`

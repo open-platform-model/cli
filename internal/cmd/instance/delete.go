@@ -75,9 +75,9 @@ PersistentVolumeClaim also with --delete-data. Set it in the module or with
 0, and the closing output prints the command that deletes it. Only "true" and
 "false" are allowed: another value keeps the object too and is reported.
 
-A PersistentVolumeClaim that OPM does not track can still go: Kubernetes
-deletes it when the object it belongs to is deleted, such as the database an
-operator runs. The confirmation prompt names each claim that belongs directly
+A PersistentVolumeClaim can still go: Kubernetes deletes it when the object it
+belongs to is deleted, such as the database an operator runs. The annotation on
+the claim itself does not help there: mark the object it belongs to. The confirmation prompt names each claim that belongs directly
 to an object this command deletes, and the command that marks that object to
 stay. It names no claim that belongs to the object in another way, and none in
 another namespace when the object has no namespace. When the
@@ -286,20 +286,20 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 		if controllerManaged {
 			deleteData = opClaims.fate() == claimsDeleted
 		}
-		var lines []string
-		lines, opClaims.exceptMarked = deleteView{inv: inv, live: liveResources, unreadable: unreadable, deleteData: deleteData, asked: asked}.lines(ctx, k8sClient)
+		notes := deleteView{inv: inv, live: liveResources, unreadable: unreadable, deleteData: deleteData, asked: asked}.notes(ctx, k8sClient)
+		opClaims.exceptMarked = notes.exceptMarked
 		if !asked {
-			for _, line := range lines {
+			for _, line := range notes.lines {
 				instanceLog.Warn(line)
 			}
 			return true
 		}
-		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData))
+		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData), notes.trackedGoes)
 		if controllerManaged {
 			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv.Prune, *opClaims)
 		}
-		if len(lines) > 0 {
-			prompt = strings.Join(lines, "\n") + "\n" + prompt
+		if len(notes.lines) > 0 {
+			prompt = strings.Join(notes.lines, "\n") + "\n" + prompt
 		}
 		output.Prompt(prompt)
 		return readConfirmation(in)
@@ -800,8 +800,9 @@ func reportKeptClaims(all []kubernetes.LeftBehindResource, dryRun bool, instance
 
 // deletePrompt is the confirmation question of instance delete. claims are
 // the PersistentVolumeClaims this run deletes ("<namespace>/<name>"); when
-// there are any, the prompt names each one before the question.
-func deletePrompt(instanceName, instanceID, namespace string, claims []string) string {
+// there are any, the prompt names each one before the question. trackedGoes is
+// whether another tracked claim goes with its owner, so that not all are kept.
+func deletePrompt(instanceName, instanceID, namespace string, claims []string, trackedGoes bool) string {
 	var b strings.Builder
 	if len(claims) > 0 {
 		b.WriteString("--delete-data: these PersistentVolumeClaims and the data on them will be deleted:\n")
@@ -814,8 +815,11 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 		subject = fmt.Sprintf("instance-id %q", instanceID)
 	}
 	left := "CRDs and Namespaces are left behind, the PersistentVolumeClaims it tracks are kept"
-	if len(claims) > 0 {
+	switch {
+	case len(claims) > 0:
 		left = "CRDs and Namespaces are left behind"
+	case trackedGoes:
+		left = "CRDs and Namespaces are left behind, the other PersistentVolumeClaims it tracks are kept"
 	}
 	fmt.Fprintf(&b, "Delete the resources for %s in namespace %q (%s)? [y/N]: ", subject, namespace, left)
 	return b.String()

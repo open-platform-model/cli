@@ -15,9 +15,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	k8stesting "k8s.io/client-go/testing"
 
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 
+	"github.com/open-platform-model/cli/internal/controller"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/open-platform-model/cli/internal/output"
 )
 
@@ -521,6 +524,9 @@ func TestInstanceDelete_AMarkedClaimUnderTheDataPolicyDelete(t *testing.T) {
 	q := cluster("1.6.0").question(t, deleteFlags{})
 	assert.NotContains(t, q, "Marked to stay")
 	assert.Contains(t, q, "does not know the mark opmodel.dev/keep")
+	_, list, found = strings.Cut(q, "Marked, but this controller deletes them:\n")
+	require.True(t, found, q)
+	assert.True(t, strings.HasPrefix(list, "  "+claimKind+"/club/photos\n"), list)
 }
 
 // After the cleanup of the controller a marked object that is still there is
@@ -665,11 +671,162 @@ func TestInstanceDelete_AClaimThatGoesWithItsOwnerIsNotReportedAsKept(t *testing
 			out, err := c.delete(t, deleteFlags{SkipConfirm: true, DryRun: dryRun}, "")
 
 			require.NoError(t, err, out)
-			assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "deleted", "belongs to Cluster/guestbook-db")+
-				lineWith(out, claimKind+"/club/photos", "would delete", "belongs to Cluster/guestbook-db"), out)
+			word := "- deleted"
+			if dryRun {
+				word = "would delete"
+			}
+			assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", word, "belongs to Cluster/guestbook-db"), out)
 			assert.NotContains(t, out, "= kept")
 			assert.NotContains(t, out, "Kept 1")
 			assert.NotContains(t, out, "would be kept")
 		}
 	}
+}
+
+// The result says what the delete did, also when the owner was marked while
+// the question stood.
+func TestInstanceDelete_AnOwnerMarkedDuringTheQuestionKeepsItsClaim(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	c := newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", ""), db))
+	c.fake.PrependReactor("list", "persistentvolumeclaims", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return false, nil, c.fake.Tracker().Update(kubetest.GVR(db), clubCluster("guestbook-db", "true"), "club")
+	})
+
+	out, err := c.delete(t, deleteFlags{}, "y\n")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, []string{"moduleinstances/guestbook"}, c.deleted())
+	assert.NotEmpty(t, lineWith(out, "Cluster/club/guestbook-db", "= kept"), out)
+	assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "= kept"), out)
+	assert.NotContains(t, out, "- deleted")
+}
+
+// A claim stays with an owner outside the instance, and after a failed delete
+// nothing is said to be gone.
+func TestInstanceDelete_AClaimThatCanStayIsReportedAsKept(t *testing.T) {
+	db, web := clubCluster("guestbook-db", ""), clubObject("v1", "Secret", "club", "web", "")
+	backup := clubObject(clusterKind, "Backup", "club", "nightly", "")
+	backup.SetUID("uid-nightly")
+
+	out, err := newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", ""), db, backup)).
+		delete(t, deleteFlags{SkipConfirm: true}, "")
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "= kept"), out)
+
+	out, err = newClub(t, db, web, belongsTo(clubObject("v1", claimKind, "club", "photos", ""), db)).deny("delete", "secrets").
+		delete(t, deleteFlags{SkipConfirm: true}, "")
+	require.Error(t, err)
+	assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "= kept"), out)
+}
+
+// --wait waits for the claim that goes along too.
+func TestInstanceDelete_WaitsForTheClaimThatGoesAlong(t *testing.T) {
+	shortPoll(t)
+	db := clubCluster("guestbook-db", "")
+	c := newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", ""), db))
+
+	out, err := c.delete(t, deleteFlags{SkipConfirm: true, Wait: true, Timeout: 40 * time.Millisecond}, "")
+
+	require.Error(t, err, "the claim is still there")
+	assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", output.StatusTerminating), out)
+	assert.NotContains(t, out, "all resources have been deleted")
+}
+
+// The question does not call a tracked claim kept that it names as going.
+func TestInstanceDelete_TheQuestionExceptsATrackedClaimThatGoes(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	claims := func(owner ...*unstructured.Unstructured) string {
+		return newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", ""), owner...),
+			clubObject("v1", claimKind, "club", "cache", "")).question(t, deleteFlags{})
+	}
+
+	assert.Contains(t, claims(db), "the other PersistentVolumeClaims it tracks are kept)?")
+	assert.Contains(t, claims(), "the PersistentVolumeClaims it tracks are kept)?")
+}
+
+// Each sentence about what the controller deletes leaves out the marked
+// objects, whatever opm knows of the claims.
+func TestControllerManagedDeletePrompt_LeavesOutTheMarkedObjects(t *testing.T) {
+	const but = " (but not the 2 marked to stay)"
+	pvc := []k8sinventory.Entry{{Version: "v1", Kind: claimKind, Namespace: "club", Name: "photos"}}
+	for name, claims := range map[string]controllerClaims{
+		"no claim":  {},
+		"deleted":   {tracked: pvc, dataPolicy: "Delete", field: controller.FieldPresent},
+		"kept":      {tracked: pvc, field: controller.FieldPresent},
+		"undecided": {tracked: pvc},
+	} {
+		claims.exceptMarked = but
+		assert.Contains(t, controllerManagedDeletePrompt("guestbook", "", "club", true, claims), "deletes its tracked resources"+but, name)
+	}
+
+	out, err := newClub(t, clubObject("v1", "Secret", "club", "login", "true"), clubObject("v1", "Secret", "club", "mail", "true")).
+		managedByController(t, "1.7.0", true, "").delete(t, deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "the controller prunes its resources"+but)
+}
+
+// Without a question an older controller is named only when it matters.
+func TestInstanceDelete_AnOlderControllerWithoutACause(t *testing.T) {
+	for _, flags := range unasked {
+		out, err := newClub(t, clubObject("v1", "Secret", "club", "web", "")).managedByController(t, "1.6.0", true, "").delete(t, flags, "")
+
+		require.NoError(t, err, out)
+		assert.NotContains(t, out, "does not know the mark")
+	}
+}
+
+// The command that marks an object has its limit beside it when the version
+// of the controller is not known.
+func TestInstanceDelete_TheCommandForAControllerOfUnknownVersion(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	q := newClub(t, db).add(t, operatorClaim("guestbook-db-1", db)).managedByController(t, "", true, "").question(t, deleteFlags{})
+
+	_, after, found := strings.Cut(q, markCommand+"\n")
+	require.True(t, found, q)
+	assert.True(t, strings.HasPrefix(after, "A controller older than 1.7.0 does not know the mark and deletes a marked object too.\n"), after)
+}
+
+// The mark does not decide about these claims, so its value is not reported.
+func TestInstanceDelete_NoReportOfAValueThatDecidesNothing(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	assert.NotContains(t, newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", "ture"), db)).question(t, deleteFlags{}), anyWrongValue)
+	assert.NotContains(t, newClub(t, clubObject("v1", claimKind, "club", "photos", "ture")).
+		managedByController(t, "1.6.0", true, "").question(t, deleteFlags{}), anyWrongValue)
+}
+
+// A dry run kept nothing yet.
+func TestInstanceDelete_ADryRunDoesNotCloseWithKeptObjects(t *testing.T) {
+	out, err := newClub(t, clubObject("v1", "Secret", "club", "login", "true")).delete(t, deleteFlags{DryRun: true}, "")
+
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "no longer tracks")
+}
+
+func TestInstanceDelete_AClaimWithSeveralOwnersOutside(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	first, second := clubObject(clusterKind, "Backup", "club", "nightly", ""), clubObject(clusterKind, "Backup", "club", "weekly", "")
+	first.SetUID("uid-nightly")
+	second.SetUID("uid-weekly")
+
+	q := newClub(t, db).add(t, operatorClaim("guestbook-db-1", db, first, second)).question(t, deleteFlags{})
+
+	assert.Contains(t, q, "also belongs to Backup/nightly and Backup/weekly, and stays as long as one of them is there")
+}
+
+// What a delete never removes is not said to go when it cannot be read.
+func TestUnreadObjects(t *testing.T) {
+	listed := []string{"Namespace", claimKind, "Secret"}
+	unread := make([]inventory.UnreadableEntry, 0, len(listed))
+	for _, kind := range listed {
+		unread = append(unread, inventory.UnreadableEntry{Entry: k8sinventory.Entry{Version: "v1", Kind: kind, Name: "x"}})
+	}
+	kinds := func(deleteData bool) (out []string) {
+		for _, obj := range unreadObjects(unread, deleteData) {
+			out = append(out, obj.GetKind())
+		}
+		return out
+	}
+
+	assert.Equal(t, []string{"Secret"}, kinds(false))
+	assert.Equal(t, []string{claimKind, "Secret"}, kinds(true))
 }
