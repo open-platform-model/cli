@@ -491,6 +491,29 @@ func TestExecute_ARefusalNamesTheOtherProgram(t *testing.T) {
 	}
 }
 
+// The refusal of a fixed node port reads like no answer, and trying again would
+// never help.
+func TestExecute_AFixedNodePortOfAnotherProgramIsRefused(t *testing.T) {
+	withReleasedCLIVersion(t)
+	nodePort := func(port int64) *unstructured.Unstructured {
+		obj := service(port)
+		portsOf(obj)[0].(map[string]any)["nodePort"] = int64(30080)
+		return obj
+	}
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, nodePort(80))
+	cluster.editAs(byOther, nodePort(80), setPort(8080))
+
+	cluster.unchangedBy(func() {
+		requireExitCode(t, cluster.execute(Options{}, nodePort(9090)), opmexit.ExitGeneralError)
+	}, service(80))
+
+	assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop", byOther+" holds "+entryField(service(80), 8080)), logBuf.String())
+	assert.Contains(t, logBuf.String(), "the cluster would refuse 1 of 1 resource(s)")
+	assert.NotContains(t, logBuf.String(), "try again")
+}
+
 // writeInBetween is a write of another program that has nothing to do with
 // the port.
 func (c *managedCluster) writeInBetween(attempt int) {
@@ -638,6 +661,24 @@ func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
 		assert.Equal(t, "closed", cluster.stands(namespace("")).GetLabels()["policy"])
 		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
 		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+	})
+
+	t.Run("it came back from the controller, with a port that is gone", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"))
+		old := service(80)
+		addPort("old", 7000)(old)
+		cluster.applyAs(byController, old)
+		cluster.editAs(byEdit, service(80), setPort(8080))
+
+		require.NoError(t, cluster.execute(Options{}, namespace("closed"), service(9090)), logBuf.String())
+
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		removes := logLine(logBuf.String(), "Service/shop: removes", "7000", "which the controller applied")
+		assert.NotEmpty(t, removes, logBuf.String())
+		assert.Equal(t, 1, strings.Count(logBuf.String(), "removes "), logBuf.String())
 	})
 
 	t.Run("refused again for another reason", func(t *testing.T) {

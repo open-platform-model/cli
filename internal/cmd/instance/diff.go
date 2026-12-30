@@ -427,14 +427,26 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 		diffResult.Partial = slices.DeleteFunc(diffResult.Partial, func(p *kubernetes.DiffError) bool { return kubernetes.Unanswered(p.Err) })
 		return notes
 	}
+	noteOtherPrograms(diffResult, refused, notes)
+	return notes
+}
+
+// noteOtherPrograms names in notes the programs whose fields the apply does
+// not take.
+func noteOtherPrograms(diffResult *kubernetes.DiffResult, refused *kubernetes.ApplyResult, notes map[string]string) {
 	for i := range refused.Errors {
 		e := &refused.Errors[i]
-		key := fateKey(e.Kind, e.Namespace, e.Name)
-		for _, f := range e.HeldBy {
-			notes[key] = strings.TrimPrefix(notes[key]+"\n"+kubernetes.HeldByText(f), "\n")
+		if len(e.HeldBy) == 0 {
+			continue
 		}
+		lines := []string{"apply would be refused: " + e.Err.Error()}
+		for _, f := range e.HeldBy {
+			lines = append(lines, kubernetes.HeldByText(f))
+		}
+		notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(lines, "\n")
+		// This was an answer after all.
+		diffResult.Partial = slices.DeleteFunc(diffResult.Partial, func(p *kubernetes.DiffError) bool { return p.Object == e.Object })
 	}
-	return notes
 }
 
 // identitiesOfRecord is the identities the instance's objects may carry.

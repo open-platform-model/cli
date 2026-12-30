@@ -213,15 +213,20 @@ func TestExecuteInstanceDiff_SaysWhatTheApplyTakesBack(t *testing.T) {
 }
 
 func TestExecuteInstanceDiff_NamesTheOtherProgram(t *testing.T) {
-	rendered := port{name: "http", number: 9090}
-	live := port{name: "http", number: 8080, by: byOther}
+	for name, node := range map[string]int64{"a port": 0, "a fixed node port": 30080} {
+		t.Run(name, func(t *testing.T) {
+			rendered := port{name: "http", number: 9090, node: node}
+			live := port{name: "http", number: 8080, by: byOther, node: node}
 
-	out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{liveService(byCLI, live)},
-		map[string]error{"services": doubledPorts(rendered)}, shopService(rendered))
+			out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{liveService(byCLI, live)},
+				map[string]error{"services": doubledPorts(rendered)}, shopService(rendered))
 
-	assert.Contains(t, out, "apply would be refused: ")
-	assert.Contains(t, out, byOther+" holds "+live.field()+", and OPM takes back only what kubectl changed")
-	assert.NotContains(t, out, " takes "+live.field())
+			assert.Equal(t, 1, strings.Count(out, "apply would be refused: "), out)
+			assert.Contains(t, out, byOther+" holds "+live.field()+", and OPM takes back only what kubectl changed")
+			assert.NotContains(t, out, " takes "+live.field())
+			assert.NotContains(t, out, "did not answer")
+		})
+	}
 }
 
 // The apply takes nothing back when it cannot take everything that is in the

@@ -311,7 +311,10 @@ func applyInTurn(ctx context.Context, client *Client, res *unstructured.Unstruct
 	}
 	taken, heldBy, err := takeOverInTurn(ctx, client, res, err)
 	if err == nil {
+		// The first try already changed what its notes say.
+		before := notes
 		status, absentBefore, notes, err = applyOne(ctx, client, res, opts)
+		notes = slices.Concat(before, slices.DeleteFunc(notes, func(n string) bool { return slices.Contains(before, n) }))
 	}
 	lines := taken.TookLines()
 	if err != nil {
