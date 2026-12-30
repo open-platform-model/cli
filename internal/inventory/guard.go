@@ -50,6 +50,9 @@ type GuardResult struct {
 	// management and is not in Previous, in entry order: the apply takes
 	// them into the inventory although no record listed them.
 	Managed []k8sinventory.Entry
+	// Marked are the entries that would be in Managed, but whose object
+	// carries a keep annotation that keeps it.
+	Marked []k8sinventory.Entry
 	// LetGo are the entries refused as adopted by another instance, when
 	// RefuseLetGo is not set.
 	LetGo []LetGo

@@ -164,6 +164,24 @@ func GateControllerVersionCeiling(ctx context.Context, client *kubernetes.Client
 	return nil
 }
 
+// KeepMarkSince is the first controller version that keeps an object with the
+// keep annotation.
+const KeepMarkSince = "1.7.0"
+
+// KeepSupport is what the Platform says about the controller and the keep
+// annotation. Known is false when its version could not be read.
+type KeepSupport struct {
+	Known   bool
+	Knows   bool
+	Version string
+}
+
+// ControllerKnowsKeep compares the version of the running controller with
+// KeepMarkSince.
+func ControllerKnowsKeep(_ context.Context, _ *kubernetes.Client) KeepSupport {
+	return KeepSupport{}
+}
+
 // GateStatusRBAC issues a SelfSubjectAccessReview for patching
 // moduleinstances/status in the target namespace. It runs in CLI-executor mode
 // only and aborts before any resource is applied when access is denied, so

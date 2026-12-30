@@ -68,7 +68,8 @@ func newClaimScenario() *claimScenario {
 		}}},
 	}}
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			claimGVR: "PersistentVolumeClaimList"},
 		cm.DeepCopy(), claim.DeepCopy(), mi.DeepCopy())
 	return &claimScenario{
 		fake:   fake,
@@ -188,7 +189,7 @@ func TestDeletePrompt(t *testing.T) {
 	assert.NotContains(t, with, "are kept")
 
 	without := deletePrompt("jellyfin", "", "media", nil)
-	assert.Contains(t, without, "PersistentVolumeClaims are kept")
+	assert.Contains(t, without, "the PersistentVolumeClaims it tracks are kept")
 	assert.NotContains(t, without, "will be deleted")
 	assert.Equal(t, 0, strings.Count(without, "\n"), "one line when no claim is deleted")
 
@@ -406,7 +407,7 @@ func TestConfirmAndDelete_ControllerManagedPromptSaysWhatTheControllerDoes(t *te
 					assert.NotContains(t, prompt, w)
 				}
 				assert.NotContains(t, out, "will be deleted:", "the claim list is for CLI-owned instances")
-				assert.NotContains(t, out, "PersistentVolumeClaims are kept)", "the CLI-owned prompt is not used")
+				assert.NotContains(t, out, "PersistentVolumeClaims it tracks are kept)", "the CLI-owned prompt is not used")
 
 				note := strings.Index(out, workflowapply.DeleteDataControllerManagedNote)
 				if deleteData {
@@ -708,7 +709,7 @@ func TestConfirmAndDelete_WithoutDeleteDataKeepsClaims(t *testing.T) {
 
 			assert.Equal(t, tc.wantPrompt, strings.Contains(out, "[y/N]"), out)
 			if tc.wantPrompt {
-				assert.Contains(t, out, "PersistentVolumeClaims are kept")
+				assert.Contains(t, out, "the PersistentVolumeClaims it tracks are kept")
 			}
 			assert.NotContains(t, out, "will be deleted")
 			assert.True(t, s.exists(claimGVR, "data"), "the claim is kept")
