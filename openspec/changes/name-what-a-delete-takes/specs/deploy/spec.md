@@ -1,0 +1,159 @@
+## ADDED Requirements
+
+### Requirement: The question names the objects that are marked to stay
+
+The question of `opm instance delete` SHALL name, before it asks, each tracked object that the delete keeps because of its `opmodel.dev/keep` annotation, by kind, namespace and name. It SHALL decide that with the verdict that the delete asks. It SHALL NOT list a marked claim among the claims that `--delete-data` deletes.
+
+#### Scenario: A marked object is named
+
+- **WHEN** a tracked `Cluster` `club/guestbook-db` carries `opmodel.dev/keep=true` and the delete asks
+- **THEN** the lines before the question name `Cluster/club/guestbook-db` under `Marked to stay`
+
+#### Scenario: Nothing is marked and nothing goes along
+
+- **WHEN** no tracked object is marked and no claim belongs to one of them
+- **THEN** the question is asked without a line about marks or disk claims, but for `--delete-data`
+
+### Requirement: The question names the disk claims that go with a deleted object
+
+The question SHALL name each `PersistentVolumeClaim` that belongs directly, by an owner reference with the same UID, to an object that the delete removes, with that owner. It SHALL look in each namespace that holds such an object. It SHALL NOT name a claim that `--delete-data` already lists. It SHALL NOT say that nothing else is lost.
+
+#### Scenario: A claim of a deleted database
+
+- **WHEN** the claim `club/guestbook-db-1` is not tracked and belongs to the tracked `Cluster` `club/guestbook-db`, which is not marked
+- **THEN** the lines before the question name `club/guestbook-db-1` and `Cluster/club/guestbook-db`
+
+#### Scenario: The owner is marked
+
+- **WHEN** the same `Cluster` is marked
+- **THEN** the claim is not named
+
+#### Scenario: A tracked or marked claim goes along
+
+- **WHEN** a claim that the instance tracks, marked or not, belongs to an object that is deleted
+- **THEN** it is named as one that goes too, and not as one that stays
+
+#### Scenario: A new object under the name of the owner
+
+- **WHEN** a claim names an owner with another UID than the tracked object has
+- **THEN** the claim is not named
+
+#### Scenario: Nothing would be deleted
+
+- **WHEN** every tracked object stays
+- **THEN** the command does not list the claims
+
+### Requirement: A claim with several owners is named by what stays
+
+A claim with several owners SHALL be named when the delete removes one of them and no other owner is an object of the instance that stays. When another owner is not an object of the instance, the line of the claim SHALL say that it also belongs to that object and stays as long as that is there.
+
+#### Scenario: Another owner in the instance stays
+
+- **WHEN** a claim belongs to two tracked objects and one of them is marked
+- **THEN** the claim is not named
+
+#### Scenario: Another owner outside the instance
+
+- **WHEN** a claim belongs to a deleted object and to the `Backup` `nightly`, which the instance does not track
+- **THEN** its line says `also belongs to Backup/nightly, and stays as long as that is there`
+
+### Requirement: The question gives the command that marks the owner
+
+For each object that takes a claim along, the question SHALL print the `kubectl annotate` command that sets `opmodel.dev/keep=true` on it, with the resource name the cluster serves. The text SHALL say to answer n and to run the delete again.
+
+#### Scenario: The command for the owner
+
+- **WHEN** a claim goes with the `Cluster` `club/guestbook-db`
+- **THEN** the lines hold `kubectl annotate clusters.postgresql.cnpg.io guestbook-db -n club opmodel.dev/keep=true`
+
+#### Scenario: Two claims of one owner
+
+- **WHEN** two claims belong to one deleted object
+- **THEN** both claims are named and the command is printed once
+
+### Requirement: The question says when the disk claims cannot be read
+
+When the claims of a namespace cannot be listed, the lines SHALL say so, name the namespace and the reason, and the question SHALL be asked all the same. The claims found in other namespaces SHALL still be named. The failed read SHALL NOT change the exit code.
+
+#### Scenario: No right to list claims
+
+- **WHEN** the user may not list `persistentvolumeclaims` in `club`
+- **THEN** the lines say that opm cannot tell which disk claims in `club` go too, the question is asked, and after `y` the delete runs and exits 0
+
+### Requirement: A run without a question prints the same lines as warnings
+
+With `--yes`, and with `--dry-run`, `opm instance delete` SHALL NOT ask. It SHALL print the lines that the question would print as warnings and go on. The text SHALL NOT tell the user to answer.
+
+#### Scenario: Delete with yes
+
+- **WHEN** a claim goes with a deleted object and `--yes` is set
+- **THEN** a warning names the claim, the owner and the command, and the delete runs
+
+#### Scenario: Dry run
+
+- **WHEN** the same delete runs with `--dry-run`
+- **THEN** the same warnings are printed and nothing is deleted
+
+#### Scenario: No warning without a cause
+
+- **WHEN** nothing is marked, no claim goes along and `--yes` is set
+- **THEN** no such warning is printed
+
+### Requirement: The question for a controller that is older than the mark says so
+
+For a controller-managed instance with `spec.prune` set, the command SHALL compare the MAJOR.MINOR of `status.controllerVersion` of the `Platform` with the first version that knows the mark. When it is older, the lines SHALL name the version, SHALL say that this controller deletes marked objects too and what to do, SHALL NOT say that an object stays because of its mark, and SHALL NOT print the command that marks an object.
+
+#### Scenario: An older controller
+
+- **WHEN** the `Platform` reports the controller `1.6.0` and a tracked object is marked
+- **THEN** the lines say that the controller `1.6.0` does not know `opmodel.dev/keep` and deletes marked objects too, and name the upgrade and `spec.prune`
+- **AND** the object is not named as one that stays, and a claim that belongs to it is named as one that goes too
+
+#### Scenario: Prune is not set
+
+- **WHEN** `spec.prune` of a controller-managed instance is not set
+- **THEN** the lines name no controller version, no marked object and no claim, because nothing is deleted
+
+### Requirement: The question does not guess the version of the controller
+
+When the version of the controller cannot be read or is no version, the lines SHALL NOT say that the controller is too old. When an object is marked, they SHALL name the version from which a controller keeps it.
+
+#### Scenario: The Platform cannot be read
+
+- **WHEN** the user may not read the `Platform` and a tracked object is marked
+- **THEN** the lines name the object and say that a controller older than the first version that knows the mark deletes it
+
+#### Scenario: The Platform cannot be read and nothing is marked
+
+- **WHEN** the user may not read the `Platform` and no tracked object is marked
+- **THEN** no line speaks of the version of the controller
+
+### Requirement: The closing text of a controller-managed delete names a marked object as kept
+
+After the delete of a controller-managed instance with `spec.prune` set, a marked object that is still there and is not being deleted SHALL be listed as `= kept` without a warning, with the command that deletes it.
+
+#### Scenario: The controller kept a marked object
+
+- **WHEN** the controller finished its cleanup and a marked `Cluster` is still there
+- **THEN** its line is `= kept`, and the closing text holds the `kubectl delete` command for it
+
+## MODIFIED Requirements
+
+### Requirement: Without delete-data the prompt says PersistentVolumeClaims are kept
+
+Without `--delete-data` the prompt for a CLI-owned instance SHALL say that the PersistentVolumeClaims it tracks are kept.
+
+#### Scenario: Prompt without delete-data
+
+- **WHEN** running `opm instance delete jellyfin -n media` without `--yes`
+- **THEN** the prompt SHALL say that the PersistentVolumeClaims it tracks are kept
+
+### Requirement: The prompt for a controller-managed instance with prune set and no claim says nothing about claims
+
+For a controller-managed instance the prompt SHALL be the same with or without `--delete-data`, and SHALL say that the instance is controller-managed and what the controller does. When `spec.prune` is set and the inventory tracks no PersistentVolumeClaim, it SHALL say that the controller deletes the tracked resources and SHALL say nothing about tracked PersistentVolumeClaims. The lines about a claim that goes with a deleted object stand apart.
+
+#### Scenario: Prompt for an instance that tracks no claim
+
+- **WHEN** the `spec.prune` of a controller-managed instance is true and its inventory tracks no PersistentVolumeClaim
+- **THEN** the prompt SHALL say that the controller deletes its tracked resources
+- **AND** the prompt SHALL NOT mention PersistentVolumeClaims, when no claim belongs to a tracked object
