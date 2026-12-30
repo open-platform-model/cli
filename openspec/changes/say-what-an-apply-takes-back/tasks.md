@@ -9,4 +9,4 @@ Evidence: the tests of the scenarios, and the real `opm` in a kind cluster.
 - [x] 1.2 Split the plan of `TakeOverRefused` from its sending
 - [x] 1.3 Print the plan in the dry run and count the objects as applied
 - [x] 1.4 Print it in the diff, for both owners of an instance
-- [x] 1.5 Run `task check:commit`, `task test:unit` and `task cite-lint`
+- [x] 1.5 Run the unit tests, `go vet`, the linter, `task openspec:check` and `task cite-lint`
