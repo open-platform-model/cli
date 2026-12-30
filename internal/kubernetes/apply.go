@@ -87,6 +87,11 @@ type ApplyResult struct {
 	// Objects are the objects applied without error, in apply order: what a
 	// caller records when the apply did not finish.
 	Objects []*unstructured.Unstructured
+
+	// WrongMarks are the applied objects whose keep annotation has a value
+	// that is not allowed, as the API server answered: also a value that was
+	// set by hand.
+	WrongMarks []WrongMark
 }
 
 // OnlyUnanswered reports that every error is a dry run without an answer:
