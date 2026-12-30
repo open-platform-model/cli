@@ -114,6 +114,25 @@ For a controller-managed instance with `spec.prune` set, the command SHALL compa
 - **WHEN** `spec.prune` of a controller-managed instance is not set
 - **THEN** the lines name no controller version, no marked object and no claim, because nothing is deleted
 
+### Requirement: The marked objects that an older controller deletes are named
+
+When a controller that is older than the mark manages the instance, the lines SHALL name each marked object that it deletes, by kind, namespace and name, under `Marked, but this controller deletes them`. A marked claim that this controller keeps in any case SHALL NOT be named there.
+
+#### Scenario: A marked Secret and a marked claim
+
+- **WHEN** the controller is `1.6.0`, a tracked Secret and a tracked claim are marked, and `spec.dataPolicy` keeps the claims
+- **THEN** the lines name the Secret there, and not the claim
+
+### Requirement: What the controller deletes is said without the marked objects
+
+When the lines name objects that are marked to stay, the prompt of a controller-managed instance with `spec.prune` set and the last line of its dry run SHALL say that the controller does not delete them, with their number.
+
+#### Scenario: A marked claim and the data policy Delete
+
+- **WHEN** the controller knows the mark, `spec.dataPolicy` is `Delete`, and two of three tracked objects are marked, one of them a claim
+- **THEN** the prompt says that the controller deletes its tracked resources, but not the 2 marked to stay
+- **AND** the dry run says that it would prune the 3 tracked resources, but not the 2 marked to stay
+
 ### Requirement: The question does not guess the version of the controller
 
 When the version of the controller cannot be read or is no version, the lines SHALL NOT say that the controller is too old. When an object is marked, they SHALL name the version from which a controller keeps it, and that an older one deletes it and the claims that belong to it. The same note SHALL follow the command that marks an owner.

@@ -113,6 +113,8 @@ Delete the resources for instance "guestbook" in namespace "club" (CRDs and Name
 
 With `--yes` nobody is asked. `opm` prints the same lines as warnings and deletes. `--dry-run` prints them too, so run it first.
 
+An apply gives no such warning. When a new version of the module no longer has the object, `opm instance apply`, its dry run and `opm instance diff` say that the object is removed, but not that a claim goes with it. Mark the object before you apply a version without it.
+
 > [!WARNING]
 > **The list can miss a disk**
 >
@@ -193,6 +195,8 @@ The controller knows `opmodel.dev/keep` from version 1.7.0 on. An older controll
 
 ```text
 The controller in this cluster (v1.6.0) does not know the mark opmodel.dev/keep and deletes marked objects too. To keep one, answer n and upgrade the controller first, or set spec.prune to false.
+Marked, but this controller deletes them:
+  Cluster/club/guestbook-db
 ```
 
 When `opm` cannot read the version, it says from which version on a controller keeps a marked object:
@@ -214,6 +218,8 @@ When `spec.prune` is set and the inventory tracks a PersistentVolumeClaim, the p
 | `spec.dataPolicy` is `Delete` | The controller deletes the claims and the data on them. |
 | The CRD has the field, and the value is `Keep`, not set, or unknown | The controller keeps the claims. One more sentence says that a controller older than its CRDs deletes them. |
 | The CRD has no schema that `opm` can read | A controller with the field keeps the claims, an older one deletes them, and `opm` could not tell which runs. |
+
+When marked objects stay, the prompt leaves them out: `the controller deletes its tracked resources (but not the 2 marked to stay)`.
 
 An instance that tracks no PersistentVolumeClaim gets no sentence about tracked claims. The lines about marked objects, and about a claim that goes with a deleted object, stand before these sentences.
 
