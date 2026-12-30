@@ -1,0 +1,613 @@
+package apply
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/kubernetes"
+)
+
+const (
+	byCLI        = "opm-cli"
+	byController = "opm-controller"
+	byEdit       = "kubectl-edit"
+	byOther      = "some-ui"
+)
+
+// shop builds an object of the instance as it is rendered.
+func shop(apiVersion, kind string, spec map[string]any) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": apiVersion, "kind": kind,
+		"metadata": map[string]any{"name": "shop", "namespace": "default", "labels": map[string]any{
+			"app.kubernetes.io/managed-by": "opm-cli", "module-instance.opmodel.dev/uuid": "uuid-1",
+		}},
+		"spec": spec,
+	}}
+}
+
+func deployment(port int64) *unstructured.Unstructured {
+	labels := map[string]any{"app": "shop"}
+	return shop("apps/v1", "Deployment", map[string]any{
+		"selector": map[string]any{"matchLabels": labels},
+		"template": map[string]any{
+			"metadata": map[string]any{"labels": labels},
+			"spec": map[string]any{"containers": []any{map[string]any{
+				"name": "web", "image": "shop:1", "ports": []any{map[string]any{"name": "http", "containerPort": port}},
+			}}},
+		},
+	})
+}
+
+func service(port int64) *unstructured.Unstructured {
+	return shop("v1", "Service", map[string]any{
+		"selector": map[string]any{"app": "shop"},
+		"ports":    []any{map[string]any{"name": "http", "port": port}},
+	})
+}
+
+// numberKey is the field that holds the number of a port of obj.
+func numberKey(obj *unstructured.Unstructured) string {
+	if obj.GetKind() == "Service" {
+		return "port"
+	}
+	return "containerPort"
+}
+
+// setPort is an edit of the number of the first port.
+func setPort(number int64) func(*unstructured.Unstructured) {
+	return func(obj *unstructured.Unstructured) {
+		portsOf(obj)[0].(map[string]any)[numberKey(obj)] = number
+	}
+}
+
+// addPort is an edit that adds a port.
+func addPort(name string, number int64) func(*unstructured.Unstructured) {
+	return func(obj *unstructured.Unstructured) {
+		ports := append(portsOf(obj), map[string]any{"name": name, numberKey(obj): number, "protocol": "TCP"})
+		if obj.GetKind() == "Service" {
+			specOf(obj)["ports"] = ports
+			return
+		}
+		containersOf(obj)[0].(map[string]any)["ports"] = ports
+	}
+}
+
+// entryField is a port as Kubernetes prints it in a conflict.
+func entryField(obj *unstructured.Unstructured, port int64) string {
+	if obj.GetKind() == "Service" {
+		return fmt.Sprintf(`.spec.ports[port=%d,protocol="TCP"]`, port)
+	}
+	return fmt.Sprintf(`.spec.template.spec.containers[name="web"].ports[containerPort=%d,protocol="TCP"]`, port)
+}
+
+func tookLine(obj *unstructured.Unstructured, port int64, manager string) string {
+	return fmt.Sprintf("%s/shop: took %s back from %s", obj.GetKind(), entryField(obj, port), manager)
+}
+
+// assertPorts checks the names and numbers of the ports in the cluster.
+func (c *managedCluster) assertPorts(like *unstructured.Unstructured, want map[string]int64) {
+	c.t.Helper()
+	got := map[string]int64{}
+	ports := portsOf(c.stands(like))
+	for _, p := range ports {
+		port := p.(map[string]any)
+		got[port["name"].(string)] = port[numberKey(like)].(int64)
+	}
+	assert.Equal(c.t, want, got, like.GetKind())
+	assert.Len(c.t, ports, len(want), like.GetKind())
+}
+
+func (c *managedCluster) execute(opts Options, objs ...*unstructured.Unstructured) error {
+	c.t.Helper()
+	req := c.request(opts)
+	req.Result.Resources = objs
+	if opts.Timeout == 0 {
+		req.Options.Timeout = time.Second
+	}
+	return Execute(context.Background(), req)
+}
+
+// unchangedBy runs do and checks that it changed neither a value nor the
+// ownership of objs.
+func (c *managedCluster) unchangedBy(do func(), objs ...*unstructured.Unstructured) {
+	c.t.Helper()
+	before := make([]*unstructured.Unstructured, 0, len(objs))
+	for _, obj := range objs {
+		before = append(before, c.stands(obj))
+	}
+	do()
+	for i, obj := range objs {
+		assert.Equal(c.t, before[i], c.stands(obj), "%s is as before", obj.GetKind())
+	}
+}
+
+func tookLines(log *bytes.Buffer) int { return strings.Count(log.String(), ": took ") }
+
+func TestExecute_AChangedPortIsTakenBack(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, tc := range map[string]struct {
+		// before is what happened to the object that the CLI renders.
+		before  func(c *managedCluster, render func(int64) *unstructured.Unstructured)
+		apply   int64
+		took    int64
+		manager string
+	}{
+		"kubectl edit, then a new port": {
+			before: func(c *managedCluster, render func(int64) *unstructured.Unstructured) {
+				c.applyAs(byCLI, render(80))
+				c.editAs(byEdit, render(80), setPort(8080))
+			},
+			apply: 9090, took: 8080, manager: byEdit,
+		},
+		"kubectl edit, then the port of before": {
+			before: func(c *managedCluster, render func(int64) *unstructured.Unstructured) {
+				c.applyAs(byCLI, render(80))
+				c.editAs(byEdit, render(80), setPort(8080))
+			},
+			apply: 80, took: 8080, manager: byEdit,
+		},
+		"kubectl edit, the same port applied, then a new one": {
+			before: func(c *managedCluster, render func(int64) *unstructured.Unstructured) {
+				c.applyAs(byCLI, render(80))
+				c.editAs(byEdit, render(80), setPort(8080))
+				c.applyAs(byCLI, render(8080))
+			},
+			apply: 9090, took: 8080, manager: byEdit,
+		},
+		"kubectl rollout undo": {
+			before: func(c *managedCluster, render func(int64) *unstructured.Unstructured) {
+				c.applyAs(byCLI, render(80))
+				c.applyAs(byCLI, render(9090))
+				c.editAs("kubectl", render(80), setPort(80))
+			},
+			apply: 7070, took: 80, manager: "kubectl",
+		},
+		"back from the controller": {
+			before: func(c *managedCluster, render func(int64) *unstructured.Unstructured) {
+				c.applyAs(byController, render(80))
+			},
+			apply: 9090, took: 80, manager: byController,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := newManagedCluster(t)
+			tc.before(cluster, deployment)
+			tc.before(cluster, service)
+
+			require.NoError(t, cluster.execute(Options{}, deployment(tc.apply), service(tc.apply)), logBuf.String())
+
+			for _, obj := range []*unstructured.Unstructured{deployment(tc.apply), service(tc.apply)} {
+				cluster.assertPorts(obj, map[string]int64{"http": tc.apply})
+				assert.Contains(t, logBuf.String(), tookLine(obj, tc.took, tc.manager))
+			}
+			assert.Equal(t, 2, tookLines(logBuf), logBuf.String())
+		})
+	}
+}
+
+// Only the port in the way goes. What was added by hand beside it stays, with
+// its owner, also when one edit did both, and a second apply does nothing.
+func TestExecute_WhatWasAddedByHandStays(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, deployment(80), service(80))
+	for _, obj := range []*unstructured.Unstructured{deployment(80), service(80)} {
+		cluster.editAs(byEdit, obj, func(live *unstructured.Unstructured) {
+			setPort(8080)(live)
+			addPort("metrics", 9100)(live)
+		})
+	}
+	extra := []any{map[string]any{"name": "EXTRA", "value": "1"}}
+	cluster.editAs("kubectl-set", deployment(80), func(live *unstructured.Unstructured) {
+		containersOf(live)[0].(map[string]any)["env"] = extra
+	})
+	assertStands := func() {
+		cluster.assertPorts(deployment(9090), map[string]int64{"http": 9090, "metrics": 9100})
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090, "metrics": 9100})
+		assert.Equal(t, extra, containersOf(cluster.stands(deployment(9090)))[0].(map[string]any)["env"])
+	}
+
+	require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)), logBuf.String())
+
+	assertStands()
+	assert.Equal(t, 2, tookLines(logBuf), logBuf.String())
+	managed := cluster.stands(deployment(9090)).GetManagedFields()
+	managers := make([]string, 0, len(managed))
+	for _, e := range managed {
+		managers = append(managers, e.Manager)
+	}
+	assert.ElementsMatch(t, []string{byCLI, byEdit, "kubectl-set"}, managers, "what was added by hand keeps its owner")
+
+	logBuf.Reset()
+	cluster.dyn.ClearActions()
+	cluster.unchangedBy(func() {
+		require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)))
+	}, deployment(9090), service(9090))
+
+	assertStands()
+	assert.Zero(t, tookLines(logBuf), logBuf.String())
+	assert.NotEmpty(t, logLine(logBuf.String(), "Deployment/default/shop", "unchanged"), logBuf.String())
+	assert.NotEmpty(t, logLine(logBuf.String(), "Service/default/shop", "unchanged"), logBuf.String())
+}
+
+// An apply that the cluster accepts sends the requests it always sent.
+func TestExecute_AnAcceptedApplySendsNothingInAddition(t *testing.T) {
+	withReleasedCLIVersion(t)
+	captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, deployment(80), service(80))
+	// A change by hand that is not in the way.
+	cluster.editAs(byEdit, deployment(80), addPort("metrics", 9100))
+
+	require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)))
+
+	count := map[string]int{}
+	for _, a := range cluster.dyn.Actions() {
+		for _, resource := range managedResources {
+			if a.GetResource().Resource == resource {
+				verb := a.GetVerb()
+				if isDryRun(a) {
+					verb = "dry run"
+				}
+				count[verb+" "+resource]++
+			}
+		}
+	}
+	assert.Equal(t, map[string]int{
+		// The read of the ownership guard and the one before the apply.
+		"get deployments": 2, "dry run deployments": 1, "patch deployments": 1,
+		"get services": 2, "dry run services": 1, "patch services": 1,
+	}, count)
+	assert.Zero(t, cluster.takeovers)
+}
+
+// editedShop is a Deployment and a Service whose port kubectl changed.
+func editedShop(t *testing.T) *managedCluster {
+	t.Helper()
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, deployment(80), service(80))
+	cluster.editAs(byEdit, deployment(80), setPort(8080))
+	cluster.editAs(byEdit, service(80), setPort(8080))
+	return cluster
+}
+
+// When one object stays refused, nothing is taken for the other one either.
+// The apply after it, without the fault, shows that the other one was only
+// waiting.
+func TestExecute_NothingIsTakenWhenOneObjectStaysRefused(t *testing.T) {
+	withReleasedCLIVersion(t)
+
+	noImage := deployment(9090)
+	delete(containersOf(noImage)[0].(map[string]any), "image")
+	down := apierrors.NewInternalError(errors.New("etcd leader changed"))
+
+	for name, tc := range map[string]struct {
+		deployment *unstructured.Unstructured
+		fault      func(c *managedCluster)
+		says       []string
+	}{
+		"a mistake in the module": {
+			deployment: noImage,
+			fault:      func(*managedCluster) {},
+			says:       []string{"containers[0].image", `spec.ports[1].name: Duplicate value: "http"`},
+		},
+		"a policy denies it": {
+			deployment: deployment(9090),
+			fault: func(c *managedCluster) {
+				// The port of the render, so that only the policy refuses.
+				c.editAs(byEdit, deployment(80), setPort(9090))
+				c.policy = func(obj *unstructured.Unstructured) error {
+					if obj.GetKind() != "Deployment" {
+						return nil
+					}
+					return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("not on a Friday"))
+				}
+			},
+			says: []string{"not on a Friday", `spec.ports[1].name: Duplicate value: "http"`},
+		},
+		"no answer to the check": {
+			deployment: deployment(9090),
+			fault: func(c *managedCluster) {
+				c.noAnswer = func(verb, resource string) error {
+					if verb == "patch" && resource == "deployments" {
+						return down
+					}
+					return nil
+				}
+			},
+			says: []string{"etcd leader changed", `spec.ports[1].name: Duplicate value: "http"`},
+		},
+		"no answer to the read before the takeover": {
+			deployment: deployment(9090),
+			fault: func(c *managedCluster) {
+				c.noAnswer = func(verb, resource string) error {
+					if verb == "get" && resource == "deployments" && c.refused == 2 {
+						return down
+					}
+					return nil
+				}
+			},
+			says: []string{`spec.ports[1].name: Duplicate value: "http"`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := editedShop(t)
+			tc.fault(cluster)
+
+			cluster.unchangedBy(func() {
+				err := cluster.execute(Options{}, tc.deployment, service(9090))
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+			}, deployment(80), service(80))
+
+			assert.Empty(t, cluster.storedOf(), "nothing is taken and nothing is applied")
+			assert.Zero(t, tookLines(logBuf), logBuf.String())
+			for _, s := range tc.says {
+				assert.Contains(t, logBuf.String(), s)
+			}
+
+			cluster.policy, cluster.noAnswer = nil, nil
+			require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)), "without the fault the apply goes through")
+			cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+			assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		})
+	}
+}
+
+// A finished task is refused as well and has its own answer: it does not
+// stand in the way of the takeover.
+func TestExecute_AFinishedTaskDoesNotStopTheTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, tc := range map[string]struct {
+		ran     string
+		deletes []string
+	}{
+		"it changed and is replaced":        {ran: "v1", deletes: []string{"jobs/migrate"}},
+		"it is unchanged and is left alone": {ran: "v2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			// A policy rewrote the image at creation, so that the cluster
+			// refuses the unchanged one too.
+			jobs := jobCluster(t, migrationJob("mirrored", finishedConditions))
+			recordingTasks(t, jobs, migrationJob(tc.ran, nil))
+			cluster := manageFields(t, jobs)
+			cluster.applyAs(byCLI, service(80))
+			cluster.editAs(byEdit, service(80), setPort(8080))
+
+			require.NoError(t, cluster.execute(Options{}, migrationJob("v2", nil), service(9090)), logBuf.String())
+
+			assert.Equal(t, tc.deletes, cluster.deletes())
+			cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+			assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		})
+	}
+}
+
+// A port that another program holds is not taken, and the refusal says who
+// holds it. The port that kubectl changed on the other object waits.
+func TestExecute_ARefusalNamesTheOtherProgram(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, change := range map[string]func(c *managedCluster){
+		"it changed the port": func(c *managedCluster) {
+			c.editAs(byOther, service(80), setPort(8080))
+		},
+		"it holds the port that kubectl changed as well": func(c *managedCluster) {
+			c.editAs(byEdit, service(80), setPort(8080))
+			ports := shop("v1", "Service", map[string]any{"ports": []any{map[string]any{"name": "http", "port": int64(8080)}}})
+			c.applyAs(byOther, ports)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := newManagedCluster(t)
+			cluster.applyAs(byCLI, deployment(80), service(80))
+			cluster.editAs(byEdit, deployment(80), setPort(8080))
+			change(cluster)
+
+			cluster.unchangedBy(func() {
+				err := cluster.execute(Options{}, deployment(9090), service(9090))
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+			}, deployment(80), service(80))
+
+			assert.Empty(t, cluster.storedOf(), "nothing is taken and nothing is applied")
+			assert.Contains(t, logBuf.String(), `spec.ports[1].name: Duplicate value: "http"`, "the refusal stays")
+			assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop",
+				byOther+" holds "+entryField(service(80), 8080)+", and OPM takes back only what kubectl changed"), logBuf.String())
+			assert.NotContains(t, logBuf.String(), byEdit+" holds", "OPM would take it from kubectl")
+			assert.Zero(t, tookLines(logBuf), logBuf.String())
+		})
+	}
+}
+
+// writeInBetween is a write of another program that has nothing to do with
+// the port.
+func (c *managedCluster) writeInBetween(attempt int) {
+	c.editAs("kube-controller-manager", service(80), func(live *unstructured.Unstructured) {
+		live.SetAnnotations(map[string]string{"seen": fmt.Sprint(attempt)})
+	})
+}
+
+func TestExecute_AWriteBeforeTheTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+
+	edited := func(t *testing.T) (*managedCluster, *bytes.Buffer) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		return cluster, logBuf
+	}
+
+	t.Run("once, and the object is read again", func(t *testing.T) {
+		cluster, logBuf := edited(t)
+		cluster.beforeTakeover = func(attempt int) {
+			if attempt == 1 {
+				cluster.writeInBetween(attempt)
+			}
+		}
+
+		require.NoError(t, cluster.execute(Options{}, service(9090)), logBuf.String())
+
+		assert.Equal(t, 2, cluster.takeovers)
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Equal(t, "1", cluster.stands(service(9090)).GetAnnotations()["seen"], "the other write stays")
+		assert.Equal(t, 1, tookLines(logBuf), logBuf.String())
+	})
+
+	t.Run("that took the port out of the way", func(t *testing.T) {
+		cluster, logBuf := edited(t)
+		cluster.beforeTakeover = func(int) { cluster.editAs(byEdit, service(80), setPort(9090)) }
+
+		require.NoError(t, cluster.execute(Options{}, service(9090)), logBuf.String())
+
+		assert.Equal(t, 1, cluster.takeovers, "the check is accepted, so nothing is left to take")
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Zero(t, tookLines(logBuf), logBuf.String())
+	})
+
+	t.Run("each time", func(t *testing.T) {
+		cluster, logBuf := edited(t)
+		cluster.beforeTakeover = cluster.writeInBetween
+
+		err := cluster.execute(Options{}, service(9090))
+
+		require.Error(t, err)
+		var exitErr *opmexit.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		assert.NotZero(t, exitErr.Code)
+		assert.Equal(t, 3, cluster.takeovers)
+		cluster.assertPorts(service(80), map[string]int64{"http": 8080})
+		for _, w := range cluster.storedOf() {
+			assert.NotContains(t, w, "apply-patch", "nothing is applied")
+		}
+		assert.Zero(t, tookLines(logBuf), logBuf.String())
+	})
+}
+
+// A second refusal has another cause. The apply ends with it, and says that
+// no value changed.
+func TestExecute_RefusedAgainAfterTheTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, service(80))
+	cluster.editAs(byEdit, service(80), setPort(8080))
+	// A policy is asked only about a valid object, so it is not heard before
+	// the takeover.
+	cluster.policy = func(obj *unstructured.Unstructured) error {
+		if portsOf(obj)[0].(map[string]any)["port"] != int64(9090) {
+			return nil
+		}
+		return apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, "shop", errors.New("port 9090 is not allowed"))
+	}
+
+	err := cluster.execute(Options{}, service(9090))
+
+	requireExitCode(t, err, opmexit.ExitGeneralError)
+	assert.Equal(t, 1, cluster.takeovers, "no second takeover")
+	assert.Equal(t, []string{"application/merge-patch+json services shop"}, cluster.storedOf(), "nothing is applied")
+	cluster.assertPorts(service(80), map[string]int64{"http": 8080})
+	said := logBuf.String() + err.Error()
+	assert.Contains(t, said, "port 9090 is not allowed")
+	assert.Contains(t, said, "only the ownership", "the user is told that no value changed")
+	assert.Contains(t, said, entryField(service(80), 8080))
+}
+
+// What is in a namespace that the same apply changes is not checked before,
+// so it is repaired in its turn.
+func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
+	withReleasedCLIVersion(t)
+	namespace := func(label string) *unstructured.Unstructured {
+		ns := shop("v1", "Namespace", nil)
+		delete(ns.Object, "spec")
+		ns.SetName("default")
+		ns.SetNamespace("")
+		labels := ns.GetLabels()
+		labels["policy"] = label
+		ns.SetLabels(labels)
+		return ns
+	}
+
+	t.Run("kubectl changed the port", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"), service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+
+		require.NoError(t, cluster.execute(Options{}, namespace("closed"), service(9090)), logBuf.String())
+
+		assert.Equal(t, "closed", cluster.stands(namespace("")).GetLabels()["policy"])
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+	})
+
+	t.Run("another program changed the port", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"), service(80))
+		cluster.editAs(byOther, service(80), setPort(8080))
+
+		cluster.unchangedBy(func() {
+			err := cluster.execute(Options{}, namespace("closed"), service(9090))
+			requireExitCode(t, err, opmexit.ExitGeneralError)
+		}, service(80))
+
+		assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop", byOther+" holds "+entryField(service(80), 8080)), logBuf.String())
+	})
+}
+
+// A dry run writes nothing, a takeover included.
+func TestExecute_DryRunTakesNothing(t *testing.T) {
+	withReleasedCLIVersion(t)
+	captureLog(t)
+	cluster := editedShop(t)
+
+	cluster.unchangedBy(func() {
+		// What it reports is not the matter of this test.
+		_ = cluster.execute(Options{DryRun: true}, deployment(9090), service(9090))
+	}, deployment(80), service(80))
+
+	assert.Empty(t, cluster.stored())
+}
+
+// The render itself uses a name twice, and the object does not exist yet:
+// there is nobody to take anything from.
+func TestExecute_ANewObjectWithAMistakeStaysRefused(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	twice := service(80)
+	addPort("http", 8080)(twice)
+
+	err := cluster.execute(Options{}, twice)
+
+	requireExitCode(t, err, opmexit.ExitGeneralError)
+	assert.Contains(t, logBuf.String(), `spec.ports[1].name: Duplicate value: "http"`)
+	assert.Empty(t, cluster.stored())
+}
+
+// `opm controller install` applies its own objects one by one, and takes
+// nothing back.
+func TestApplyOne_TakesNothingBack(t *testing.T) {
+	cluster := editedShop(t)
+
+	cluster.unchangedBy(func() {
+		_, err := kubernetes.ApplyOne(context.Background(), cluster.client, service(9090), kubernetes.ApplyOptions{})
+		assert.True(t, apierrors.IsInvalid(err), "%v", err)
+	}, service(80))
+}
