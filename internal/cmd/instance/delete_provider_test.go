@@ -73,7 +73,7 @@ func providerDelete(t *testing.T, owner string, flags deleteFlags, prepare func(
 	flags.SkipConfirm = true
 	out = captureOutput(t, func() {
 		err = deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, []*unstructured.Unstructured{cm}, nil, func(controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
+			inv, []*unstructured.Unstructured{cm}, nil, func(*controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
 	})
 	for _, a := range fake.Actions() {
 		switch a.GetVerb() {
@@ -156,7 +156,7 @@ func TestDeleteProvider_AClaimTheUserMayNotDeleteIsNamed(t *testing.T) {
 	require.NoError(t, err)
 	out := captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, "TransformerRegistration stays")
@@ -180,7 +180,7 @@ func TestDeleteProvider_IncompleteCheckIsSaidAndRefusesOnlyOnWhatIsKnown(t *test
 	require.NoError(t, err)
 	out = captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, `only namespace "apps" was checked`)
@@ -239,7 +239,7 @@ func TestDeleteProvider_AClaimOfAnotherOwnerStays(t *testing.T) {
 
 	out := captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, "uuid-other")
@@ -312,7 +312,7 @@ func controllerDelete(t *testing.T, flags deleteFlags, prune, stays bool) (write
 	flags.SkipConfirm, flags.Timeout = true, 100*time.Millisecond
 	captureOutput(t, func() {
 		err = deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
 	})
 	for _, a := range fake.Actions() {
 		if a.GetResource().Resource == "moduleinstances" && (a.GetVerb() == "patch" || a.GetVerb() == "delete") {

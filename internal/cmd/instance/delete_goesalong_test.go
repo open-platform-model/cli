@@ -571,3 +571,49 @@ func TestInstanceDelete_TheSameObjectsAreDeleted(t *testing.T) {
 		assert.Equal(t, len(got)-1, slices.Index(got, "moduleinstances/guestbook"), "the record goes last")
 	}
 }
+
+// An older controller deletes marked objects. The lines name them, but not a
+// claim that this controller keeps for another reason.
+func TestInstanceDelete_AnOlderControllerNamesTheMarkedObjectsItDeletes(t *testing.T) {
+	cluster := func(keep string) *club {
+		return newClub(t, clubObject("v1", "Secret", "club", "login", keep), clubObject("v1", "ConfigMap", "club", "page", ""),
+			clubObject("v1", claimKind, "club", "photos", keep)).managedByController(t, "1.6.0", true, "")
+	}
+
+	_, list, found := strings.Cut(cluster("true").question(t, deleteFlags{}), "Marked, but this controller deletes them:\n")
+	require.True(t, found)
+	assert.True(t, strings.HasPrefix(list, "  Secret/club/login\n"), list)
+	assert.NotContains(t, list, "page")
+	assert.NotContains(t, list, claimKind+"/club/photos")
+	assert.NotContains(t, list, "marked to stay")
+
+	out, err := cluster("true").delete(t, deleteFlags{DryRun: true}, "")
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, "WARN", "Secret/club/login"), out)
+
+	assert.NotContains(t, cluster("").question(t, deleteFlags{}), "Marked, but")
+}
+
+// What the controller does is said without the objects that their mark keeps,
+// in the question and in the dry run.
+func TestInstanceDelete_WhatTheControllerDeletesLeavesOutTheMarkedObjects(t *testing.T) {
+	cluster := func(version, keep, dataPolicy string) *club {
+		return newClub(t, clubObject("v1", claimKind, "club", "photos", keep), clubObject("v1", "Secret", "club", "login", keep),
+			clubObject("v1", "ConfigMap", "club", "page", "")).managedByController(t, version, true, dataPolicy)
+	}
+	const but = " (but not the 2 marked to stay)"
+
+	for _, version := range []string{"1.7.0", ""} {
+		assert.Contains(t, cluster(version, "true", "Delete").question(t, deleteFlags{}),
+			"the controller deletes its tracked resources"+but+", PersistentVolumeClaims and the data on them included.")
+		assert.Contains(t, cluster(version, "true", "").question(t, deleteFlags{}),
+			"the controller deletes its tracked resources"+but+" and keeps PersistentVolumeClaims")
+
+		out, err := cluster(version, "true", "Delete").delete(t, deleteFlags{DryRun: true}, "")
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "would prune its 3 tracked resource(s)"+but+", PersistentVolumeClaims")
+	}
+
+	assert.NotContains(t, cluster("1.7.0", "", "Delete").question(t, deleteFlags{}), "marked to stay")
+	assert.NotContains(t, cluster("1.6.0", "true", "Delete").question(t, deleteFlags{}), "marked to stay")
+}

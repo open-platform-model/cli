@@ -28,17 +28,17 @@ type deleteView struct {
 
 // lines says what the delete keeps because of its mark, which disk claims go
 // with a deleted object and how to keep them, and what opm could not find out.
-// A failed read is one of the lines and stops nothing.
-func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) []string {
+// A failed read is one of the lines and stops nothing. stay is the number of
+// objects that the lines name as marked to stay.
+func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) (lines []string, stay int) {
 	byController := inventory.ResolveOwnership(v.inv) == inventory.ModeControllerOwned
 	if (byController && !v.inv.Prune) || len(v.live)+len(v.unreadable) == 0 {
-		return nil
+		return nil, 0
 	}
 	support := inventory.KeepSupportOf(ctx, client, v.inv)
 	split := v.judge(byController)
 	marked := split.Marked
 
-	var lines []string
 	tooOld := support.Known && !support.Knows
 	if tooOld {
 		// Without a question the line would stand in every run, so it is
@@ -47,11 +47,13 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) []stri
 			lines = append(lines, support.UnknownMark()+" "+v.adviceForOldController())
 		}
 		split = v.withoutMarks(split)
+		lines = append(lines, deletedMarkedLines(marked, split.Going)...)
 	}
 
 	staying := append(slices.Clone(split.Staying), split.Marked...)
 	claims, unread := kubernetes.OwnedClaims(ctx, client, v.inv.Namespace, split.Going, staying)
-	lines = append(lines, markedLines(split.Marked, claims, support)...)
+	stays := markedToStay(split.Marked, claims)
+	lines = append(lines, markedLines(stays, support)...)
 	lines = append(lines, claimLines(claims)...)
 	if len(claims) > 0 && !tooOld {
 		lines = append(lines, v.howToKeep(ctx, client, claims, support)...)
@@ -67,7 +69,7 @@ func (v deleteView) lines(ctx context.Context, client *kubernetes.Client) []stri
 	for _, u := range unread {
 		lines = append(lines, fmt.Sprintf("opm cannot tell which disk claims in namespace %s go too: %v", u.Namespace, u.Err))
 	}
-	return lines
+	return lines, len(stays)
 }
 
 // judge splits the tracked objects by what the delete does with them. The
@@ -139,23 +141,45 @@ func goesWithOwner(obj *unstructured.Unstructured, claims []kubernetes.OwnedClai
 		})
 }
 
-// markedLines names the objects that their mark keeps. A marked claim whose
-// owner goes is left out: Kubernetes does not know the mark.
-func markedLines(marked []*unstructured.Unstructured, goAlong []kubernetes.OwnedClaim, support inventory.KeepSupport) []string {
-	var lines []string
-	for _, obj := range marked {
-		if !goesWithOwner(obj, goAlong) {
-			lines = append(lines, "  "+objectName(obj))
-		}
-	}
-	if len(lines) == 0 {
+// markedToStay is marked without a claim whose owner goes: Kubernetes does not
+// know the mark.
+func markedToStay(marked []*unstructured.Unstructured, goAlong []kubernetes.OwnedClaim) []*unstructured.Unstructured {
+	return slices.DeleteFunc(slices.Clone(marked), func(obj *unstructured.Unstructured) bool { return goesWithOwner(obj, goAlong) })
+}
+
+// markedLines names the objects that their mark keeps.
+func markedLines(stay []*unstructured.Unstructured, support inventory.KeepSupport) []string {
+	if len(stay) == 0 {
 		return nil
 	}
 	head := "Marked to stay:"
 	if !support.Known {
 		head = fmt.Sprintf("Marked to stay (a controller older than %s deletes them, and their disk claims with them):", inventory.KeepMarkSince)
 	}
-	return append([]string{head}, lines...)
+	return append([]string{head}, objectLines(stay)...)
+}
+
+// deletedMarkedLines names the marked objects that a controller deletes
+// because it does not know the mark.
+func deletedMarkedLines(marked, going []*unstructured.Unstructured) []string {
+	var deleted []*unstructured.Unstructured
+	for _, obj := range marked {
+		if slices.Contains(going, obj) {
+			deleted = append(deleted, obj)
+		}
+	}
+	if len(deleted) == 0 {
+		return nil
+	}
+	return append([]string{"Marked, but this controller deletes them:"}, objectLines(deleted)...)
+}
+
+func objectLines(objects []*unstructured.Unstructured) []string {
+	lines := make([]string, 0, len(objects))
+	for _, obj := range objects {
+		lines = append(lines, "  "+objectName(obj))
+	}
+	return lines
 }
 
 // claimLines names the claims that go with a deleted object.

@@ -55,7 +55,7 @@ func controllerOwnedRecord() *inventory.Record {
 }
 
 // confirmYes answers the delete question with yes, as --yes does.
-func confirmYes(controllerClaims) bool { return true }
+func confirmYes(*controllerClaims) bool { return true }
 
 // Deleting a finalizer-armed ModuleInstance with no controller running does not
 // delete anything — it wedges the CR in Terminating with its workloads
