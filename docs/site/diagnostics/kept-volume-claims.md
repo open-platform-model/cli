@@ -64,7 +64,9 @@ kubectl annotate clusters.postgresql.cnpg.io guestbook-db -n club opmodel.dev/ke
 
 A mark that you set by hand stays when you apply the instance again, also when the module sets the annotation to `false`. Then `kubectl annotate` needs `--overwrite`, because the object carries a value already. Only you take such a mark off again: remove the annotation, or set it to `false`. A mark that the module set goes when a new version of the module sets `false` or leaves the annotation out.
 
-One thing takes a mark off without you: a finished `Job` that a new version of the module changes is deleted and created again, and the new one has the annotations of the module.
+One case differs. When the module already marks the object `true` and you set `true` too, `kubectl` changes nothing, and Kubernetes does not record that you want the mark. A later version that says `false` then takes it off. To hold the mark yourself, take it off and set it again.
+
+One more thing takes a mark off without you: a finished `Job` that a new version of the module changes is deleted and created again, and the new one has the annotations of the module.
 
 The question before a delete names what stays, and the end of the output gives the command that deletes it:
 
