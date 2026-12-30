@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
@@ -79,4 +80,17 @@ func SplitMarked(ctx context.Context, client *kubernetes.Client, entries []k8sin
 		}
 	}
 	return marked, others
+}
+
+// WrongMarksOf reads each of marked, entries that their keep annotation holds,
+// and returns the wrong values among them. An entry that cannot be read gives
+// none.
+func WrongMarksOf(ctx context.Context, client *kubernetes.Client, marked []k8sinventory.Entry) []kubernetes.WrongMark {
+	var wrong []kubernetes.WrongMark
+	for _, e := range marked {
+		if live, err := getEntry(ctx, client, e); err == nil {
+			wrong = append(wrong, kubernetes.WrongMarks([]*unstructured.Unstructured{live})...)
+		}
+	}
+	return wrong
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/charmbracelet/log"
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
@@ -107,9 +108,8 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 // decides whether it keeps the object.
 func nameMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, live []*unstructured.Unstructured, fates map[string]string) {
 	var marked []string
-	for _, obj := range live {
-		key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName())
-		if fates[key] == fateByController && kubernetes.JudgeLive(obj, rec.InstanceUUID, rec.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
+	for _, obj := range markedOf(rec, live) {
+		if key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName()); fates[key] == fateByController {
 			marked = append(marked, key)
 		}
 	}
@@ -125,5 +125,26 @@ func nameMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Re
 	}
 	for _, key := range marked {
 		fates[key] = fate
+	}
+}
+
+// markedOf is the objects of live that the keep annotation holds for the
+// instance of rec.
+func markedOf(rec *inventory.Record, live []*unstructured.Unstructured) []*unstructured.Unstructured {
+	if rec == nil {
+		return nil
+	}
+	return kubernetes.JudgeDelete(live, rec.InstanceUUID, rec.PreviousInstanceUUID, false).Marked
+}
+
+// warnWrongMarks prints one warning per keep annotation whose value is not
+// allowed.
+func warnWrongMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, wrong []kubernetes.WrongMark, instanceLog *log.Logger) {
+	if len(wrong) == 0 {
+		return
+	}
+	support := inventory.KeepSupportOf(ctx, client, rec)
+	for _, m := range wrong {
+		instanceLog.Warn(support.DescribeWrongMark(m))
 	}
 }

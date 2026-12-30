@@ -50,7 +50,7 @@ func NewInstanceDeleteCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Use:   "delete <file|name|uuid>",
 		Short: "Delete instance resources from cluster",
 		Long: `Delete the resources belonging to an OPM instance from a Kubernetes cluster
-(CRDs and Namespaces are left behind, PersistentVolumeClaims are kept).
+(CRDs and Namespaces are left behind, tracked PersistentVolumeClaims are kept).
 
 Deleting a provider that other instances use is refused, also on a dry run,
 and the refusal names those instances. Pass --force-provider to delete it
@@ -68,14 +68,29 @@ instance; the confirmation prompt then names each claim. Claims a StatefulSet
 created from volumeClaimTemplates are not tracked by OPM and are never deleted
 here, with or without the flag: Kubernetes keeps them by default.
 
-None of this holds for a controller-managed instance: there the controller
+An object with the annotation opmodel.dev/keep=true is kept, a
+PersistentVolumeClaim also with --delete-data. Set it in the module or with
+'kubectl annotate'. Each such object is listed as "kept", the exit code stays
+0, and the closing output prints the command that deletes it. Only "true" and
+"false" are allowed: another value keeps the object too and is reported.
+
+A PersistentVolumeClaim that OPM does not track can still go: Kubernetes
+deletes it when the object it belongs to is deleted, such as the database an
+operator runs. The confirmation prompt names each claim that belongs directly
+to an object this command deletes, and the command that marks that object to
+stay. It names no claim that belongs to the object in another way. When the
+claims cannot be read, the prompt says so. With --yes and --dry-run the same
+lines are printed as warnings.
+
+For a controller-managed instance the claims depend on the controller: it
 deletes what the instance tracks when spec.prune is set, and leaves all of it
 running otherwise. A controller that has spec.dataPolicy keeps
 PersistentVolumeClaims unless that field of the instance is Delete; a
 controller without the field deletes them. The confirmation prompt says which
 holds: it reads spec.prune and spec.dataPolicy from the instance, and from the
 ModuleInstance CRD whether the controller has the field. --delete-data does not
-change what the controller does.
+change what the controller does. A controller older than ` + inventory.KeepMarkSince + ` does not know
+opmodel.dev/keep and deletes marked objects too; the prompt then says so.
 
 CustomResourceDefinitions and Namespaces are never deleted, since deleting one
 takes every custom resource of its kind, or everything inside it, with it.

@@ -412,6 +412,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 					State:     ResourceAdded,
 				})
 				result.Added++
+				result.addWrongMark(res)
 				continue
 			}
 			// Any other error: the live state is unknown, so the resource
@@ -479,6 +480,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	return result, nil
 }
 
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *DiffResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
+}
+
 // findOrphans returns resources that exist in inventoryLive but are not present
 // in the rendered resource set. When inventoryLive is nil the set is empty and
 // no orphans are reported (first-time diff where no instance has been deployed yet).
@@ -508,6 +514,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 		}
 		applied, dryErr := DryRunApply(ctx, client, send, manager)
 		if dryErr == nil {
+			result.addWrongMark(applied)
 			before, after := live.DeepCopy(), applied.DeepCopy()
 			applyTransitions(after, live, rendered)
 			stripServerManagedFields(before.Object)
@@ -526,6 +533,8 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 			result.Partial = append(result.Partial, partial)
 		}
 	}
+
+	result.addWrongMark(markAfterApply(rendered, live))
 
 	// Filter the live object to the fields present in the rendered output:
 	// strip server metadata, then project to rendered paths.
