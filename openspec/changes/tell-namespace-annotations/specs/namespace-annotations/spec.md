@@ -40,12 +40,24 @@ When `status.prune` is present, `status.observedGeneration` is behind `metadata.
 - **WHEN** `opm instance delete` asks its question
 - **THEN** it SHALL say that the controller leaves the tracked resources running, because `spec.prune` is `false`
 
+### Requirement: Diff and apply take the answer the controller will reach
+While the controller has not looked at the last change, `opm instance diff` and an apply SHALL take the answer that it will most likely reach: no while the annotation says no, else yes when `spec.prune` is true, else the reported value, and yes when what decided it is gone.
+
+#### Scenario: No-prune right after spec.prune was set
+- **GIVEN** `status.prune.value: false` with `from: Default`, and a `spec.prune: true` that the controller has not observed
+- **WHEN** `opm instance apply` runs with `--no-prune`
+- **THEN** it SHALL refuse with exit code 2 and name `spec.prune`
+
 ### Requirement: An apply in a suspended namespace is warned about
 When the Namespace of the instance has an `opmodel.dev/suspend` that suspends, `opm instance apply` and `opm module apply` SHALL warn on standard error before the first write, and on a dry run, and SHALL go on. The warning SHALL name the annotation and the namespace, and SHALL say for a CLI-owned instance that the command changes it all the same, and for a controller-owned one that the controller applies nothing until the annotation is gone.
 
 #### Scenario: App of the CLI
 - **WHEN** `opm instance apply` runs for a CLI-owned instance in a suspended namespace
 - **THEN** it SHALL warn, and apply
+
+#### Scenario: A controller older than the annotation
+- **WHEN** the controller-owned instance has no `status.prune`
+- **THEN** the warning SHALL add that a controller older than the annotation applies the change
 
 #### Scenario: App of the controller
 - **WHEN** `opm instance apply` runs for a controller-owned instance in a suspended namespace
