@@ -49,9 +49,9 @@ values of a Secret are never printed. Without the right to patch a resource the
 diff warns and compares only the fields the render holds.
 
 A resource the instance tracks and the render no longer holds is listed as
-orphaned, with what the next apply does with it: remove it, keep it (a
-PersistentVolumeClaim without --delete-data, or anything with --no-prune) or
-leave it behind.
+orphaned, with what the next apply does with it: remove it, keep it (an
+object with the annotation opmodel.dev/keep=true, a PersistentVolumeClaim
+without --delete-data, or anything with --no-prune) or leave it behind.
 
 Arguments:
   instance.cue    Path to the instance .cue file (required)

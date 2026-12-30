@@ -601,9 +601,10 @@ func TestInstanceDelete_WhatTheControllerDeletesLeavesOutTheMarkedObjects(t *tes
 		return newClub(t, clubObject("v1", claimKind, "club", "photos", keep), clubObject("v1", "Secret", "club", "login", keep),
 			clubObject("v1", "ConfigMap", "club", "page", "")).managedByController(t, version, true, dataPolicy)
 	}
-	const but = " (but not the 2 marked to stay)"
-
-	for _, version := range []string{"1.7.0", ""} {
+	for version, but := range map[string]string{
+		"1.7.0": " (but not the 2 marked to stay)",
+		"":      " (a controller from 1.7.0 on keeps the 2 marked to stay)",
+	} {
 		assert.Contains(t, cluster(version, "true", "Delete").question(t, deleteFlags{}),
 			"the controller deletes its tracked resources"+but+", PersistentVolumeClaims and the data on them included.")
 		assert.Contains(t, cluster(version, "true", "").question(t, deleteFlags{}),
@@ -616,4 +617,59 @@ func TestInstanceDelete_WhatTheControllerDeletesLeavesOutTheMarkedObjects(t *tes
 
 	assert.NotContains(t, cluster("1.7.0", "", "Delete").question(t, deleteFlags{}), "marked to stay")
 	assert.NotContains(t, cluster("1.6.0", "true", "Delete").question(t, deleteFlags{}), "marked to stay")
+}
+
+// Nobody is asked and nothing is marked, but a disk goes: the way to keep it
+// is said, as in the question.
+func TestInstanceDelete_AnOlderControllerAndADiskWithoutAQuestion(t *testing.T) {
+	db := clubCluster("guestbook-db", "")
+	c := newClub(t, db).add(t, operatorClaim("guestbook-db-1", db)).managedByController(t, "1.6.0", true, "")
+
+	out, err := c.delete(t, deleteFlags{DryRun: true}, "")
+
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, "WARN", "club/guestbook-db-1, belongs to Cluster/club/guestbook-db"), out)
+	assert.NotEmpty(t, lineWith(out, "WARN", "To keep one, upgrade the controller first, or set spec.prune to false."), out)
+}
+
+// The controller keeps claims by its data policy. A marked claim is still
+// named as marked, and not under the advice to change the policy.
+func TestInstanceDelete_TheControllerKeptAMarkedClaim(t *testing.T) {
+	c := newClub(t, clubObject("v1", claimKind, "club", "photos", "true"), clubObject("v1", claimKind, "club", "cache", "")).
+		managedByController(t, "1.7.0", true, "")
+
+	out, err := c.delete(t, deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "= kept"), out)
+	assert.Contains(t, out, "Kept 1 marked object.")
+	assert.Contains(t, out, "The instance tracked 1 PersistentVolumeClaim(s).")
+	assert.Equal(t, 1, strings.Count(out, "kubectl delete pvc cache"), out)
+	assert.NotContains(t, out, "kubectl delete pvc photos")
+
+	out, err = newClub(t, clubObject("v1", claimKind, "club", "photos", "true")).managedByController(t, "1.7.0", true, "").
+		delete(t, deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Kept 1 marked object.")
+	assert.NotContains(t, out, "spec.dataPolicy to Delete")
+}
+
+// What the question names as going is not reported as kept afterwards.
+func TestInstanceDelete_AClaimThatGoesWithItsOwnerIsNotReportedAsKept(t *testing.T) {
+	for _, keep := range []string{"", "true"} {
+		for _, dryRun := range []bool{false, true} {
+			db := clubCluster("guestbook-db", "")
+			c := newClub(t, db, belongsTo(clubObject("v1", claimKind, "club", "photos", keep), db))
+
+			out, err := c.delete(t, deleteFlags{SkipConfirm: true, DryRun: dryRun}, "")
+
+			require.NoError(t, err, out)
+			assert.NotEmpty(t, lineWith(out, claimKind+"/club/photos", "deleted", "belongs to Cluster/guestbook-db")+
+				lineWith(out, claimKind+"/club/photos", "would delete", "belongs to Cluster/guestbook-db"), out)
+			assert.NotContains(t, out, "= kept")
+			assert.NotContains(t, out, "Kept 1")
+			assert.NotContains(t, out, "would be kept")
+		}
+	}
 }
