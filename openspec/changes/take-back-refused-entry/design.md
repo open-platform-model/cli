@@ -34,6 +34,8 @@
 
 **Decision**: a refusal after the takeover is final. **Rationale**: it has another cause, and the user has to see it. No value of the object changed, so it runs on.
 
+The one exception is a new change with `kubectl` between the check and the apply of the object: the apply takes it back once more in the turn of the object, names both, and does not try a third time.
+
 ## Interfaces
 
 ```go
