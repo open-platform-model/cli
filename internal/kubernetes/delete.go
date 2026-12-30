@@ -103,6 +103,12 @@ type DeleteResult struct {
 	// errors, and reported apart from LeftBehind.
 	Kept []LeftBehindResource
 
+	// Marked lists the instance's own resources that their opmodel.dev/keep
+	// annotation holds, a marked PersistentVolumeClaim among them, with and
+	// without DeleteOptions.DeleteData. A resource is in one group only, and
+	// a marked one is neither left behind nor an error.
+	Marked []LeftBehindResource
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
