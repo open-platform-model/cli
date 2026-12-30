@@ -507,6 +507,8 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		return err
 	}
 
+	inv.PruneReportDue = controller.StatusFieldSupport(crd, pruneReportField) == controller.FieldPresent
+
 	claims := controllerClaimsOf(inv, crd)
 	if !confirm(claims) {
 		instanceLog.Info("deletion canceled")
@@ -532,9 +534,11 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	}
 
 	if takeover {
+		reportDue := inv.PruneReportDue
 		if inv, err = waitForTakeover(ctx, k8sClient, inv, timeout, instanceLog); err != nil {
 			return err
 		}
+		inv.PruneReportDue = reportDue
 	}
 
 	announceControllerDelete(inv, claims, instanceLog)
@@ -590,8 +594,8 @@ func reportOrphaned(inv *inventory.Record) {
 	patch := fmt.Sprintf("  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"prune\":true}}'\n", inv.Name, inv.Namespace)
 	if inv.PruneDecidedBy() != inventory.PruneFromNamespace {
 		output.Details(fmt.Sprintf(
-			"The controller orphaned them because %s on this instance.\n"+
-				"To have the controller remove workloads on delete, set it to true before deleting:\n", reason) + patch + otherwise)
+			"The controller orphaned them because %s.\n"+
+				"To have the controller remove workloads on delete, set spec.prune to true before deleting:\n", reason) + patch + otherwise)
 		return
 	}
 	// The annotation wins over spec.prune, and it holds for every app there.
@@ -884,6 +888,7 @@ func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, in
 // does not import the controller's types.
 const (
 	dataPolicyField  = "dataPolicy"
+	pruneReportField = "prune"
 	dataPolicyDelete = "Delete"
 	dataPolicyKeep   = "Keep"
 )

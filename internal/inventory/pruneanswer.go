@@ -25,10 +25,16 @@ type PruneReport struct {
 }
 
 // PruneUnsettled reports that the controller has not looked at the last change
-// of the instance, so that its report can be older than what counts now. A
-// spec.prune that says no counts at once.
+// of the instance, or not at the instance at all, so that what counts now is
+// not known. A spec.prune that says no counts at once.
 func (r *Record) PruneUnsettled() bool {
-	return r.PruneReport != nil && !r.specKeeps() && r.ObservedGeneration < r.Generation
+	if r.specKeeps() {
+		return false
+	}
+	if r.PruneReport == nil {
+		return r.PruneReportDue
+	}
+	return r.ObservedGeneration < r.Generation
 }
 
 // MayPrune reports whether a delete can remove the objects of the instance:
@@ -42,10 +48,10 @@ func (r *Record) PruneDecidedBy() string {
 	return by
 }
 
-// PruneMessage says what is wrong with the annotation that decided Prune;
-// empty when nothing is.
+// PruneMessage says what is wrong with the annotation on the namespace, also
+// when it did not decide; empty when nothing is.
 func (r *Record) PruneMessage() string {
-	if r.PruneDecidedBy() != PruneFromNamespace {
+	if r.PruneReport == nil {
 		return ""
 	}
 	return r.PruneReport.Message
@@ -65,7 +71,7 @@ func (r *Record) PruneReason() string {
 		if r.Prune {
 			return "the controller deletes by default and spec.prune does not say otherwise"
 		}
-		return "spec.prune is not set"
+		return "spec.prune is not set and the controller keeps the resources by default"
 	case PruneFromSpec:
 		switch {
 		case r.Prune:

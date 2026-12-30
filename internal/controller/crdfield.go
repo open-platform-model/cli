@@ -31,10 +31,19 @@ const (
 // gate uses, so the version rule is the same everywhere. A nil CRD, or one
 // whose schema cannot be read, is FieldUnknown.
 func SpecFieldSupport(crd *unstructured.Unstructured, field string) FieldSupport {
+	return fieldSupport(crd, "spec", field)
+}
+
+// StatusFieldSupport is SpecFieldSupport for status.<field>.
+func StatusFieldSupport(crd *unstructured.Unstructured, field string) FieldSupport {
+	return fieldSupport(crd, "status", field)
+}
+
+func fieldSupport(crd *unstructured.Unstructured, parent, field string) FieldSupport {
 	if crd == nil {
 		return FieldUnknown
 	}
-	has, err := inventory.ModuleInstanceCRDHasField(crd, "spec", field)
+	has, err := inventory.ModuleInstanceCRDHasField(crd, parent, field)
 	switch {
 	case err != nil:
 		return FieldUnknown
