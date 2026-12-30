@@ -55,6 +55,23 @@ A resource that only its mark holds SHALL count as the instance's own wherever t
 
 ## MODIFIED Requirements
 
+### Requirement: --no-prune flag skips pruning
+
+The `--no-prune` flag SHALL skip the pruning step entirely. Stale resources SHALL remain on the cluster. The inventory record SHALL be written with the current resource set and with every stale resource that is still in the cluster and still the instance's, so that a later apply without the flag prunes it unless something keeps it, and a delete judges it the same way.
+
+#### Scenario: No-prune leaves stale resources
+
+- **WHEN** the stale set contains 2 resources
+- **AND** `--no-prune` is set
+- **THEN** no stale resources SHALL be deleted
+- **AND** the inventory SHALL be written with the current entries and the 2 stale entries
+- **AND** the line about them SHALL say that a later apply prunes those that nothing keeps
+
+#### Scenario: An object that another tool took over is not recorded
+
+- **WHEN** a stale resource is now managed by another tool or belongs to another instance and `--no-prune` is set
+- **THEN** the record SHALL NOT hold it
+
 ### Requirement: A stale PersistentVolumeClaim is kept unless `--delete-data` is set
 
 The prune of `opm instance apply` and `opm module apply` SHALL NOT delete a stale `PersistentVolumeClaim` of the core API group unless `--delete-data` is set. A claim that no mark holds SHALL then stay in the written inventory, so that an apply with `--delete-data` removes it. With `--delete-data`, a stale claim SHALL be pruned like any other stale resource and SHALL leave the inventory.

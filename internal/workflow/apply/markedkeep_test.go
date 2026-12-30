@@ -273,7 +273,7 @@ func TestExecute_AMarkedObjectBesideAFailedPrune(t *testing.T) {
 // instance is not taken in.
 func TestExecute_NoPruneRecordsMarkedObjects(t *testing.T) {
 	withReleasedCLIVersion(t)
-	captureLog(t)
+	logBuf := captureLog(t)
 	cluster := newApplyCluster(
 		recordOf("uuid-1", configMapEntry("keep"), secretEntry("db"), secretEntry("old"), secretEntry("theirs"), claimEntry("data"), namespaceEntry("apps")),
 		marked(ownLive("Secret", "default", "db", "uuid-1")), ownLive("Secret", "default", "old", "uuid-1"),
@@ -286,6 +286,7 @@ func TestExecute_NoPruneRecordsMarkedObjects(t *testing.T) {
 		require.NoError(t, Execute(context.Background(), cluster.request(Options{NoPrune: true}, "keep")))
 	})
 
+	assert.Contains(t, logBuf.String(), "prunes those that nothing keeps", "the line promises no prune of a marked object")
 	assert.Empty(t, cluster.deletes())
 	entries, written := cluster.writtenInventory(t)
 	require.True(t, written)
