@@ -51,7 +51,8 @@ exit code 2 and writes nothing. No flag lifts the refusal.
 
 Before the first write, apply sends every object to the cluster as a
 server-side dry run. When the cluster refuses one, apply stops with exit code 1
-and writes nothing. A finished one-time task (Job) of the instance that changed
+and writes nothing. Only what kubectl or the controller changed does not stop
+it: apply takes back each field that is in the way and names it. A finished one-time task (Job) of the instance that changed
 is deleted and created again, so it runs again; a task that still runs is never
 touched, and the apply stops.
 

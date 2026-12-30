@@ -68,6 +68,11 @@ func Preflight(ctx context.Context, client *Client, resources []*unstructured.Un
 			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", o.err)
 			continue
 		}
+		if o.denied != nil {
+			refused.denied = append(refused.denied, resourceError{
+				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.denied,
+			})
+		}
 		if o.err != nil {
 			refused.Errors = append(refused.Errors, resourceError{
 				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.err, Unanswered: o.unanswered,
@@ -124,6 +129,9 @@ type preflightOutcome struct {
 	// with unanswered, why the cluster gave no answer.
 	err        error
 	unanswered bool
+	// denied is why the caller may not write the object, which leaves it not
+	// judged.
+	denied error
 	// fatal stops the check: the cluster cannot say where objects go.
 	fatal error
 	// absent and changed describe a definition, whose dependents are not
@@ -156,17 +164,22 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 	case IsDiscoveryFailure(err):
 		out.fatal = err
 	case err != nil:
-		switch {
-		case Unanswered(err):
+		if Unanswered(err) {
 			out.err, out.unanswered = err, true
-		case DryRunVerdictOf(ctx, client, obj, err) == DryRunRefused && !mayBeCured(ctx, client, obj, live, err):
-			out.err = err
-		default:
-			output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
-			// What it did not say about a definition leaves its dependents
-			// unjudged.
-			out.changed = true
+			break
 		}
+		verdict := DryRunVerdictOf(ctx, client, obj, err)
+		if verdict == DryRunRefused && !mayBeCured(ctx, client, obj, live, err) {
+			out.err = err
+			break
+		}
+		if verdict == DryRunDenied {
+			out.denied = err
+		}
+		output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
+		// What it did not say about a definition leaves its dependents
+		// unjudged.
+		out.changed = true
 	case live != nil && result != nil:
 		out.changed = !dryRunUnchanged(live, result)
 	}

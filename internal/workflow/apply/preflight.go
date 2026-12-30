@@ -3,8 +3,11 @@ package apply
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/charmbracelet/log"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -47,8 +50,11 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	if err != nil {
 		return nil, nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
-	taken := kubernetes.TakeOverRefused(ctx, req.K8sClient, refused)
 	if len(refused.Errors) == 0 {
+		return replace, unchanged, nil
+	}
+	taken, stopped := takeOver(ctx, req.K8sClient, refused)
+	if len(refused.Errors) == 0 && !stopped {
 		for _, t := range taken {
 			logLines(req.Log.Info, t.TookLines())
 		}
@@ -58,6 +64,9 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 		logLines(req.Log.Warn, t.OwnershipLines())
 		nothingChanged = false
 	}
+	if stopped {
+		return nil, nil, interrupted(req.Log, "nothing was applied")
+	}
 	if refused.OnlyUnanswered() {
 		return nil, nil, noAnswer(req.Log, refused, sent, nothingChanged)
 	}
@@ -66,6 +75,17 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+}
+
+// takeOver is TakeOverRefused that SIGINT and SIGTERM stop between two objects
+// instead of killing the process, so that each takeover is named. A second
+// signal kills it.
+func takeOver(ctx context.Context, client *kubernetes.Client, refused *kubernetes.ApplyResult) (taken []kubernetes.TakenOver, stopped bool) {
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	context.AfterFunc(ctx, stopSignals)
+	taken = kubernetes.TakeOverRefused(ctx, client, refused)
+	return taken, ctx.Err() != nil
 }
 
 // previewTakeOver says in a dry run what the preflight of the apply takes over,

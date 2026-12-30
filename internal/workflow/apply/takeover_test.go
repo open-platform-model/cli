@@ -6,14 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/kubernetes"
@@ -421,6 +426,61 @@ func TestExecute_NothingIsTakenWhenOneObjectStaysRefused(t *testing.T) {
 			require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)), "without the fault the apply goes through")
 			cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
 			assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		})
+	}
+}
+
+// The apply would stop at an object that the user may not write, with the other
+// one changed.
+func TestExecute_NothingIsTakenWhenTheUserMayNotWriteOneObject(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, deployment(80), service(80))
+	cluster.editAs(byEdit, deployment(80), setPort(8080))
+	rights := fake.NewClientset()
+	rights.PrependReactor("create", "selfsubjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		review := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SelfSubjectAccessReview).DeepCopy()
+		review.Status.Allowed = review.Spec.ResourceAttributes.Resource != "services"
+		return true, review, nil
+	})
+	cluster.client.Clientset = rights
+	cluster.noAnswer = func(verb, resource string) error {
+		if verb == "patch" && resource == "services" {
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, "shop", errors.New("no right to patch"))
+		}
+		return nil
+	}
+
+	cluster.unchangedBy(func() {
+		requireExitCode(t, cluster.execute(Options{}, deployment(9090), service(9090)), opmexit.ExitGeneralError)
+	}, deployment(80), service(80))
+
+	assert.Empty(t, cluster.storedOf(), "nothing is taken and nothing is applied")
+	assert.Contains(t, logBuf.String(), "no right to patch")
+	assert.Contains(t, logBuf.String(), "before any change")
+	assert.Zero(t, tookLines(logBuf), logBuf.String())
+}
+
+// What was taken when a signal arrives is named, because no later apply would.
+func TestExecute_InterruptedDuringTheTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, objects := range map[string]int{"of the first of two objects": 2, "of the last object": 1} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := editedShop(t)
+			cluster.beforeTakeover = func(int) {
+				require.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
+				time.Sleep(50 * time.Millisecond)
+			}
+
+			err := cluster.execute(Options{}, []*unstructured.Unstructured{service(9090), deployment(9090)}[:objects]...)
+
+			require.ErrorContains(t, err, "apply interrupted: nothing was applied")
+			assert.Equal(t, 1, cluster.takeovers)
+			assert.Len(t, cluster.storedOf(), 1, "nothing is applied")
+			assert.Equal(t, 1, strings.Count(logBuf.String(), "only the ownership of"), logBuf.String())
+			assert.Zero(t, tookLines(logBuf), logBuf.String())
 		})
 	}
 }

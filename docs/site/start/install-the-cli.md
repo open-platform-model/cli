@@ -184,7 +184,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **Check the ports that you changed with `kubectl` on purpose.** Put each of them into the values of the instance before the next apply. To see what the next apply takes back, run `opm instance diff` or `opm instance apply --dry-run`. Such a dry run now exits 0, where it exited 1 before.
 
-**A field that another program holds is not taken.** Then `apply` stops as before, and the message names the program and the field. Change the field with that program first.
+**A field that another program holds is not taken.** Then `apply` stops as before, and the message names the program and the field. To give a port back to OPM, change it once with `kubectl edit`; the next `apply` takes it from there.
 
 ### 1.6.0
 

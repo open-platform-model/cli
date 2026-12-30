@@ -110,17 +110,33 @@ func planAll(ctx context.Context, client *Client, refused *ApplyResult, manager 
 // kubectl or the other OPM runtime owns: it takes these fields over, as
 // PlanTakeOver says, and asks the API server again. Each answered refusal
 // leaves refused.Errors. A refusal after a takeover is final: it has another
-// cause, and it ends the work on the objects after it.
+// cause, and it ends the work on the objects after it. An object that the
+// caller may not write counts as refused: the apply would stop at it, with the
+// others changed. When ctx ends, the object in hand is finished.
 func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) []TakenOver {
+	if len(refused.Errors) == 0 {
+		return nil
+	}
 	moves, ok := planAll(ctx, client, refused, fieldManagerName)
 	if !ok {
+		return nil
+	}
+	if len(refused.denied) > 0 {
+		refused.Errors = append(refused.Errors, refused.denied...)
 		return nil
 	}
 
 	var taken []TakenOver
 	for i := range refused.Errors {
 		e := &refused.Errors[i]
-		fields, outcome := takeOver(ctx, client, e.Object, moves[i])
+		if ctx.Err() != nil {
+			refused.Errors = refused.Errors[i:]
+			return taken
+		}
+		// A canceled request may still be stored, and nobody would name it.
+		reqCtx, cancel := Detached(ctx, cancelGrace)
+		fields, outcome := takeOver(reqCtx, client, e.Object, moves[i])
+		cancel()
 		if len(fields) > 0 {
 			taken = append(taken, TakenOver{Kind: e.Kind, Name: e.Name, Fields: fields})
 		}

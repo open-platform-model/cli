@@ -82,6 +82,10 @@ type ApplyResult struct {
 	// server calls; NoVerdict reads it.
 	bringsWebhook bool
 
+	// denied are the objects a preflight could not judge because the caller may
+	// not write them; TakeOverRefused reads it.
+	denied []resourceError
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
