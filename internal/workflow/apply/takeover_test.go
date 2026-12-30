@@ -14,9 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -462,6 +465,54 @@ func TestExecute_NothingIsTakenWhenTheUserMayNotWriteOneObject(t *testing.T) {
 	assert.Zero(t, tookLines(logBuf), logBuf.String())
 }
 
+// lostWhenCanceled loses the answer to a patch whose context ended, while the
+// cluster stores it.
+type lostWhenCanceled struct{ dynamic.Interface }
+
+func (l lostWhenCanceled) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return lostResource{l.Interface.Resource(gvr)}
+}
+
+type lostResource struct {
+	dynamic.NamespaceableResourceInterface
+}
+
+func (l lostResource) Namespace(namespace string) dynamic.ResourceInterface {
+	return lostPatch{l.NamespaceableResourceInterface.Namespace(namespace)}
+}
+
+type lostPatch struct{ dynamic.ResourceInterface }
+
+func (l lostPatch) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*unstructured.Unstructured, error) {
+	out, err := l.ResourceInterface.Patch(ctx, name, pt, data, opts, sub...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return out, err
+}
+
+// The check after the takeover gets no answer: that is no refusal.
+func TestExecute_NoAnswerAfterTheTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, service(80))
+	cluster.editAs(byEdit, service(80), setPort(8080))
+	cluster.noAnswer = func(verb, _ string) error {
+		if verb == "patch" && cluster.takeovers > 0 {
+			return apierrors.NewInternalError(errors.New("etcd leader changed"))
+		}
+		return nil
+	}
+
+	require.Error(t, cluster.execute(Options{}, service(9090)))
+
+	cluster.assertPorts(service(80), map[string]int64{"http": 8080})
+	assert.Contains(t, logBuf.String(), "try again")
+	assert.Contains(t, logBuf.String(), "only the ownership of")
+	assert.NotContains(t, logBuf.String(), "nothing was written")
+}
+
 // What was taken when a signal arrives is named, because no later apply would.
 func TestExecute_InterruptedDuringTheTakeover(t *testing.T) {
 	withReleasedCLIVersion(t)
@@ -469,6 +520,7 @@ func TestExecute_InterruptedDuringTheTakeover(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			logBuf := captureLog(t)
 			cluster := editedShop(t)
+			cluster.client.Dynamic = lostWhenCanceled{cluster.client.Dynamic}
 			cluster.beforeTakeover = func(int) {
 				require.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
 				time.Sleep(50 * time.Millisecond)

@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -217,6 +218,7 @@ func TestExecuteInstanceDiff_SaysWhatTheApplyTakesBack(t *testing.T) {
 			}
 			assert.Equal(t, len(tc.live), strings.Count(out, " takes "), out)
 			assert.NotContains(t, out, "would be refused")
+			assert.NotContains(t, out, "did not answer", "the takeover is the answer")
 		})
 	}
 }
@@ -257,6 +259,31 @@ func TestExecuteInstanceDiff_PromisesNothingWhenAnotherObjectStaysRefused(t *tes
 		}, shopService(rendered), deployment(2))
 
 		assert.Equal(t, 2, strings.Count(out, "apply would be refused: "), out)
+		assert.NotContains(t, out, " takes ")
+	})
+
+	t.Run("a new object with a mistake", func(t *testing.T) {
+		out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{edited}, map[string]error{
+			"services": doubledPorts(rendered),
+			"deployments": apierrors.NewInvalid(schema.GroupKind{Group: "apps", Kind: "Deployment"}, "shop", field.ErrorList{
+				field.Required(field.NewPath("spec", "template", "spec", "containers").Index(0).Child("image"), ""),
+			}),
+		}, shopService(rendered), shopObject("apps/v1", "Deployment", "shop", map[string]any{}))
+
+		assert.Contains(t, out, "+++ Deployment/shop (apps) [new resource]\napply would be refused: ")
+		assert.Equal(t, 2, strings.Count(out, "apply would be refused: "), out)
+		assert.NotContains(t, out, " takes ")
+	})
+
+	t.Run("no answer about it", func(t *testing.T) {
+		configMap := shopObject("v1", "ConfigMap", "shop", nil)
+
+		out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{edited, configMap}, map[string]error{
+			"services":   doubledPorts(rendered),
+			"configmaps": apierrors.NewInternalError(errors.New("etcd leader changed")),
+		}, shopService(rendered), configMap)
+
+		assert.Contains(t, out, "did not answer")
 		assert.NotContains(t, out, " takes ")
 	})
 

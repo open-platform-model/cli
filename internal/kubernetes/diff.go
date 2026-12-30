@@ -410,6 +410,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 					Name:      name,
 					Namespace: ns,
 					State:     ResourceAdded,
+					Object:    res,
 				})
 				result.Added++
 				continue

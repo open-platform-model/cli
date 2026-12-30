@@ -121,8 +121,8 @@ func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) 
 	if !ok {
 		return nil
 	}
-	if len(refused.denied) > 0 {
-		refused.Errors = append(refused.Errors, refused.denied...)
+	if len(refused.Denied) > 0 {
+		refused.Errors = append(refused.Errors, refused.Denied...)
 		return nil
 	}
 

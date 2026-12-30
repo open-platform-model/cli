@@ -126,3 +126,47 @@ An object that the check leaves out, because the same apply changes its namespac
 
 - **WHEN** the apply changes a label of the Namespace, and the Service in it is refused for a port that `kubectl` changed
 - **THEN** the Service is taken over and applied, and the apply exits 0
+
+## MODIFIED Requirements
+
+### Requirement: Every object is asked about before the first write
+
+Before the first write of a real apply, `opm instance apply` and `opm module apply` SHALL send every object as a server-side dry run with the field manager and force of the apply. When the API server refuses one and the apply cannot repair that by a takeover, the command SHALL write nothing apart from the ownership that a takeover before it changed, name each refused object with its reason and remedy, and exit 1.
+
+#### Scenario: One object is refused
+
+- **WHEN** the dry run of one of three objects is refused
+- **THEN** no object and no record is written
+
+### Requirement: A check without an answer stops the apply
+
+When a dry run before the first write gets no response, a server error of an app that brings no webhook, too many requests or credentials that are not accepted, `opm instance apply` and `opm module apply` SHALL write and remove nothing, say to try again, and exit with the code of the cause. A server error that comes from an entry which the apply can take over, or which another program holds, such as a node port used twice, SHALL count as a refusal and not as a missing answer.
+
+#### Scenario: A failing admission webhook
+
+- **WHEN** the dry run of one object answers with a server error
+- **THEN** nothing is written, no Job is deleted and the command exits non-zero
+
+#### Scenario: The app brings the webhook
+
+- **WHEN** the render holds a webhook configuration, a CustomResourceDefinition with a conversion webhook or an APIService, and a dry run answers with a server error
+- **THEN** the apply goes on, and each removal waits for the turn of its own object
+
+### Requirement: An object that cannot be judged alone does not stop the apply
+
+The apply SHALL go on when the dry run can give no verdict: for a custom resource whose definition the same apply creates or changes, and for an object in a namespace the same apply creates or changes.
+
+#### Scenario: A custom resource comes with its definition
+
+- **WHEN** the apply creates a definition and a resource of it
+- **THEN** the resource is not asked about and the apply goes on
+
+#### Scenario: No verdict from the cluster
+
+- **WHEN** the kind is not served, a webhook does not support dry run, the caller may not patch the object, or the answer names a missing thing that the same apply may create
+- **THEN** the apply goes on, unless the caller may not patch the object and another object needs a takeover
+
+#### Scenario: A denial that an earlier object may cure
+
+- **WHEN** an admission policy denies the dry run of an object that does not exist yet
+- **THEN** the apply goes on, while a validation error of such an object stops it

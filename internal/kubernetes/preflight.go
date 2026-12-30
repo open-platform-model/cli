@@ -69,7 +69,7 @@ func Preflight(ctx context.Context, client *Client, resources []*unstructured.Un
 			continue
 		}
 		if o.denied != nil {
-			refused.denied = append(refused.denied, resourceError{
+			refused.Denied = append(refused.Denied, resourceError{
 				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.denied,
 			})
 		}

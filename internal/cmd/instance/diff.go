@@ -330,6 +330,9 @@ func printDifferences(diffResult *kubernetes.DiffResult, fates, notes map[string
 			} else {
 				output.Println(fmt.Sprintf("+++ %s/%s [new resource]", rd.Kind, rd.Name))
 			}
+			if note := notes[fateKey(rd.Kind, rd.Namespace, rd.Name)]; note != "" {
+				output.Println(note)
+			}
 		case kubernetes.ResourceOrphaned:
 			fate, ok := fates[fateKey(rd.Kind, rd.Namespace, rd.Name)]
 			if !ok {
@@ -418,8 +421,7 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 		}
 	}
 	plan, ok := kubernetes.PlanTakeOver(ctx, k8sClient, refused, applyManager(byController))
-	mayWrite := byController || !diffResult.NoDryRun
-	if ok && mayWrite && !running && len(diffResult.Errors) == 0 {
+	if ok && !running && othersAccepted(ctx, k8sClient, diffResult, len(plan) > 0, byController, notes) {
 		for i, t := range plan {
 			e := &refused.Errors[i]
 			notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(t.DiffLines(byController), "\n")
@@ -430,6 +432,34 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 	}
 	noteOtherPrograms(diffResult, refused, notes)
 	return notes
+}
+
+// othersAccepted reports that no object outside the refused ones stops the
+// apply. The new objects are asked about only when the apply takes something
+// over; what the cluster refuses of them goes into notes.
+func othersAccepted(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, takes, byController bool, notes map[string]string) bool {
+	if len(diffResult.Errors) > 0 || (diffResult.NoDryRun && !byController) {
+		return false
+	}
+	var added []*unstructured.Unstructured
+	for i := range diffResult.Resources {
+		if rd := &diffResult.Resources[i]; rd.State == kubernetes.ResourceAdded {
+			added = append(added, rd.Object)
+		}
+	}
+	if !takes || len(added) == 0 {
+		return true
+	}
+	refused, _, err := kubernetes.Preflight(ctx, k8sClient, added, kubernetes.ApplyOptions{})
+	if err != nil {
+		return false
+	}
+	for i := range refused.Errors {
+		if e := &refused.Errors[i]; !e.Unanswered {
+			notes[fateKey(e.Kind, e.Namespace, e.Name)] = "apply would be refused: " + e.Err.Error()
+		}
+	}
+	return len(refused.Errors) == 0 && (byController || len(refused.Denied) == 0)
 }
 
 // noteOtherPrograms names in notes the programs whose fields the apply does

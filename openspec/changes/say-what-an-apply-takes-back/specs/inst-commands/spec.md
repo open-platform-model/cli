@@ -27,6 +27,11 @@ For a resource whose apply the API server refuses because of entries that the ap
 - **WHEN** a Service can be repaired and a Deployment of the same instance stays refused
 - **THEN** the diff says for both that the apply would be refused, because the apply takes nothing back then
 
+#### Scenario: A new object with a mistake
+
+- **WHEN** a Service can be repaired, and the render holds a Deployment that is not in the cluster yet and has no image
+- **THEN** the diff says for both that the apply would be refused
+
 #### Scenario: An object that the user may not write
 
 - **WHEN** a Service of an instance of the CLI can be repaired and the user may not patch another object of it
