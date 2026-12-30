@@ -4,12 +4,22 @@
 
 ### Requirement: The apply takes over the list entry that makes the cluster refuse it
 
-When the API server refuses objects in the check before the first write, and each refusal comes from list entries that `kubectl` or the other OPM program owns and the render does not have, `opm instance apply` and `opm module apply` SHALL take over the ownership of exactly these entries, check these objects again, and apply. An apply that the API server accepts SHALL send no additional request.
+When the API server refuses objects in the check before the first write, and each refusal comes from list entries, or fields in them, that `kubectl` or the other OPM program owns and the render does not have, `opm instance apply` and `opm module apply` SHALL take over the ownership of exactly these, check these objects again, and apply. An apply that the API server accepts SHALL send no additional request.
 
 #### Scenario: A port changed with kubectl
 
 - **WHEN** `kubectl edit` changed port 80 named `http` of a Deployment to 8080, and the instance is applied with port 9090
 - **THEN** the apply exits 0, and the Deployment has the one port 9090 of that name
+
+#### Scenario: A variable that kubectl pointed to a Secret
+
+- **WHEN** `kubectl` replaced the value of a variable by a reference to a Secret, and the render sets a value
+- **THEN** the apply exits 0, takes over the reference and names it, and the variable has the value of the render
+
+#### Scenario: A volume, a mount or a probe
+
+- **WHEN** `kubectl` changed the source of a volume, the path of a mount whose volume the render no longer has, or the kind of a probe
+- **THEN** the apply exits 0, and the object has what the render says
 
 #### Scenario: A Service with a fixed node port
 
