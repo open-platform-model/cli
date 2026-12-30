@@ -400,6 +400,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			logWouldReplace(would, instanceLog)
 			applyResult.Applied += len(would)
 			applyResult.Replaced = len(would)
+			previewTakeOver(ctx, req.K8sClient, applyResult, instanceLog)
 		}
 		logApplyErrors(applyResult, namespace, instanceLog)
 		explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)

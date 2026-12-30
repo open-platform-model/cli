@@ -45,7 +45,7 @@ func logApplyErrors(result *kubernetes.ApplyResult, instanceNamespace string, in
 		}
 		instanceLog.Error(e.Error())
 		for _, f := range e.HeldBy {
-			instanceLog.Error(fmt.Sprintf("%s/%s: %s holds %s, and OPM takes back only what kubectl changed", e.Kind, e.Name, f.Manager, f.Field))
+			instanceLog.Error(fmt.Sprintf("%s/%s: %s", e.Kind, e.Name, kubernetes.HeldByText(f)))
 		}
 	}
 }

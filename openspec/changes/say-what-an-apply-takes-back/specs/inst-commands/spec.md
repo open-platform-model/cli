@@ -26,3 +26,8 @@ For a resource whose apply the API server refuses because of entries that the ap
 
 - **WHEN** a Service can be repaired and a Deployment of the same instance stays refused
 - **THEN** the diff says for both that the apply would be refused, because the apply takes nothing back then
+
+#### Scenario: No answer about another object
+
+- **WHEN** a Service can be repaired and the cluster gives no answer about another object of the instance
+- **THEN** the diff does not say that something is taken back

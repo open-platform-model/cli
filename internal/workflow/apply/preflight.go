@@ -14,6 +14,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
 
 // newNamespacesOf names the namespace --create-namespace creates.
@@ -65,6 +66,20 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+}
+
+// previewTakeOver says in a dry run what the preflight of the apply takes over,
+// and counts the objects it does that for as applied.
+func previewTakeOver(ctx context.Context, client *kubernetes.Client, result *kubernetes.ApplyResult, instanceLog *log.Logger) {
+	plan, ok := kubernetes.PlanTakeOver(ctx, client, result, opmlabels.ManagedByCLI)
+	if !ok {
+		return
+	}
+	for _, t := range plan {
+		logLines(instanceLog.Info, t.WouldTakeLines())
+	}
+	result.Applied += len(plan)
+	result.Errors = nil
 }
 
 func logLines(say func(any, ...any), lines []string) {
