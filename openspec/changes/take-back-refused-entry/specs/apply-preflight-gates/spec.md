@@ -67,7 +67,7 @@ For each entry that it took over, the apply SHALL print one line with the object
 
 ### Requirement: Nothing is taken over when one object stays refused
 
-When at least one refused object cannot be repaired by a takeover, or the cluster gave no answer about one, or the user may not write one, the apply SHALL take over nothing for any object and SHALL stop as it does for a refusal. A finished one-time task that the apply replaces and an unchanged one that it leaves alone SHALL NOT count as refused here.
+When at least one refused object cannot be repaired by a takeover, or the cluster gave no answer about one, or the user may not write one, the apply SHALL take over nothing for any object and SHALL stop as it does for a refusal. A finished one-time task that the apply replaces and an unchanged one that it leaves alone SHALL NOT count as refused here. An object that could not be checked before is the exception: it is repaired in its turn.
 
 #### Scenario: A second object with a mistake
 
@@ -118,6 +118,20 @@ When another writer changes the object between the read and the takeover, the ap
 - **WHEN** the takeover succeeds and the API server then refuses the object for another reason
 - **THEN** the apply exits 1 with that reason, applies nothing, and says that only the ownership changed
 
+### Requirement: An object that changed again before its apply is taken back once more
+
+When `kubectl` changes an object again after the check accepted it and before it is applied, the apply SHALL take it back once more in the turn of the object and name both fields. It SHALL NOT take it a third time.
+
+#### Scenario: Changed again before the apply
+
+- **WHEN** `kubectl` changes the port to 8080, and to 8081 after the takeover and before the apply of the object
+- **THEN** the apply exits 0 and names both ports
+
+#### Scenario: Changed a third time
+
+- **WHEN** `kubectl` changes the port once more after the second takeover
+- **THEN** the apply exits 1 after two takeovers
+
 ### Requirement: An object that could not be checked before is repaired in its turn
 
 An object that the check leaves out, because the same apply changes its namespace, SHALL be repaired in the same way when the API server refuses it in its turn.
@@ -126,6 +140,11 @@ An object that the check leaves out, because the same apply changes its namespac
 
 - **WHEN** the apply changes a label of the Namespace, and the Service in it is refused for a port that `kubectl` changed
 - **THEN** the Service is taken over and applied, and the apply exits 0
+
+#### Scenario: A mistake further on
+
+- **WHEN** the same apply changes the Namespace, the Service is repaired in its turn, and `some-ui` holds the port of the Deployment
+- **THEN** the Namespace and the Service are applied, the apply exits 1, and the output says how many resources were applied and refused
 
 ## MODIFIED Requirements
 

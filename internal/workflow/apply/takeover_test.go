@@ -465,6 +465,53 @@ func TestExecute_NothingIsTakenWhenTheUserMayNotWriteOneObject(t *testing.T) {
 	assert.Zero(t, tookLines(logBuf), logBuf.String())
 }
 
+// kubectl changes the port again after the check accepted the object: it is
+// taken back once more, and no third time.
+func TestExecute_ChangedAgainBeforeTheApply(t *testing.T) {
+	withReleasedCLIVersion(t)
+	// Of the patches of the Service, these two are its applies: a dry run, a
+	// takeover and a second dry run come before each.
+	const firstApply, secondApply = 4, 7
+	changedBefore := func(t *testing.T, changes map[int]int64) (*managedCluster, *bytes.Buffer) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		patches := 0
+		cluster.noAnswer = func(verb, _ string) error {
+			if verb == "patch" {
+				patches++
+				if port, ok := changes[patches]; ok {
+					cluster.editAs(byEdit, service(80), setPort(port))
+				}
+			}
+			return nil
+		}
+		return cluster, logBuf
+	}
+
+	t.Run("once", func(t *testing.T) {
+		cluster, logBuf := changedBefore(t, map[int]int64{firstApply: 8081})
+
+		require.NoError(t, cluster.execute(Options{}, service(9090)), logBuf.String())
+
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Equal(t, 2, cluster.takeovers)
+		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8081, byEdit))
+	})
+
+	t.Run("each time", func(t *testing.T) {
+		cluster, logBuf := changedBefore(t, map[int]int64{firstApply: 8081, secondApply: 8082})
+
+		requireExitCode(t, cluster.execute(Options{}, service(9090)), opmexit.ExitGeneralError)
+
+		assert.Equal(t, 2, cluster.takeovers, "no third time")
+		cluster.assertPorts(service(80), map[string]int64{"http": 8082})
+		assert.Contains(t, logBuf.String(), "Duplicate value")
+	})
+}
+
 // lostWhenCanceled loses the answer to a patch whose context ended, while the
 // cluster stores it.
 type lostWhenCanceled struct{ dynamic.Interface }
@@ -811,6 +858,21 @@ func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
 		assert.Contains(t, logBuf.String(), "not on a Friday")
 		assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop: only the ownership", entryField(service(80), 8080)), logBuf.String())
 		assert.Zero(t, tookLines(logBuf), logBuf.String())
+	})
+
+	t.Run("and the object after it stays refused", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"), service(80), deployment(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		cluster.editAs(byOther, deployment(80), setPort(8080))
+
+		requireExitCode(t, cluster.execute(Options{}, namespace("closed"), service(9090), deployment(9090)), opmexit.ExitGeneralError)
+
+		assert.Equal(t, "closed", cluster.stands(namespace("")).GetLabels()["policy"])
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		cluster.assertPorts(deployment(80), map[string]int64{"http": 8080})
+		assert.Contains(t, logBuf.String(), "1 of 3 resource(s) refused, 2 applied and recorded")
 	})
 
 	t.Run("another program changed the port", func(t *testing.T) {
