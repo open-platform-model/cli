@@ -104,8 +104,9 @@ func closing(t *testing.T, out string) string {
 	return after
 }
 
-// The marked object stays, the other goes, the record goes, and nothing about
-// it is a warning. The closing text names the command that deletes it.
+// The marked object stays, the other goes, the record goes. Without a question
+// its name is a warning before the delete, and what the delete then reports of
+// it is none. The closing text names the command that deletes it.
 func TestInstanceDelete_KeepsAMarkedObject(t *testing.T) {
 	c := newClub(t, clubObject("v1", "Secret", "club", "web", ""),
 		clubObject("postgresql.cnpg.io/v1", "Cluster", "club", "guestbook-db", "true"))
@@ -117,7 +118,7 @@ func TestInstanceDelete_KeepsAMarkedObject(t *testing.T) {
 	line := lineWith(out, "Cluster/club/guestbook-db", "= kept")
 	require.NotEmpty(t, line, "the marked object is listed as kept:\n%s", out)
 	assert.Contains(t, line, "INFO")
-	assert.NotContains(t, out, "WARN")
+	assert.NotContains(t, closing(t, out), "WARN")
 	assert.NotContains(t, out, "left behind")
 	assert.NotContains(t, out, "every resource", "not every resource was deleted")
 	assert.NotContains(t, out, "all resources")
@@ -216,7 +217,6 @@ func TestInstanceDelete_DryRunListsAMarkedObjectAsKept(t *testing.T) {
 	assert.NotEmpty(t, lineWith(out, "Secret/club/web", output.StatusWouldDelete), out)
 	assert.Contains(t, out, "dry run complete: 1 resources would be deleted")
 	assert.NotContains(t, out, "left behind")
-	assert.NotContains(t, out, "WARN")
 }
 
 // The mark is judged after the ownership: a marked object of another instance

@@ -35,6 +35,7 @@ import (
 func emptyClusterClient() *kubernetes.Client {
 	listKinds := map[schema.GroupVersionResource]string{
 		inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+		claimGVR: "PersistentVolumeClaimList",
 	}
 	return &kubernetes.Client{
 		Resources: kubetest.Resources(),
