@@ -198,6 +198,36 @@ func TestExecute_AChangedPortIsTakenBack(t *testing.T) {
 	}
 }
 
+// A Service with a fixed node port is refused with an internal error, which
+// reads like no answer.
+func TestExecute_AFixedNodePortIsTakenBack(t *testing.T) {
+	withReleasedCLIVersion(t)
+	nodePort := func(port int64) *unstructured.Unstructured {
+		obj := service(port)
+		portsOf(obj)[0].(map[string]any)["nodePort"] = int64(30080)
+		return obj
+	}
+	for name, conflicts := range map[string]int{"at once": 0, "after a write in between": 1} {
+		t.Run(name, func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := newManagedCluster(t)
+			cluster.applyAs(byCLI, nodePort(80))
+			cluster.editAs(byEdit, nodePort(80), setPort(8080))
+			cluster.beforeTakeover = func(attempt int) {
+				if attempt <= conflicts {
+					cluster.writeInBetween(attempt)
+				}
+			}
+
+			require.NoError(t, cluster.execute(Options{}, nodePort(9090)), logBuf.String())
+
+			cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+			assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+			assert.Equal(t, 1, tookLines(logBuf), logBuf.String())
+		})
+	}
+}
+
 // Only the port in the way goes. What was added by hand beside it stays, with
 // its owner, also when one edit did both, and a second apply does nothing.
 func TestExecute_WhatWasAddedByHandStays(t *testing.T) {
@@ -528,6 +558,33 @@ func TestExecute_RefusedAgainAfterTheTakeover(t *testing.T) {
 	assert.Contains(t, said, entryField(service(80), 8080))
 }
 
+// The first object was taken over when the second one is refused again: the
+// output says so for both, and nothing is applied.
+func TestExecute_ASecondRefusalAfterAnotherTakeover(t *testing.T) {
+	withReleasedCLIVersion(t)
+	logBuf := captureLog(t)
+	cluster := editedShop(t)
+	cluster.policy = func(obj *unstructured.Unstructured) error {
+		// Heard only once the object is valid, so after the takeover.
+		if obj.GetKind() != "Deployment" || portsOf(obj)[0].(map[string]any)["containerPort"] != int64(9090) {
+			return nil
+		}
+		return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("not on a Friday"))
+	}
+
+	err := cluster.execute(Options{}, deployment(9090), service(9090))
+
+	requireExitCode(t, err, opmexit.ExitGeneralError)
+	cluster.assertPorts(service(80), map[string]int64{"http": 8080})
+	cluster.assertPorts(deployment(80), map[string]int64{"http": 8080})
+	for _, obj := range []*unstructured.Unstructured{deployment(80), service(80)} {
+		assert.NotEmpty(t, logLine(logBuf.String(), obj.GetKind()+"/shop: only the ownership", entryField(obj, 8080)), logBuf.String())
+	}
+	assert.Contains(t, logBuf.String(), "not on a Friday")
+	assert.NotContains(t, logBuf.String(), "before any change")
+	assert.Zero(t, tookLines(logBuf), logBuf.String())
+}
+
 // What is in a namespace that the same apply changes is not checked before,
 // so it is repaired in its turn.
 func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
@@ -554,6 +611,26 @@ func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
 		assert.Equal(t, "closed", cluster.stands(namespace("")).GetLabels()["policy"])
 		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
 		assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+	})
+
+	t.Run("refused again for another reason", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"), service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		cluster.policy = func(obj *unstructured.Unstructured) error {
+			if obj.GetKind() != "Service" || portsOf(obj)[0].(map[string]any)["port"] != int64(9090) {
+				return nil
+			}
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, "shop", errors.New("not on a Friday"))
+		}
+
+		err := cluster.execute(Options{}, namespace("closed"), service(9090))
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Contains(t, logBuf.String(), "not on a Friday")
+		assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop: only the ownership", entryField(service(80), 8080)), logBuf.String())
+		assert.Zero(t, tookLines(logBuf), logBuf.String())
 	})
 
 	t.Run("another program changed the port", func(t *testing.T) {

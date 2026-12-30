@@ -26,6 +26,8 @@ func newNamespacesOf(create bool, namespace string) []string {
 
 // preflight stops the apply before the first write when the API server would
 // refuse one of resources, and names each refused object as the apply does.
+// Where kubectl or the controller owns what makes it refuse, it takes that
+// over instead, which changes no value.
 // It returns the finished tasks the apply replaces, whose refusal a new
 // object answers, and the unchanged tasks it leaves as they are.
 func preflight(ctx context.Context, req Request, resources []*unstructured.Unstructured, newNamespaces, identities []string,
@@ -44,8 +46,16 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	if err != nil {
 		return nil, nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
+	taken := kubernetes.TakeOverRefused(ctx, req.K8sClient, refused)
 	if len(refused.Errors) == 0 {
+		for _, t := range taken {
+			logLines(req.Log.Info, t.TookLines())
+		}
 		return replace, unchanged, nil
+	}
+	for _, t := range taken {
+		logLines(req.Log.Warn, t.OwnershipLines())
+		nothingChanged = false
 	}
 	if refused.OnlyUnanswered() {
 		return nil, nil, noAnswer(req.Log, refused, sent, nothingChanged)
@@ -55,6 +65,12 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+}
+
+func logLines(say func(any, ...any), lines []string) {
+	for _, line := range lines {
+		say(line)
+	}
 }
 
 // noAnswer is the failure of a check that got no answer about some objects:
