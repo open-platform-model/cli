@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
 	"syscall"
 	"testing"
@@ -568,9 +570,13 @@ func TestExecute_InterruptedDuringTheTakeover(t *testing.T) {
 			logBuf := captureLog(t)
 			cluster := editedShop(t)
 			cluster.client.Dynamic = lostWhenCanceled{cluster.client.Dynamic}
+			arrived := make(chan os.Signal, 1)
+			signal.Notify(arrived, syscall.SIGTERM)
+			defer signal.Stop(arrived)
 			cluster.beforeTakeover = func(int) {
 				require.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
-				time.Sleep(50 * time.Millisecond)
+				<-arrived
+				time.Sleep(200 * time.Millisecond) // the apply hears it at about the same time
 			}
 
 			err := cluster.execute(Options{}, []*unstructured.Unstructured{service(9090), deployment(9090)}[:objects]...)
