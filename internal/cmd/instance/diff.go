@@ -214,13 +214,13 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	}
 
 	dropUnchangedTasks(diffResult, rec, removal.RenderDigest)
-	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec), byController)
-	warnPartial(diffResult, instanceLog)
-
 	// The refusal of the apply for a disk is the refusal of the diff.
 	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, kubernetes.DiskCheck{
 		Instance: name, SameRender: rec.LastApplied(removal.RenderDigest), AllowUnreadable: true,
 	})
+	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec), byController, diskErr != nil)
+	warnPartial(diffResult, instanceLog)
+
 	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
 }
 
@@ -390,11 +390,11 @@ func warnPartial(diffResult *kubernetes.DiffResult, instanceLog *log.Logger) {
 
 // refusalNotes is the lines of each resource whose apply the cluster would
 // refuse, whose finished task it answers by a replacement, or for which it
-// first takes back what kubectl changed.
-func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string, byController bool) map[string]string {
+// first takes back what kubectl changed. stops says that the apply stops before
+// it takes anything back, whatever the cluster says of the resources.
+func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string, byController, stops bool) map[string]string {
 	notes := map[string]string{}
 	refused := &kubernetes.ApplyResult{}
-	running := false
 	for i := range diffResult.Resources {
 		rd := &diffResult.Resources[i]
 		if rd.Refused == nil {
@@ -407,21 +407,21 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 			notes[key] = "would replace: " + workflowapply.ReplacedReason
 		case err == nil && verdict == kubernetes.ReplaceRunning:
 			notes[key] = "apply would stop: the task still runs, and a running task is never touched"
-			running = true
+			stops = true
 		default:
 			notes[key] = "apply would be refused: " + rd.Refused.Error()
 			refused.AddRefusal(rd.Object, rd.Refused)
 		}
 	}
 	// The apply takes something back only when that answers every object, so
-	// one without an answer counts too, and so does one the caller may not write.
+	// one without a verdict counts too, and so does one the caller may not write.
 	for _, p := range diffResult.Partial {
-		if kubernetes.Unanswered(p.Err) {
+		if kubernetes.StopsTakeOver(p.Err) {
 			refused.AddRefusal(p.Object, p.Err)
 		}
 	}
 	plan, ok := kubernetes.PlanTakeOver(ctx, k8sClient, refused, applyManager(byController))
-	if ok && !running && othersAccepted(ctx, k8sClient, diffResult, len(plan) > 0, byController, notes) {
+	if ok && !stops && othersAccepted(ctx, k8sClient, diffResult, len(plan) > 0, byController, notes) {
 		for i, t := range plan {
 			e := &refused.Errors[i]
 			notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(t.DiffLines(byController), "\n")
@@ -454,12 +454,13 @@ func othersAccepted(ctx context.Context, k8sClient *kubernetes.Client, diffResul
 	if err != nil {
 		return false
 	}
-	for i := range refused.Errors {
-		if e := &refused.Errors[i]; !e.Unanswered {
+	stay := slices.Concat(refused.Errors, refused.Unjudged)
+	for i := range stay {
+		if e := &stay[i]; !e.Unanswered {
 			notes[fateKey(e.Kind, e.Namespace, e.Name)] = "apply would be refused: " + e.Err.Error()
 		}
 	}
-	return len(refused.Errors) == 0 && (byController || len(refused.Denied) == 0)
+	return len(stay) == 0 && (byController || len(refused.Denied) == 0)
 }
 
 // noteOtherPrograms names in notes the programs whose fields the apply does

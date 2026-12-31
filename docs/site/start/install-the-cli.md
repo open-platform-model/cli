@@ -180,7 +180,7 @@ To upgrade, install the new version over the old one. These versions need a look
 
 ### 1.6.1
 
-**`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes back only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
+**`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes only from `kubectl` and from the OPM controller, and only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
 
 **Check the ports that you changed with `kubectl` on purpose.** Put each of them into the values of the instance before the next apply. To see what the next apply takes back, run `opm instance diff` or `opm instance apply --dry-run`. Such a dry run now exits 0, where it exited 1 before.
 

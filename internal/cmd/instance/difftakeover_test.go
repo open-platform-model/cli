@@ -20,8 +20,10 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/open-platform-model/cli/internal/output"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
 
 const (
@@ -133,7 +135,11 @@ func diffShop(t *testing.T, owner string, live []*unstructured.Unstructured, ref
 		manager = byController
 	}
 	fake.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		assert.Equal(t, manager, action.(k8stesting.PatchActionImpl).PatchOptions.FieldManager)
+		patch := action.(k8stesting.PatchActionImpl)
+		// Who asks about an object that is not there makes no difference.
+		if _, err := fake.Tracker().Get(patch.GetResource(), "apps", patch.GetName()); err == nil {
+			assert.Equal(t, manager, patch.PatchOptions.FieldManager)
+		}
 		return true, nil, refusals[action.GetResource().Resource]
 	})
 
@@ -275,6 +281,32 @@ func TestExecuteInstanceDiff_PromisesNothingWhenAnotherObjectStaysRefused(t *tes
 		assert.NotContains(t, out, " takes ")
 	})
 
+	t.Run("a new object that a policy denies", func(t *testing.T) {
+		// A policy may say it so, and a missing right is never said so.
+		denied := &apierrors.StatusError{ErrStatus: metav1.Status{Status: metav1.StatusFailure, Code: 422, Message: "not on a Friday"}}
+
+		for _, owner := range []string{inventory.OwnerCLI, inventory.OwnerController} {
+			out := diffShop(t, owner, []*unstructured.Unstructured{edited}, map[string]error{
+				"services": doubledPorts(rendered), "deployments": denied,
+			}, shopService(rendered), shopObject("apps/v1", "Deployment", "shop", map[string]any{}))
+
+			assert.Contains(t, out, "not on a Friday")
+			assert.Equal(t, 2, strings.Count(out, "apply would be refused: "), out)
+			assert.NotContains(t, out, " takes ")
+		}
+	})
+
+	t.Run("no verdict on it", func(t *testing.T) {
+		configMap := shopObject("v1", "ConfigMap", "shop", nil)
+
+		out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{edited, configMap}, map[string]error{
+			"services":   doubledPorts(rendered),
+			"configmaps": apierrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, "shop", errors.New("somebody else writes")),
+		}, shopService(rendered), configMap)
+
+		assert.NotContains(t, out, " takes ")
+	})
+
 	t.Run("no answer about it", func(t *testing.T) {
 		configMap := shopObject("v1", "ConfigMap", "shop", nil)
 
@@ -307,6 +339,37 @@ func TestExecuteInstanceDiff_PromisesNothingWhenAnotherObjectStaysRefused(t *tes
 		assert.Equal(t, 1, strings.Count(out, "apply would be refused: "), out)
 		assert.NotContains(t, out, " takes ")
 	})
+}
+
+// The apply stops for the disk before it takes anything back.
+func TestExecuteInstanceDiff_PromisesNothingWhenTheDiskIsRefused(t *testing.T) {
+	database := func(spec map[string]any) *unstructured.Unstructured {
+		set := shopObject("apps/v1", "StatefulSet", "demo-db", spec)
+		set.SetLabels(map[string]string{opmlabels.ModuleInstanceName: "demo", opmlabels.ComponentName: "db"})
+		return set
+	}
+	live := database(map[string]any{"template": map[string]any{"spec": map[string]any{"volumes": []any{
+		map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": "demo-db-data"}},
+	}}}})
+	rendered := database(map[string]any{"volumeClaimTemplates": []any{map[string]any{"metadata": map[string]any{"name": "data"}}}})
+	client, fake := fakeClusterClient(ownedModuleInstance("apps", "demo", inventory.OwnerCLI), live,
+		shopObject("v1", "PersistentVolumeClaim", "demo-db-data", nil), liveService(byCLI, port{name: "http", number: 8080, by: byEdit}))
+	fake.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.GetResource().Resource == "services" {
+			return true, nil, doubledPorts(port{name: "http", number: 9090})
+		}
+		return true, rendered.DeepCopy(), nil
+	})
+
+	out, err := runDiff(t, func() error {
+		return executeInstanceDiff(context.Background(), client, []*unstructured.Unstructured{rendered, shopService(port{name: "http", number: 9090})},
+			"demo", "apps", "uuid-demo", output.InstanceLogger("demo"))
+	})
+
+	var refusal *kubernetes.DiskRefusalError
+	require.ErrorAs(t, err, &refusal, out)
+	assert.Equal(t, 1, strings.Count(out, "apply would be refused: "), out)
+	assert.NotContains(t, out, " takes ")
 }
 
 // A finished task that the apply replaces is refused as well, and does not

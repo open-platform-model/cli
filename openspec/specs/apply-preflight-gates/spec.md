@@ -187,12 +187,12 @@ The apply SHALL go on when the dry run can give no verdict: for a custom resourc
 #### Scenario: No verdict from the cluster
 
 - **WHEN** the kind is not served, a webhook does not support dry run, the caller may not patch the object, or the answer names a missing thing that the same apply may create
-- **THEN** the apply goes on, unless the caller may not patch the object and another object needs a takeover
+- **THEN** the apply goes on, unless another object needs a takeover and the answer is not that of a webhook without dry-run support
 
 #### Scenario: A denial that an earlier object may cure
 
 - **WHEN** an admission policy denies the dry run of an object that does not exist yet
-- **THEN** the apply goes on, while a validation error of such an object stops it
+- **THEN** the apply goes on when no other object needs a takeover, while a validation error of such an object stops it
 
 ### Requirement: A refused selector change names the label
 
@@ -321,6 +321,39 @@ For each entry that it took over, the apply SHALL print one line with the object
 
 - **WHEN** SIGTERM arrives while the first of two objects is taken over
 - **THEN** the output names the field of the first one, the ownership of the second one is as before, and nothing is applied
+
+### Requirement: A takeover whose answer was lost is named
+
+When the answer to a takeover is lost, the apply SHALL read the object again. When the takeover was stored, it SHALL go on and name the fields. When the object cannot say so, it SHALL stop, and SHALL say that the ownership of the fields may have changed. When the answer to the apply of an object that was repaired in its turn is lost, it SHALL say that the value may have changed.
+
+#### Scenario: The takeover was stored
+
+- **WHEN** the cluster stores the takeover of port 8080 and the connection breaks before its answer
+- **THEN** the apply goes through and names the port and `kubectl-edit`
+
+#### Scenario: The object cannot be read
+
+- **WHEN** the answer to the takeover is lost and the object cannot be read after it
+- **THEN** the apply stops, says that the ownership of the port may have changed, and does not say that nothing changed
+
+#### Scenario: The apply of a repaired object gets no answer
+
+- **WHEN** a Service is taken over in its turn and the answer to its apply is lost
+- **THEN** the output names the port and says that its value may have changed
+
+### Requirement: Nothing is taken over without a verdict on every object
+
+When the check gave no verdict on an object, because an admission policy denies a new one or the answer leaves it open, and another object needs a takeover, the apply SHALL take over nothing and SHALL print that answer as a refusal. An object whose admission webhook does not support dry run SHALL NOT count, because it never gets a verdict. When nothing has to be taken over, the apply goes on as before.
+
+#### Scenario: A policy denies a new object
+
+- **WHEN** a Service can be repaired, and an admission policy denies a Deployment that is not in the cluster yet
+- **THEN** the apply exits 1, writes nothing, and prints both refusals
+
+#### Scenario: A webhook without dry-run support
+
+- **WHEN** a Service can be repaired, and the webhook of a Deployment does not support dry run
+- **THEN** the Service is taken over and the apply goes on
 
 ### Requirement: Nothing is taken over when one object stays refused
 

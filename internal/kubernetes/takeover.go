@@ -2,9 +2,11 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -18,6 +20,9 @@ import (
 type TakenOver struct {
 	Kind, Name string
 	Fields     []fieldowner.TakenField
+	// Unsure reports that the answer to the takeover was lost, and that the
+	// object did not say whether it was stored.
+	Unsure bool
 }
 
 // TookLines words what the apply took back, a line for each field.
@@ -58,7 +63,16 @@ func HeldByText(f fieldowner.TakenField) string {
 
 // OwnershipLines words a takeover after which the object is not applied.
 func (t TakenOver) OwnershipLines() []string {
+	if t.Unsure {
+		return t.lines("%s/%s: the cluster gave no answer, so the ownership of %s may have changed, it was that of %s; no value changed")
+	}
 	return t.lines("%s/%s: only the ownership of %s changed, it was that of %s; no value changed")
+}
+
+// LostApplyLines words a takeover after which the answer to the apply of the
+// object was lost.
+func (t TakenOver) LostApplyLines() []string {
+	return t.lines("%s/%s: took %s back from %s; the cluster gave no answer to the apply after it, so the value may have changed")
 }
 
 func (t TakenOver) lines(format string) []string {
@@ -111,8 +125,9 @@ func planAll(ctx context.Context, client *Client, refused *ApplyResult, manager 
 // PlanTakeOver says, and asks the API server again. Each answered refusal
 // leaves refused.Errors. A refusal after a takeover is final: it has another
 // cause, and it ends the work on the objects after it. An object that the
-// caller may not write counts as refused: the apply would stop at it, with the
-// others changed. When ctx ends, the object in hand is finished.
+// caller may not write counts as refused, and so does one the check could not
+// judge: the apply may stop at it, with the others changed. When ctx ends, the
+// object in hand is finished.
 func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) []TakenOver {
 	if len(refused.Errors) == 0 {
 		return nil
@@ -121,8 +136,8 @@ func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) 
 	if !ok {
 		return nil
 	}
-	if len(refused.Denied) > 0 {
-		refused.Errors = append(refused.Errors, refused.Denied...)
+	if len(refused.Denied)+len(refused.Unjudged) > 0 {
+		refused.Errors = slices.Concat(refused.Errors, refused.Denied, refused.Unjudged)
 		return nil
 	}
 
@@ -135,10 +150,10 @@ func TakeOverRefused(ctx context.Context, client *Client, refused *ApplyResult) 
 		}
 		// A canceled request may still be stored, and nobody would name it.
 		reqCtx, cancel := Detached(ctx, cancelGrace)
-		fields, outcome := takeOver(reqCtx, client, e.Object, moves[i])
+		t, outcome := takeOver(reqCtx, client, e.Object, moves[i])
 		cancel()
-		if len(fields) > 0 {
-			taken = append(taken, TakenOver{Kind: e.Kind, Name: e.Name, Fields: fields})
+		if len(t.Fields) > 0 {
+			taken = append(taken, t)
 		}
 		if outcome.err != nil && (!outcome.unanswered || !refused.NoVerdict(outcome.err)) {
 			e.Err, e.Unanswered = outcome.err, outcome.unanswered
@@ -183,30 +198,96 @@ func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Un
 }
 
 // takeOver sends move and asks the API server about rendered again. After a
-// write of somebody else in between it starts from the new state. It returns
-// the fields it took and what the last answer says.
-func takeOver(ctx context.Context, client *Client, rendered *unstructured.Unstructured, move fieldowner.Takeover) ([]fieldowner.TakenField, preflightOutcome) {
+// write of somebody else in between it starts from the new state. After a lost
+// answer it reads whether move was stored. It returns what it took and what the
+// last answer says.
+func takeOver(ctx context.Context, client *Client, rendered *unstructured.Unstructured, move fieldowner.Takeover) (TakenOver, preflightOutcome) {
+	taken := TakenOver{Kind: rendered.GetKind(), Name: rendered.GetName()}
 	for attempt := 1; ; attempt++ {
 		resources, err := client.ResourceClientFor(ctx, rendered.GroupVersionKind(), rendered.GetNamespace())
 		if err != nil {
-			return nil, preflightOutcome{err: err}
+			return taken, preflightOutcome{err: err}
 		}
 		_, err = resources.Patch(ctx, rendered.GetName(), types.MergePatchType, move.Patch, metav1.PatchOptions{FieldManager: fieldManagerName})
-		if err == nil {
-			return move.Fields, checkAgain(ctx, client, rendered)
+		stored := storedYes
+		if err != nil {
+			stored = storedNo
+			// A repeated request conflicts with its own first write.
+			if conflict := apierrors.IsConflict(err); conflict || Unanswered(err) {
+				stored = takeoverStored(ctx, client, rendered, move)
+				if conflict && stored == storedUnknown {
+					stored = storedNo
+				}
+			}
 		}
+		if stored != storedNo {
+			taken.Fields = move.Fields
+		}
+		if stored == storedYes {
+			return taken, checkAgain(ctx, client, rendered)
+		}
+		taken.Unsure = stored == storedUnknown
 		if !apierrors.IsConflict(err) || attempt == transitionAttempts {
-			return nil, preflightOutcome{err: fmt.Errorf("taking over the ownership of a field that is in the way: %w", err)}
+			return taken, preflightOutcome{err: fmt.Errorf("taking over the ownership of a field that is in the way: %w", err)}
 		}
 		outcome := checkAgain(ctx, client, rendered)
 		if outcome.err == nil {
-			return nil, outcome
+			return taken, outcome
 		}
 		var ok bool
 		if move, _, ok = planTakeover(ctx, client, rendered, outcome.err, fieldManagerName); !ok {
-			return nil, outcome
+			return taken, outcome
 		}
 	}
+}
+
+// storedAnswer says whether a write whose answer was lost was stored.
+type storedAnswer int
+
+const (
+	storedUnknown storedAnswer = iota
+	storedNo
+	storedYes
+)
+
+// takeoverStored reads whether the cluster stored move although its answer was
+// lost: then the manager of the apply holds what move gives it.
+func takeoverStored(ctx context.Context, client *Client, rendered *unstructured.Unstructured, move fieldowner.Takeover) storedAnswer {
+	var sent metav1.PartialObjectMetadata
+	if err := json.Unmarshal(move.Patch, &sent); err != nil {
+		return storedUnknown
+	}
+	live, err := fetchLiveState(ctx, client, rendered)
+	switch {
+	case apierrors.IsNotFound(err):
+		return storedNo
+	case err != nil:
+		return storedUnknown
+	case live.GetResourceVersion() == sent.ResourceVersion:
+		return storedNo
+	}
+	want, have := appliedFields(sent.ManagedFields), appliedFields(live.GetManagedFields())
+	if want != nil && equality.Semantic.DeepEqual(want, have) {
+		return storedYes
+	}
+	return storedUnknown
+}
+
+// appliedFields is what the server-side apply of this program holds, nil when
+// that is nothing or cannot be read.
+func appliedFields(managed []metav1.ManagedFieldsEntry) map[string]any {
+	for i := range managed {
+		e := &managed[i]
+		if e.Manager != fieldManagerName || e.Operation != metav1.ManagedFieldsOperationApply || e.Subresource != "" || e.FieldsV1 == nil {
+			continue
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(e.FieldsV1.GetRawBytes(), &fields); err != nil {
+			return nil
+		}
+		return fields
+	}
+	return nil
 }
 
 // checkAgain is preflightOne with a failed discovery as its error.
@@ -222,12 +303,10 @@ func checkAgain(ctx context.Context, client *Client, rendered *unstructured.Unst
 // not check. It returns the refusal that is left, nil when the object can be
 // applied now.
 func takeOverInTurn(ctx context.Context, client *Client, rendered *unstructured.Unstructured, refusal error) (taken TakenOver, heldBy []fieldowner.TakenField, left error) {
-	taken = TakenOver{Kind: rendered.GetKind(), Name: rendered.GetName()}
 	move, heldBy, ok := planTakeover(ctx, client, rendered, refusal, fieldManagerName)
 	if !ok {
 		return taken, heldBy, refusal
 	}
-	var outcome preflightOutcome
-	taken.Fields, outcome = takeOver(ctx, client, rendered, move)
+	taken, outcome := takeOver(ctx, client, rendered, move)
 	return taken, nil, outcome.err
 }
