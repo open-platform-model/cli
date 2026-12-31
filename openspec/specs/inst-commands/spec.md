@@ -438,6 +438,16 @@ For a resource whose apply the API server refuses because of entries that the ap
 - **WHEN** a Service can be repaired, and the render holds a Deployment that is not in the cluster yet and has no image
 - **THEN** the diff says for both that the apply would be refused
 
+#### Scenario: A new object that a policy denies
+
+- **WHEN** a Service can be repaired, and an admission policy denies a Deployment that is not in the cluster yet
+- **THEN** the diff says for both that the apply would be refused
+
+#### Scenario: A disk that the apply refuses
+
+- **WHEN** a Service can be repaired, and the apply would refuse the version because a StatefulSet would start on another disk
+- **THEN** the diff ends with that refusal and does not say that something is taken back
+
 #### Scenario: An object that the user may not write
 
 - **WHEN** a Service of an instance of the CLI can be repaired and the user may not patch another object of it

@@ -86,6 +86,11 @@ type ApplyResult struct {
 	// not write them; TakeOverRefused reads it.
 	Denied []resourceError
 
+	// Unjudged are the objects whose dry run gave no verdict and may be
+	// refused in their turn, such as a new one that a policy denies;
+	// TakeOverRefused reads it.
+	Unjudged []resourceError
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
@@ -314,17 +319,20 @@ func applyInTurn(ctx context.Context, client *Client, res *unstructured.Unstruct
 		return status, absentBefore, notes, nil, err
 	}
 	taken, heldBy, err := takeOverInTurn(ctx, client, res, err)
+	lines := taken.OwnershipLines
 	if err == nil {
 		// The first try already changed what its notes say.
 		before := notes
 		status, absentBefore, notes, err = applyOne(ctx, client, res, opts)
 		notes = slices.Concat(before, slices.DeleteFunc(notes, func(n string) bool { return slices.Contains(before, n) }))
+		switch {
+		case err == nil:
+			lines = taken.TookLines
+		case Unanswered(err):
+			lines = taken.LostApplyLines
+		}
 	}
-	lines := taken.TookLines()
-	if err != nil {
-		lines = taken.OwnershipLines()
-	}
-	for _, line := range lines {
+	for _, line := range lines() {
 		instanceLog.Info(line)
 	}
 	return status, absentBefore, notes, heldBy, err

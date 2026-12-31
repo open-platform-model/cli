@@ -33,7 +33,8 @@ const preflightConcurrency = 8
 // creates and no rendered Namespace does), an object that does not exist yet
 // and that an admission policy denies, a kind the cluster does not serve, an object a webhook
 // without dry-run support guards, one the caller may not send, and any answer
-// that is no verdict on the object. sent is the number of objects asked about.
+// that is no verdict on the object. refused.Denied and refused.Unjudged hold
+// those that a takeover has to wait for. sent is the number of objects asked about.
 func Preflight(ctx context.Context, client *Client, resources []*unstructured.Unstructured, opts ApplyOptions) (refused *ApplyResult, sent int, err error) {
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
 	SortObjects(sorted, object.Ascending)
@@ -71,6 +72,11 @@ func Preflight(ctx context.Context, client *Client, resources []*unstructured.Un
 		if o.denied != nil {
 			refused.Denied = append(refused.Denied, resourceError{
 				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.denied,
+			})
+		}
+		if o.unjudged != nil {
+			refused.Unjudged = append(refused.Unjudged, resourceError{
+				Kind: obj.GetKind(), Name: obj.GetName(), Namespace: obj.GetNamespace(), Object: obj, Err: o.unjudged,
 			})
 		}
 		if o.err != nil {
@@ -132,6 +138,9 @@ type preflightOutcome struct {
 	// denied is why the caller may not write the object, which leaves it not
 	// judged.
 	denied error
+	// unjudged is an answer that leaves open whether the apply of the object
+	// goes through.
+	unjudged error
 	// fatal stops the check: the cluster cannot say where objects go.
 	fatal error
 	// absent and changed describe a definition, whose dependents are not
@@ -173,9 +182,7 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 			out.err = err
 			break
 		}
-		if verdict == DryRunDenied {
-			out.denied = err
-		}
+		out.leaveOpen(verdict, err)
 		output.Debug("dry run gave no verdict", "kind", obj.GetKind(), "name", obj.GetName(), "error", err)
 		// What it did not say about a definition leaves its dependents
 		// unjudged.
@@ -184,6 +191,16 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 		out.changed = !dryRunUnchanged(live, result)
 	}
 	return out
+}
+
+// leaveOpen notes why an object got no verdict, for a takeover.
+func (o *preflightOutcome) leaveOpen(verdict DryRunVerdict, err error) {
+	switch {
+	case verdict == DryRunDenied:
+		o.denied = err
+	case StopsTakeOver(err):
+		o.unjudged = err
+	}
 }
 
 // mayBeCured reports a refusal that an earlier object of the same apply can
@@ -313,6 +330,12 @@ func DryRunVerdictOf(ctx context.Context, client *Client, obj *unstructured.Unst
 	}
 	return DryRunNoVerdict
 }
+
+// StopsTakeOver reports whether a dry run without a verdict on an object keeps
+// the apply from taking anything over: the apply of that object may be refused,
+// with the others changed. An object whose webhook does not support dry run
+// never gets a verdict, so it does not count.
+func StopsTakeOver(err error) bool { return !noDryRunWebhook(err) }
 
 // noDryRunWebhook reports the refusal of a dry run because an admission
 // webhook does not support it. The API server gives it no reason or cause of

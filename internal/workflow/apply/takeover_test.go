@@ -467,6 +467,69 @@ func TestExecute_NothingIsTakenWhenTheUserMayNotWriteOneObject(t *testing.T) {
 	assert.Zero(t, tookLines(logBuf), logBuf.String())
 }
 
+// The check gives no verdict on an object, whose apply may then be refused with
+// the other one changed.
+func TestExecute_NothingIsTakenWhenOneObjectGotNoVerdict(t *testing.T) {
+	withReleasedCLIVersion(t)
+	deployments := schema.GroupResource{Group: "apps", Resource: "deployments"}
+	edited := func(t *testing.T, live ...*unstructured.Unstructured) (*managedCluster, *bytes.Buffer) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, append(live, service(80))...)
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		return cluster, logBuf
+	}
+	deny := func(answer error) func(*unstructured.Unstructured) error {
+		return func(obj *unstructured.Unstructured) error {
+			if obj.GetKind() == "Deployment" {
+				return answer
+			}
+			return nil
+		}
+	}
+
+	t.Run("a policy denies a new object", func(t *testing.T) {
+		cluster, logBuf := edited(t)
+		cluster.policy = deny(apierrors.NewForbidden(deployments, "shop", errors.New("not on a Friday")))
+
+		cluster.unchangedBy(func() {
+			requireExitCode(t, cluster.execute(Options{}, deployment(9090), service(9090)), opmexit.ExitGeneralError)
+		}, service(80))
+
+		assert.Empty(t, cluster.storedOf(), "nothing is taken and nothing is applied")
+		assert.Contains(t, logBuf.String(), "not on a Friday")
+		assert.Contains(t, logBuf.String(), "before any change: the cluster would refuse 2 of 2 resource(s)")
+	})
+
+	t.Run("a conflict", func(t *testing.T) {
+		cluster, logBuf := edited(t, deployment(80))
+		cluster.policy = deny(apierrors.NewConflict(deployments, "shop", errors.New("somebody else writes")))
+
+		cluster.unchangedBy(func() {
+			requireExitCode(t, cluster.execute(Options{}, deployment(9090), service(9090)), opmexit.ExitGeneralError)
+		}, deployment(80), service(80))
+
+		assert.Empty(t, cluster.storedOf(), "nothing is taken and nothing is applied")
+		assert.Contains(t, logBuf.String(), "somebody else writes")
+	})
+
+	// It never gets a verdict, so it would keep the apply from ever going on.
+	t.Run("a webhook without dry-run support does not count", func(t *testing.T) {
+		cluster, logBuf := edited(t, deployment(80))
+		cluster.lose(func(_ context.Context, resource string, _ types.PatchType, opts metav1.PatchOptions) error {
+			if resource == "deployments" && len(opts.DryRun) > 0 {
+				return apierrors.NewBadRequest("admission webhook \"w\" does not support dry run")
+			}
+			return nil
+		})
+
+		require.NoError(t, cluster.execute(Options{}, deployment(9090), service(9090)), logBuf.String())
+
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		cluster.assertPorts(deployment(9090), map[string]int64{"http": 9090})
+	})
+}
+
 // kubectl changes the port again after the check accepted the object: it is
 // taken back once more, and no third time.
 func TestExecute_ChangedAgainBeforeTheApply(t *testing.T) {
@@ -514,30 +577,110 @@ func TestExecute_ChangedAgainBeforeTheApply(t *testing.T) {
 	})
 }
 
-// lostWhenCanceled loses the answer to a patch whose context ended, while the
-// cluster stores it.
-type lostWhenCanceled struct{ dynamic.Interface }
+// lostAnswers answers a patch with what instead returns, when that is not nil,
+// while the cluster judges and stores the patch.
+type lostAnswers struct {
+	dynamic.Interface
+	instead func(ctx context.Context, resource string, pt types.PatchType, opts metav1.PatchOptions) error
+}
 
-func (l lostWhenCanceled) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
-	return lostResource{l.Interface.Resource(gvr)}
+func (l lostAnswers) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return lostResource{l.Interface.Resource(gvr), gvr.Resource, l}
 }
 
 type lostResource struct {
 	dynamic.NamespaceableResourceInterface
+	resource string
+	answers  lostAnswers
 }
 
 func (l lostResource) Namespace(namespace string) dynamic.ResourceInterface {
-	return lostPatch{l.NamespaceableResourceInterface.Namespace(namespace)}
+	return lostPatch{l.NamespaceableResourceInterface.Namespace(namespace), l.resource, l.answers}
 }
 
-type lostPatch struct{ dynamic.ResourceInterface }
+type lostPatch struct {
+	dynamic.ResourceInterface
+	resource string
+	answers  lostAnswers
+}
+
+// lose makes instead answer in place of the cluster.
+func (c *managedCluster) lose(instead func(ctx context.Context, resource string, pt types.PatchType, opts metav1.PatchOptions) error) {
+	c.client.Dynamic = lostAnswers{c.client.Dynamic, instead}
+}
 
 func (l lostPatch) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*unstructured.Unstructured, error) {
 	out, err := l.ResourceInterface.Patch(ctx, name, pt, data, opts, sub...)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if lost := l.answers.instead(ctx, l.resource, pt, opts); lost != nil {
+		return nil, lost
 	}
 	return out, err
+}
+
+// The cluster stores the takeover and its answer is lost: the object says
+// whether the field was taken, and the output names it.
+func TestExecute_TheAnswerToTheTakeoverIsLost(t *testing.T) {
+	withReleasedCLIVersion(t)
+	reset := errors.New("connection reset by peer")
+	conflict := apierrors.NewConflict(schema.GroupResource{Resource: "services"}, "shop", errors.New("the object has been modified"))
+	edited := func(t *testing.T, answer error) (*managedCluster, *bytes.Buffer) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		cluster.lose(func(_ context.Context, _ string, pt types.PatchType, _ metav1.PatchOptions) error {
+			if pt == types.MergePatchType {
+				return answer
+			}
+			return nil
+		})
+		return cluster, logBuf
+	}
+
+	// The API server answers a request that a proxy repeats with a conflict.
+	for name, answer := range map[string]error{"no answer": reset, "a conflict with itself": conflict} {
+		t.Run(name+", and it was stored", func(t *testing.T) {
+			cluster, logBuf := edited(t, answer)
+
+			require.NoError(t, cluster.execute(Options{}, service(9090)), logBuf.String())
+
+			assert.Equal(t, 1, cluster.takeovers)
+			cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+			assert.Contains(t, logBuf.String(), tookLine(service(9090), 8080, byEdit))
+		})
+	}
+
+	t.Run("and it was not stored", func(t *testing.T) {
+		cluster, logBuf := edited(t, nil)
+		cluster.noAnswer = func(verb, _ string) error {
+			if verb == "patch" && cluster.refused > 0 {
+				return reset
+			}
+			return nil
+		}
+
+		cluster.unchangedBy(func() { require.Error(t, cluster.execute(Options{}, service(9090))) }, service(80))
+
+		assert.Contains(t, logBuf.String(), "connection reset by peer")
+		assert.Contains(t, logBuf.String(), "before any change")
+		assert.NotContains(t, logBuf.String(), "the ownership of "+entryField(service(80), 8080))
+	})
+
+	t.Run("and the object cannot be read", func(t *testing.T) {
+		cluster, logBuf := edited(t, reset)
+		cluster.noAnswer = func(verb, _ string) error {
+			if verb == "get" && cluster.takeovers > 0 {
+				return reset
+			}
+			return nil
+		}
+
+		require.Error(t, cluster.execute(Options{}, service(9090)))
+
+		cluster.assertPorts(service(80), map[string]int64{"http": 8080})
+		assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop: the cluster gave no answer", entryField(service(80), 8080)+" may have changed", byEdit), logBuf.String())
+		assert.NotContains(t, logBuf.String(), "before any change")
+	})
 }
 
 // The check after the takeover gets no answer: that is no refusal.
@@ -569,7 +712,8 @@ func TestExecute_InterruptedDuringTheTakeover(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			logBuf := captureLog(t)
 			cluster := editedShop(t)
-			cluster.client.Dynamic = lostWhenCanceled{cluster.client.Dynamic}
+			// A canceled request loses its answer, while the cluster stores it.
+			cluster.lose(func(ctx context.Context, _ string, _ types.PatchType, _ metav1.PatchOptions) error { return ctx.Err() })
 			arrived := make(chan os.Signal, 1)
 			signal.Notify(arrived, syscall.SIGTERM)
 			defer signal.Stop(arrived)
@@ -870,6 +1014,25 @@ func TestExecute_AnObjectThatWasNotCheckedIsRepairedInItsTurn(t *testing.T) {
 		assert.Contains(t, logBuf.String(), "not on a Friday")
 		assert.NotEmpty(t, logLine(logBuf.String(), "Service/shop: only the ownership", entryField(service(80), 8080)), logBuf.String())
 		assert.Zero(t, tookLines(logBuf), logBuf.String())
+	})
+
+	t.Run("and the answer to its apply is lost", func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := newManagedCluster(t)
+		cluster.applyAs(byCLI, namespace("open"), service(80))
+		cluster.editAs(byEdit, service(80), setPort(8080))
+		cluster.lose(func(_ context.Context, resource string, pt types.PatchType, opts metav1.PatchOptions) error {
+			if resource == "services" && pt == types.ApplyPatchType && len(opts.DryRun) == 0 && cluster.takeovers > 0 {
+				return errors.New("connection reset by peer")
+			}
+			return nil
+		})
+
+		require.Error(t, cluster.execute(Options{}, namespace("closed"), service(9090)))
+
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.NotEmpty(t, logLine(logBuf.String(), tookLine(service(9090), 8080, byEdit), "the value may have changed"), logBuf.String())
+		assert.NotContains(t, logBuf.String(), "no value changed")
 	})
 
 	t.Run("and the object after it stays refused", func(t *testing.T) {
