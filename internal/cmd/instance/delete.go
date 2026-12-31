@@ -508,6 +508,7 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	}
 
 	inv.PruneReportDue = controller.StatusFieldSupport(crd, pruneReportField) == controller.FieldPresent
+	inv.ComparePrune(inventory.ReadNamespaceMarks(ctx, k8sClient, inv.Namespace))
 
 	claims := controllerClaimsOf(inv, crd)
 	if !confirm(claims) {
@@ -541,6 +542,10 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		inv.PruneReportDue = reportDue
 	}
 
+	if inv, err = stillKept(ctx, k8sClient, inv); err != nil {
+		return err
+	}
+
 	announceControllerDelete(inv, claims, instanceLog)
 
 	// Before the delete: the controller reads it when the deletion starts.
@@ -566,7 +571,7 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 		return nil
 	}
 
-	reportOrphaned(inv)
+	reportOrphaned(ctx, k8sClient, inv, instanceLog)
 	return nil
 }
 
@@ -584,9 +589,25 @@ func announceControllerDelete(inv *inventory.Record, claims controllerClaims, in
 	}
 }
 
-// reportOrphaned closes a delete whose resources the controller left running.
-func reportOrphaned(inv *inventory.Record) {
+// reportOrphaned closes a delete whose resources the controller was to leave
+// running. It looks first: the default of the controller can have changed a
+// moment ago, and a controller older than the report does not follow it.
+func reportOrphaned(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record, instanceLog *log.Logger) {
 	entries := len(inv.Inventory.Entries)
+	left := readLeftAfterPrune(ctx, k8sClient, inv, controllerClaims{})
+	if lost := left.gone + len(left.ending); lost > 0 {
+		output.Println(output.FormatCheckmark(fmt.Sprintf(
+			"ModuleInstance deleted: %d of %d tracked resource(s) are gone or going", lost, entries)))
+		left.log(instanceLog)
+		instanceLog.Warn(fmt.Sprintf("the controller was to leave them, because %s. Either they were gone before, "+
+			"or that had changed, or the controller is older than its last report", inv.PruneReason()))
+		return
+	}
+	if len(left.unreadable) > 0 {
+		output.Println(output.FormatCheckmark("ModuleInstance deleted: the controller was to leave its resources running, and opm could not check each of them"))
+		left.log(instanceLog)
+		return
+	}
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"ModuleInstance deleted — %d resource(s) left running", entries)))
 	const otherwise = "Otherwise remove them yourself with 'kubectl delete'."
@@ -611,7 +632,7 @@ func reportOrphaned(inv *inventory.Record) {
 
 // unsettledPrune is said of an instance whose last change the controller has
 // not looked at.
-const unsettledPrune = "the controller has not looked at the last change of the instance yet, so it may delete the tracked resources"
+const unsettledPrune = "the controller has not looked at the last change of the instance or its namespace yet, so it may delete the tracked resources"
 
 // previewControllerDelete is the dry run of a controller-managed delete.
 func previewControllerDelete(inv *inventory.Record, claims controllerClaims, takeover bool, instanceLog *log.Logger) {

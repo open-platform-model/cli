@@ -81,6 +81,10 @@ type Record struct {
 	// CRD does.
 	PruneReportDue bool
 
+	// PruneOutdated says that the namespace no longer has the annotation that
+	// PruneReport was made from. ComparePrune sets it.
+	PruneOutdated bool
+
 	// DataPolicy is the CR's spec.dataPolicy as it is written, empty when the
 	// field is absent. The controller reads it to decide whether a prune or a
 	// deletion removes PersistentVolumeClaims: only "Delete" removes them. The
