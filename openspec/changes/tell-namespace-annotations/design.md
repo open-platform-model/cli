@@ -14,14 +14,14 @@
 ### When the controller has not looked yet
 **Context**: Between a change of the record and the reconcile of it, `status.prune` can be old. `metadata.generation` and `status.observedGeneration` show that.
 **Decision**: The delete then says that the controller may delete the objects, and handles it as a delete that removes them: it waits for the controller to take over, and it reports what is left by reading it. `spec.prune: false` is always a no, so it is believed at once.
-**Rationale**: The careful sentence before something that cannot be undone. A change of the annotation reaches `status.prune` within seconds and changes no generation: that short time is left as it is. `instance diff` and the apply have no careful sentence of that kind, so they take the answer the controller will most likely reach, and a yes when that cannot be told: `--no-prune` is then refused rather than ignored.
+**Rationale**: The careful sentence before something that cannot be undone. A change of the annotation changes no generation, so the delete compares the annotation with the report, and reads both again after the answer to its question. A change of the default of the controller shows nowhere until the controller has reported it: for those seconds the closing lines, which read the cluster, are right and the promise before them can be wrong. `instance diff` and the apply have no careful sentence of that kind, so they take the answer the controller will most likely reach, and a yes when that cannot be told: `--no-prune` is then refused rather than ignored.
 
 ### Warnings, not refusals
 **Decision**: For an app the CLI owns, `opm` names the annotation and goes on.
 **Rationale**: Somebody who types a command has decided. They only have to know.
 
 ### Reading the Namespace
-**Decision**: One `get` of the Namespace, at most once for each command. Any failure gives no warning and no error; the reason goes to the debug log.
+**Decision**: One `get` of the Namespace for each command, and a second one right before a delete that is to leave the resources running. Any failure gives no warning and no error; the reason goes to the debug log.
 **Rationale**: Many users may not read Namespaces, and a warning is no reason to stop. `opm controller install` applies through the same workflow, so it warns as well when its own namespace is suspended.
 
 ### After a suspended apply
@@ -41,7 +41,7 @@ Settled by the agent. `RecordFromCluster`: a record read through the fake cluste
 
 ## Interface sheet
 
-Settled by the agent. No command, flag, exit code or structured output changes. Messages go to standard error.
+Settled by the agent. No command, flag or structured output changes. A delete exits 2, the code of the other refusals, when its answer changed. Messages go to standard error.
 
 ## Libraries
 

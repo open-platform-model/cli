@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"regexp"
@@ -549,4 +550,83 @@ func TestDelete_LooksBeforeItSaysLeftRunning(t *testing.T) {
 	assert.Contains(t, out, "1 of 2 tracked resource(s) are gone")
 	assert.NotContains(t, out, "2 resource(s) left running")
 	assert.NotContains(t, out, "orphaned them")
+}
+
+// Before a delete that may remove the resources, the question also says what
+// happens to the data.
+func TestDelete_MayDeleteNamesTheClaims(t *testing.T) {
+	s := decidedScenario(t, decided{spec: yes(), value: false, from: "Default", unseen: true})
+	out, err := s.confirm(t, "demo", deleteFlags{}, "n\n")
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, lineWith(out, saysTheyMay, "PersistentVolumeClaims and the data on them included"), out)
+}
+
+// Without spec.prune, taking the annotation off is only half of the remedy.
+func TestDelete_RemedyNamesSpecPruneToo(t *testing.T) {
+	s := decidedScenario(t, decided{value: false, from: "Namespace"})
+	out, err := s.confirm(t, "demo", deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+	require.NoError(t, err, out)
+	_, closing, found := strings.Cut(out, "left running")
+	require.True(t, found, out)
+	assertNamesAnnotation(t, closing, opmlabels.AnnotationPrune, "apps")
+	assert.Contains(t, closing, `"prune":true`)
+}
+
+// A report that is gone at the second read, from a controller that has one, is
+// no answer that the resources stay.
+func TestDelete_StopsWhenTheReportIsGone(t *testing.T) {
+	s := newClaimScenario()
+	s.controllerManaged(t, false, dataPolicyDelete)
+	s.installController(t, withPruneReport(t, moduleInstanceCRD(true)))
+	s.changeRecord(t, func(mi *unstructured.Unstructured) { decided{value: false, from: "Default"}.write(t, mi) })
+	in := &onAnswer{answer: strings.NewReader("y\n"), change: func() {
+		s.changeRecord(t, func(mi *unstructured.Unstructured) {
+			unstructured.RemoveNestedField(mi.Object, "status", "prune")
+		})
+	}}
+	err := confirmAndDelete(context.Background(), s.client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+		deleteFlags{Timeout: 5 * time.Second}, in, output.InstanceLogger("demo"))
+	requireExitCode(t, err, opmexit.ExitValidationError)
+	assert.True(t, s.exists(inventory.ModuleInstanceGVR, "demo"))
+}
+
+// After the wait for the controller, an instance that it has not reported on is
+// still one that it has not looked at.
+func TestDelete_StaysUnsettledAfterTheTakeover(t *testing.T) {
+	shortTakeoverPoll(t)
+	s := newClaimScenario()
+	s.controllerManaged(t, false, dataPolicyDelete)
+	s.installController(t, withPruneReport(t, moduleInstanceCRD(true)))
+	s.changeRecord(t, func(mi *unstructured.Unstructured) {
+		decided{}.write(t, mi)
+		mi.SetFinalizers(nil)
+	})
+	reads := 0
+	s.fake.PrependReactor("get", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if reads++; reads == 3 {
+			s.changeRecord(t, func(mi *unstructured.Unstructured) { mi.SetFinalizers([]string{inventory.CleanupFinalizer}) })
+		}
+		return false, nil, nil
+	})
+	out, err := s.confirm(t, "demo", deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "waiting up to")
+	assert.Contains(t, out, saysTheyMay)
+	assert.NotContains(t, out, "left running")
+}
+
+// Resources that cannot be read afterwards are named, and not counted as left.
+func TestDelete_NamesWhatItCouldNotCheck(t *testing.T) {
+	s := decidedScenario(t, decided{value: false, from: "Default"})
+	s.fake.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if s.exists(inventory.ModuleInstanceGVR, "demo") {
+			return false, nil, nil
+		}
+		return true, nil, errors.New("no answer")
+	})
+	out, err := s.confirm(t, "demo", deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "could not check each of them")
+	assert.NotEmpty(t, lineWith(out, "ConfigMap/apps/web", "no answer"), out)
+	assert.NotContains(t, out, "left running")
 }

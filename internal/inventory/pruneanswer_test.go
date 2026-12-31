@@ -105,3 +105,10 @@ func TestRecord_PruneBeforeTheControllerHasLooked(t *testing.T) {
 		})
 	}
 }
+
+// A value that is not allowed keeps the resources, and is not called "false".
+func TestPruneReason_NamesAWrongValueAsOne(t *testing.T) {
+	r := &Record{Namespace: "shop", PruneReport: &PruneReport{From: PruneFromNamespace, Message: "wrong"}}
+	assert.Contains(t, r.PruneReason(), "has a value that is not allowed")
+	assert.NotContains(t, r.PruneReason(), `"false"`)
+}

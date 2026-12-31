@@ -79,7 +79,9 @@ PersistentVolumeClaims unless that field of the instance is Delete; a
 controller without the field deletes them. The confirmation prompt says which
 holds: it reads both answers from the instance, and from the
 ModuleInstance CRD whether the controller has the field. --delete-data does not
-change what the controller does.
+change what the controller does. When the resources were to stay and that
+changes before the delete, for example while the prompt is open, the command
+deletes nothing and exits 2.
 
 An instance that the CLI applies is deleted whatever the annotations of its
 namespace say. When opmodel.dev/suspend suspends the namespace, or
