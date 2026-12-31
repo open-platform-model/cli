@@ -184,10 +184,11 @@ To upgrade, install the new version over the old one. These versions need a look
 
 **A command warns and goes on.** For an app that `opm` applies itself, `apply` and `delete` name an annotation that speaks against them, and do what they did before. The warnings go to standard error, and the exit codes and the JSON and YAML output are the same. A user who may not read the namespace gets no warning.
 
-**For an app of the controller, `opm` says what the controller says.** `opm instance delete`, `opm instance diff` and `apply` read `status.prune` and name what decided. With an older controller they read `spec.prune`, as before. Check your scripts for three things:
+**For an app of the controller, `opm` says what the controller says.** `opm instance delete`, `opm instance diff` and `apply` read `status.prune` and name what decided. With an older controller they read `spec.prune`, as before. Check your scripts for four things:
 
 - `apply --no-prune` exits 2 when the annotation or the default of the controller says to delete, and not only when `spec.prune` is true. It is accepted when the annotation keeps the objects.
 - An `apply` that renders nothing needs `--force` in the same cases.
+- `opm instance delete` exits 2 and deletes nothing when the objects were to stay and that changed while the command ran, for example because somebody changed the annotation. Run it again.
 - The messages of a delete changed. They name the annotation or the default, and `spec.prune: false` is now called "false" and not "not set".
 
 An `apply` to an app of the controller in a suspended namespace writes the change, waits, and exits 1, as it does for `spec.suspend: true`. It now says why before it waits.
