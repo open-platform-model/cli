@@ -837,6 +837,15 @@ func (c *managedCluster) writeInBetween(attempt int) {
 	})
 }
 
+// withProtocol renders the protocol too, so that opm holds all that kubectl edit
+// holds of the port.
+func withProtocol(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	for _, p := range portsOf(obj) {
+		p.(map[string]any)["protocol"] = "TCP"
+	}
+	return obj
+}
+
 func TestExecute_AWriteBeforeTheTakeover(t *testing.T) {
 	withReleasedCLIVersion(t)
 
@@ -862,6 +871,44 @@ func TestExecute_AWriteBeforeTheTakeover(t *testing.T) {
 		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
 		assert.Equal(t, "1", cluster.stands(service(9090)).GetAnnotations()["seen"], "the other write stays")
 		assert.Equal(t, 1, tookLines(logBuf), logBuf.String())
+	})
+
+	// opm holds the port together with kubectl, so what opm holds is the same
+	// before and after the takeover.
+	shared := func(t *testing.T) (*managedCluster, *bytes.Buffer) {
+		cluster, logBuf := edited(t)
+		cluster.applyAs(byCLI, withProtocol(service(8080)))
+		cluster.beforeTakeover = func(attempt int) {
+			if attempt == 1 {
+				cluster.writeInBetween(attempt)
+			}
+		}
+		return cluster, logBuf
+	}
+
+	t.Run("and opm shares the port already", func(t *testing.T) {
+		cluster, logBuf := shared(t)
+
+		require.NoError(t, cluster.execute(Options{}, withProtocol(service(9090))), logBuf.String())
+
+		assert.Equal(t, 2, cluster.takeovers)
+		cluster.assertPorts(service(9090), map[string]int64{"http": 9090})
+		assert.Equal(t, 1, tookLines(logBuf), logBuf.String())
+	})
+
+	t.Run("opm shares the port already, and the answer is lost", func(t *testing.T) {
+		cluster, logBuf := shared(t)
+		cluster.lose(func(_ context.Context, _ string, pt types.PatchType, _ metav1.PatchOptions) error {
+			if pt == types.MergePatchType {
+				return errors.New("connection reset by peer")
+			}
+			return nil
+		})
+
+		require.Error(t, cluster.execute(Options{}, withProtocol(service(9090))))
+
+		assert.NotEmpty(t, logLine(logBuf.String(), entryField(service(80), 8080)+" may have changed"), logBuf.String())
+		assert.NotContains(t, logBuf.String(), "only the ownership")
 	})
 
 	t.Run("that took the port out of the way", func(t *testing.T) {

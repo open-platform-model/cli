@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 
-	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -251,7 +251,9 @@ const (
 )
 
 // takeoverStored reads whether the cluster stored move although its answer was
-// lost: then the manager of the apply holds what move gives it.
+// lost: then the manager of the apply and those that move takes from hold what
+// move leaves them. The first alone proves nothing: it may have shared the
+// entry before.
 func takeoverStored(ctx context.Context, client *Client, rendered *unstructured.Unstructured, move fieldowner.Takeover) storedAnswer {
 	var sent metav1.PartialObjectMetadata
 	if err := json.Unmarshal(move.Patch, &sent); err != nil {
@@ -266,28 +268,41 @@ func takeoverStored(ctx context.Context, client *Client, rendered *unstructured.
 	case live.GetResourceVersion() == sent.ResourceVersion:
 		return storedNo
 	}
-	want, have := appliedFields(sent.ManagedFields), appliedFields(live.GetManagedFields())
-	if want != nil && equality.Semantic.DeepEqual(want, have) {
-		return storedYes
+	managers := []string{fieldManagerName}
+	for _, f := range move.Fields {
+		managers = append(managers, f.Manager)
 	}
-	return storedUnknown
+	for _, manager := range managers {
+		want, sentOK := entriesOf(sent.ManagedFields, manager)
+		have, liveOK := entriesOf(live.GetManagedFields(), manager)
+		if !sentOK || !liveOK || !reflect.DeepEqual(want, have) {
+			return storedUnknown
+		}
+	}
+	return storedYes
 }
 
-// appliedFields is what the server-side apply of this program holds, nil when
-// that is nothing or cannot be read.
-func appliedFields(managed []metav1.ManagedFieldsEntry) map[string]any {
+// heldEntry is one entry of the managed fields of an object.
+type heldEntry struct {
+	operation   metav1.ManagedFieldsOperationType
+	subresource string
+	fields      map[string]any
+}
+
+// entriesOf is the entries of manager. ok is false when one cannot be read.
+func entriesOf(managed []metav1.ManagedFieldsEntry, manager string) (held []heldEntry, ok bool) {
 	for i := range managed {
 		e := &managed[i]
-		if e.Manager != fieldManagerName || e.Operation != metav1.ManagedFieldsOperationApply || e.Subresource != "" || e.FieldsV1 == nil {
+		if e.Manager != manager {
 			continue
 		}
-		var fields map[string]any
-		if err := json.Unmarshal(e.FieldsV1.GetRawBytes(), &fields); err != nil {
-			return nil
+		h := heldEntry{operation: e.Operation, subresource: e.Subresource}
+		if e.FieldsV1 == nil || json.Unmarshal(e.FieldsV1.GetRawBytes(), &h.fields) != nil {
+			return nil, false
 		}
-		return fields
+		held = append(held, h)
 	}
-	return nil
+	return held, true
 }
 
 // checkAgain is preflightOne with a failed discovery as its error.
