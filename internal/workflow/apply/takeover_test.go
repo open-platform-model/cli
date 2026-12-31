@@ -627,6 +627,12 @@ func TestExecute_ARefusalNamesTheOtherProgram(t *testing.T) {
 			ports := shop("v1", "Service", map[string]any{"ports": []any{map[string]any{"name": "http", "port": int64(8080)}}})
 			c.applyAs(byOther, ports)
 		},
+		"it holds only a detail of the port that kubectl changed": func(c *managedCluster) {
+			c.editAs(byEdit, service(80), setPort(8080))
+			c.editAs(byOther, service(80), func(live *unstructured.Unstructured) {
+				portsOf(live)[0].(map[string]any)["appProtocol"] = "kubernetes.io/h2c"
+			})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logBuf := captureLog(t)
