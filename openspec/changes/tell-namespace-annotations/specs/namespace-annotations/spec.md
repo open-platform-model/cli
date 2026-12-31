@@ -48,6 +48,22 @@ When a controller-owned instance has no `status.prune` and the installed `Module
 - **WHEN** `opm instance delete` asks its question
 - **THEN** it SHALL say that the controller may delete the tracked resources
 
+### Requirement: A changed annotation is told before the controller reports it
+When the Namespace can be read and its `opmodel.dev/prune` no longer matches `status.prune`, `opm instance delete` SHALL treat it as a change that the controller has not seen, unless `spec.prune` is `false`.
+
+#### Scenario: Annotation set a moment ago
+- **GIVEN** `status.prune.value: false` with `from: Default`, and a namespace with `opmodel.dev/prune: "true"`
+- **WHEN** `opm instance delete` asks its question
+- **THEN** it SHALL say that the controller may delete the tracked resources
+
+### Requirement: A delete that was to keep the resources stops when that changes
+Before `opm instance delete` deletes a controller-owned instance whose resources were to stay, it SHALL read the instance and its Namespace again. When the controller may delete the resources now, it SHALL delete nothing, say so, and exit with code 2.
+
+#### Scenario: Annotation changed while the question was open
+- **GIVEN** a question that says that the controller leaves the tracked resources running
+- **WHEN** the namespace gets `opmodel.dev/prune: "true"`, and then the answer is yes
+- **THEN** the instance SHALL stay, and the command SHALL exit with code 2
+
 ### Requirement: Diff and apply take the answer the controller will reach
 While the controller has not looked at the last change, `opm instance diff` and an apply SHALL take the answer that it will most likely reach: no while the annotation says no, else yes when `spec.prune` is true, else the reported value, and yes when what decided it is gone.
 

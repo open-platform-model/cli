@@ -24,9 +24,25 @@ type PruneReport struct {
 	Message string
 }
 
+// ComparePrune holds the report against the annotations that the namespace has
+// now. The controller reports a changed annotation a moment later, and the
+// generation of the instance does not show it. Marks that could not be read
+// change nothing.
+func (r *Record) ComparePrune(marks NamespaceMarks) {
+	if r.PruneReport == nil || marks.Namespace == "" {
+		return
+	}
+	switch {
+	case !marks.Prune.Set:
+		r.PruneOutdated = r.PruneReport.From == PruneFromNamespace
+	default:
+		r.PruneOutdated = r.PruneReport.Value != marks.Prune.Value
+	}
+}
+
 // PruneUnsettled reports that the controller has not looked at the last change
-// of the instance, or not at the instance at all, so that what counts now is
-// not known. A spec.prune that says no counts at once.
+// of the instance or of its namespace, or not at the instance at all, so that
+// what counts now is not known. A spec.prune that says no counts at once.
 func (r *Record) PruneUnsettled() bool {
 	if r.specKeeps() {
 		return false
@@ -34,7 +50,7 @@ func (r *Record) PruneUnsettled() bool {
 	if r.PruneReport == nil {
 		return r.PruneReportDue
 	}
-	return r.ObservedGeneration < r.Generation
+	return r.PruneOutdated || r.ObservedGeneration < r.Generation
 }
 
 // MayPrune reports whether a delete can remove the objects of the instance:

@@ -15,6 +15,13 @@ Whether the controller removes the workloads is governed by the answer of the ca
 - **WHEN** `opm instance delete` removes a controller-owned instance with `spec.prune: true` whose namespace has `opmodel.dev/prune: "false"`
 - **THEN** the remedy SHALL be the annotation, and not `spec.prune`
 
+#### Scenario: The resources are gone all the same
+
+- **GIVEN** a delete that was to leave the resources running
+- **WHEN** the ModuleInstance is gone and a tracked resource is gone or being deleted
+- **THEN** the CLI SHALL say how many are gone or going
+- **AND** SHALL NOT say that they were left running
+
 ### Requirement: A thin-editor apply refuses what the flags forbid
 
 For a controller-owned instance whose objects the controller deletes, `opm instance apply` and `opm module apply` SHALL, before the spec is written and on a dry run, refuse `--no-prune` with exit code 2 and name what decided, and refuse a render of nothing over a non-empty inventory without `--force`. Every apply flag SHALL be honoured, refused or warned about; `--platform` SHALL draw a warning that the controller renders with the Platform of the cluster.

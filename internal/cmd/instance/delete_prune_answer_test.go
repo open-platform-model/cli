@@ -14,7 +14,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 
@@ -463,4 +465,88 @@ func TestDelete_WarnsOfAWrongValueThatDidNotDecide(t *testing.T) {
 	require.NoError(t, err, out)
 	assert.NotEmpty(t, lineWith(out, "WARN", "the value is not allowed"), out)
 	assert.Contains(t, out, "spec.prune is false")
+}
+
+// onAnswer runs change when the delete reads the answer to its question.
+type onAnswer struct {
+	change func()
+	answer io.Reader
+}
+
+func (a *onAnswer) Read(p []byte) (int, error) {
+	if a.change != nil {
+		a.change()
+		a.change = nil
+	}
+	return a.answer.Read(p)
+}
+
+// What the user agreed to is that the resources stay. When that changes while
+// the question is open, nothing is deleted.
+func TestDelete_StopsWhenTheAnswerChangesDuringTheQuestion(t *testing.T) {
+	keeps := decided{value: false, from: "Default"}
+	for name, change := range map[string]func(*testing.T, *claimScenario){
+		"the annotation, not reported yet": func(t *testing.T, s *claimScenario) {
+			s.annotateNamespace(t, "apps", map[string]string{opmlabels.AnnotationPrune: "true"})
+		},
+		"the report": func(t *testing.T, s *claimScenario) {
+			s.changeRecord(t, func(mi *unstructured.Unstructured) { decided{value: true, from: "Default"}.write(t, mi) })
+		},
+		"spec.prune": func(t *testing.T, s *claimScenario) {
+			s.changeRecord(t, func(mi *unstructured.Unstructured) {
+				decided{spec: yes(), value: false, from: "Default", unseen: true}.write(t, mi)
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := decidedScenario(t, keeps)
+			in := &onAnswer{change: func() { change(t, s) }, answer: strings.NewReader("y\n")}
+			var err error
+			out := captureOutput(t, func() {
+				err = confirmAndDelete(context.Background(), s.client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
+					deleteFlags{Timeout: 5 * time.Second}, in, output.InstanceLogger("demo"))
+			})
+			assert.Contains(t, out, saysTheyStay)
+			requireExitCode(t, err, opmexit.ExitValidationError)
+			assert.Contains(t, err.Error(), "Nothing was deleted")
+			assert.True(t, s.exists(inventory.ModuleInstanceGVR, "demo"))
+		})
+	}
+}
+
+// The controller reports a changed annotation a moment later. Until then the
+// report is not believed when the annotation of now says something else.
+func TestDelete_HoldsTheReportAgainstTheNamespace(t *testing.T) {
+	for name, tc := range map[string]struct {
+		d           decided
+		annotations map[string]string
+		want        string
+	}{
+		"set to true a moment ago": {decided{value: false, from: "Default"}, map[string]string{opmlabels.AnnotationPrune: "true"}, saysTheyMay},
+		"taken off a moment ago":   {decided{spec: yes(), value: false, from: "Namespace"}, nil, saysTheyMay},
+		"set to false":             {decided{spec: yes(), value: true, from: "Spec"}, map[string]string{opmlabels.AnnotationPrune: "false"}, saysTheyMay},
+		"as reported":              {decided{value: false, from: "Namespace"}, map[string]string{opmlabels.AnnotationPrune: "false"}, saysTheyStay},
+		"spec.prune says no":       {decided{spec: no(), value: false, from: "Spec"}, map[string]string{opmlabels.AnnotationPrune: "true"}, saysTheyStay},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := decidedScenario(t, tc.d)
+			s.annotateNamespace(t, "apps", tc.annotations)
+			out, err := s.confirm(t, "demo", deleteFlags{}, "n\n")
+			require.NoError(t, err, out)
+			assert.Contains(t, out, tc.want)
+		})
+	}
+}
+
+// "left running" is said only of resources that are there.
+func TestDelete_LooksBeforeItSaysLeftRunning(t *testing.T) {
+	s := decidedScenario(t, decided{value: false, from: "Default"})
+	s.fake.PrependReactor("delete", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return false, nil, s.fake.Tracker().Delete(configMapGVR, "apps", "web")
+	})
+	out, err := s.confirm(t, "demo", deleteFlags{SkipConfirm: true, Timeout: 5 * time.Second}, "")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "1 of 2 tracked resource(s) are gone")
+	assert.NotContains(t, out, "2 resource(s) left running")
+	assert.NotContains(t, out, "orphaned them")
 }
