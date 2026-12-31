@@ -603,7 +603,8 @@ func TestDelete_StaysUnsettledAfterTheTakeover(t *testing.T) {
 	})
 	reads := 0
 	s.fake.PrependReactor("get", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
-		if reads++; reads == 3 {
+		reads++
+		if reads == 3 {
 			s.changeRecord(t, func(mi *unstructured.Unstructured) { mi.SetFinalizers([]string{inventory.CleanupFinalizer}) })
 		}
 		return false, nil, nil
