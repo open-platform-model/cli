@@ -82,6 +82,9 @@ type DiffError struct {
 	Namespace string
 	Name      string
 	Err       error
+
+	// Object is the rendered object, in DiffResult.Partial.
+	Object *unstructured.Unstructured
 }
 
 func (e *DiffError) Error() string {
@@ -407,6 +410,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 					Name:      name,
 					Namespace: ns,
 					State:     ResourceAdded,
+					Object:    res,
 				})
 				result.Added++
 				continue
@@ -513,7 +517,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 			diff, err = comparer.Compare(after, before)
 			return diff, nil, err
 		}
-		partial := &DiffError{Kind: rendered.GetKind(), Namespace: rendered.GetNamespace(), Name: rendered.GetName(), Err: dryErr}
+		partial := &DiffError{Kind: rendered.GetKind(), Namespace: rendered.GetNamespace(), Name: rendered.GetName(), Err: dryErr, Object: rendered}
 		switch DryRunVerdictOf(ctx, client, rendered, dryErr) {
 		case DryRunRefused:
 			refused = dryErr
