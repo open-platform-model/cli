@@ -3,8 +3,11 @@ package apply
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/charmbracelet/log"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -14,6 +17,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
 
 // newNamespacesOf names the namespace --create-namespace creates.
@@ -26,6 +30,8 @@ func newNamespacesOf(create bool, namespace string) []string {
 
 // preflight stops the apply before the first write when the API server would
 // refuse one of resources, and names each refused object as the apply does.
+// Where kubectl or the controller owns what makes it refuse, it takes that
+// over instead, which changes no value.
 // It returns the finished tasks the apply replaces, whose refusal a new
 // object answers, and the unchanged tasks it leaves as they are.
 func preflight(ctx context.Context, req Request, resources []*unstructured.Unstructured, newNamespaces, identities []string,
@@ -47,6 +53,20 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	if len(refused.Errors) == 0 {
 		return replace, unchanged, nil
 	}
+	taken, stopped := takeOver(ctx, req.K8sClient, refused)
+	if len(refused.Errors) == 0 && !stopped {
+		for _, t := range taken {
+			logLines(req.Log.Info, t.TookLines())
+		}
+		return replace, unchanged, nil
+	}
+	for _, t := range taken {
+		logLines(req.Log.Warn, t.OwnershipLines())
+		nothingChanged = false
+	}
+	if stopped {
+		return nil, nil, interrupted(req.Log, "nothing was applied")
+	}
 	if refused.OnlyUnanswered() {
 		return nil, nil, noAnswer(req.Log, refused, sent, nothingChanged)
 	}
@@ -55,6 +75,37 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
+}
+
+// takeOver is TakeOverRefused that SIGINT and SIGTERM stop between two objects
+// instead of killing the process, so that each takeover is named. A second
+// signal kills it.
+func takeOver(ctx context.Context, client *kubernetes.Client, refused *kubernetes.ApplyResult) (taken []kubernetes.TakenOver, stopped bool) {
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	context.AfterFunc(ctx, stopSignals)
+	taken = kubernetes.TakeOverRefused(ctx, client, refused)
+	return taken, ctx.Err() != nil
+}
+
+// previewTakeOver says in a dry run what the preflight of the apply takes over,
+// and counts the objects it does that for as applied.
+func previewTakeOver(ctx context.Context, client *kubernetes.Client, result *kubernetes.ApplyResult, instanceLog *log.Logger) {
+	plan, ok := kubernetes.PlanTakeOver(ctx, client, result, opmlabels.ManagedByCLI)
+	if !ok {
+		return
+	}
+	for _, t := range plan {
+		logLines(instanceLog.Info, t.WouldTakeLines())
+	}
+	result.Applied += len(plan)
+	result.Errors = nil
+}
+
+func logLines(say func(any, ...any), lines []string) {
+	for _, line := range lines {
+		say(line)
+	}
 }
 
 // noAnswer is the failure of a check that got no answer about some objects:

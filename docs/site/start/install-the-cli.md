@@ -178,6 +178,14 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.6.1
+
+**`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes only from `kubectl` and from the OPM controller, and only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
+
+**Check what you changed with `kubectl` on purpose:** a port, a variable, the source of a volume, a mount or the kind of a probe. Put it into the values of the instance or into the module before the next apply. A volume matters most. If you moved it to a PersistentVolumeClaim by hand, the app starts on the volume of the module again. The claim is not deleted, but the app does not see its data. To see what the next apply takes back, run `opm instance diff` or `opm instance apply --dry-run`. Such a dry run now exits 0, where it exited 1 before.
+
+**What another program holds is not taken.** This is also so when that program set only a detail of the port, such as its host port. Then `apply` stops as before, and the message names the program and the field. To give a port back to OPM, change it once with `kubectl edit`; the next `apply` takes it from there.
+
 ### 1.6.0
 
 **`opm module init` now makes a module on catalog 5.** If your cluster has a `Platform`, it must have `opmodel.dev/catalogs/opm@v5` before you apply such a module. To add it, use `opm` and the controller 1.5.0 or newer and read [Move to catalog 5](/docs/authoring/move-to-catalog-5/). When a `Platform` does not have the catalog major that a module uses, `opm` refuses the module and prints a hint with the command that adds it. A cluster without a `Platform` needs nothing: each module brings its own catalog. An existing `Platform` does not change at an upgrade. To stay on catalog 4, name the older template: `opm module init <module-path> standard@v1`. Your existing modules do not change.
