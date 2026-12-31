@@ -86,13 +86,18 @@ When at least one refused object cannot be repaired by a takeover, or the cluste
 
 ### Requirement: A refusal names the other program that owns the entry
 
-When the entry in the way is owned by a program other than `kubectl` and OPM, the apply SHALL stay refused, and SHALL print in addition to the refusal the object, the program and the field.
+When the entry in the way, or a field in it, is owned by a program other than `kubectl` and OPM, the apply SHALL stay refused, and SHALL print in addition to the refusal the object, the program and the field.
 
 #### Scenario: Another program changed the port
 
 - **WHEN** `some-ui` owns port 8080 named `http`, and the instance is applied with port 9090
 - **THEN** the apply exits 1 and changes nothing
 - **AND** the output names `some-ui` and `.spec.ports[port=8080,protocol="TCP"]`
+
+#### Scenario: Another program set a detail of the port
+
+- **WHEN** `kubectl` changed the port, and `some-ui` set the host port or the application protocol of that entry
+- **THEN** the apply exits 1, takes nothing and names `some-ui` and the field
 
 #### Scenario: Another program changed the port of a Service with a fixed node port
 
