@@ -18,7 +18,7 @@ import (
 // to the cluster or call this package's Apply or ApplyOne, as "<file relative
 // to the repo root>:<function>". Every object of an instance is applied
 // through Apply, which the apply workflow (Execute) calls only after the
-// ownership guard (inventory.Guard) allowed it; Apply (in applyStage) and
+// ownership guard (inventory.Guard) allowed it; Apply (in applyInTurn) and
 // ApplyOne send through applyOne. Each other entry is a named exception:
 //
 //   - internal/inventory/store.go: the ModuleInstance record, which is the
@@ -33,8 +33,13 @@ import (
 //     ModuleInstance record during uninstall.
 //   - internal/kubernetes/transitions.go: what an apply does on the object it
 //     is about to apply, which the guard allowed with it.
+//   - internal/kubernetes/takeover.go: the ownership of a field that makes
+//     the API server refuse the apply of an object, which the guard allowed.
+//     It changes no value.
 //   - internal/kubernetes/preflight.go:DryRunApply: a server-side dry run,
 //     which stores nothing.
+//   - internal/kubernetes/kubetest/serverside.go: the API server of a test,
+//     which writes to the fake cluster in memory. Only tests import it.
 //   - internal/workflow/apply/keptidentity.go:relabelOne: the identity label
 //     of an object the record keeps, after the delete verdict allowed it.
 var allowedApplySites = []string{
@@ -44,9 +49,13 @@ var allowedApplySites = []string{
 	"internal/inventory/claim.go:ReleaseClaim",
 	"internal/inventory/store.go:ssaApplyReturning",
 	"internal/kubernetes/apply.go:ApplyOne",
+	"internal/kubernetes/apply.go:applyInTurn",
 	"internal/kubernetes/apply.go:applyOne",
-	"internal/kubernetes/apply.go:applyStage",
+	"internal/kubernetes/kubetest/serverside.go:Annotated",
+	"internal/kubernetes/kubetest/serverside.go:ServerSideApply",
+	"internal/kubernetes/kubetest/serverside.go:applied",
 	"internal/kubernetes/preflight.go:DryRunApply",
+	"internal/kubernetes/takeover.go:takeOver",
 	"internal/kubernetes/transitions.go:mergePatch",
 	"internal/kubernetes/transitions.go:transition",
 	"internal/workflow/apply/apply.go:Execute",

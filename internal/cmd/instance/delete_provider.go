@@ -81,8 +81,15 @@ func deleteCLIOwned(ctx context.Context, client *kubernetes.Client, rsf *cmdutil
 			names = append(names, c.GetName())
 		}
 		if flags.DryRun {
-			for _, name := range names {
-				instanceLog.Info(fmt.Sprintf("would delete TransformerRegistration %q", name))
+			for _, c := range use.Claims {
+				switch stays := workflowapply.JudgeClaim(inv, c); {
+				case stays == nil:
+					instanceLog.Info(fmt.Sprintf("would delete TransformerRegistration %q", c.GetName()))
+				case stays.Marked:
+					logMarkedClaim(stays.Name, instanceLog)
+				default:
+					left = append(left, *stays)
+				}
 			}
 		} else {
 			removed, stays, err := workflowapply.ReleaseClaims(ctx, client, inv, use.Claims, flags.ForceProvider)
@@ -117,6 +124,10 @@ func deleteCLIOwned(ctx context.Context, client *kubernetes.Client, rsf *cmdutil
 	return err
 }
 
+func logMarkedClaim(name string, instanceLog *log.Logger) {
+	instanceLog.Info(output.FormatResourceLine(inventory.KindTransformerRegistration, "", name, output.StatusKept), "reason", kubernetes.MarkedReason)
+}
+
 func isHandledClaim(e k8sinventory.Entry, names []string) bool {
 	return inventory.IsRegistration(e.Group, e.Kind) && slices.Contains(names, e.Name)
 }
@@ -128,6 +139,8 @@ func reportLeftClaims(left []workflowapply.LeftClaim, instanceLog *log.Logger) {
 		case l.NotOwned != "":
 			instanceLog.Warn("TransformerRegistration stays", "name", l.Name, "reason", l.NotOwned)
 			continue
+		case l.Marked:
+			logMarkedClaim(l.Name, instanceLog)
 		case l.Err != nil:
 			instanceLog.Warn("TransformerRegistration stays", "name", l.Name, "error", l.Err)
 		case len(l.Users) > 0:

@@ -178,9 +178,9 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
-### 1.7.0
+### 1.8.0
 
-**`opm` knows the two annotations of a namespace.** With controller 1.7.0, `opmodel.dev/suspend` holds all apps of a namespace, and `opmodel.dev/prune` decides whether their objects are deleted. See [Suspend or protect a namespace](/docs/operating/suspend-or-protect-a-namespace/). Use `opm` 1.7.0 for every person and every script before somebody sets `opmodel.dev/prune: "true"` or gives the controller `--default-prune`: before a delete, `opm` 1.6 says that the objects stay, and the controller deletes them.
+**`opm` knows the two annotations of a namespace.** With controller 1.8.0, `opmodel.dev/suspend` holds all apps of a namespace, and `opmodel.dev/prune` decides whether their objects are deleted. See [Suspend or protect a namespace](/docs/operating/suspend-or-protect-a-namespace/). Use `opm` 1.8.0 for every person and every script before somebody sets `opmodel.dev/prune: "true"` or gives the controller `--default-prune`: before a delete, `opm` 1.7.0 and older say that the objects stay, and the controller deletes them.
 
 **A command warns and goes on.** For an app that `opm` applies itself, `apply` and `delete` name an annotation that speaks against them, and do what they did before. The warnings go to standard error, and the exit codes and the JSON and YAML output are the same. A user who may not read the namespace gets no warning.
 
@@ -192,6 +192,26 @@ To upgrade, install the new version over the old one. These versions need a look
 - The messages of a delete changed. They name the annotation or the default, and `spec.prune: false` is now called "false" and not "not set".
 
 An `apply` to an app of the controller in a suspended namespace writes the change, waits, and exits 1, as it does for `spec.suspend: true`. It now says why before it waits.
+
+### 1.7.0
+
+**You can mark an object to stay.** With the annotation `opmodel.dev/keep=true`, OPM does not delete an object when you delete its instance or when a new version no longer has it. Read [Mark an object to stay](/docs/diagnostics/kept-volume-claims/#mark-an-object-to-stay). Upgrade the controller too: an older controller, and an older `opm`, deletes a marked object without a word. If you go back to an older `opm`, the mark protects nothing there.
+
+**The question before a delete names disks that go along.** Kubernetes deletes a disk claim when the object it belongs to is deleted, such as the database of an operator. `opm instance delete` now names such a claim and the command that keeps it. With `--yes` and `--dry-run` it prints the same lines as warnings, so a script that fails on a `WARN` line can stop now. The delete needs one more right to know this: `list` on `persistentvolumeclaims`. Without it, it says so and goes on.
+
+Check scripts that read the output of `opm`:
+
+- The question of `opm instance delete` says "the PersistentVolumeClaims it tracks are kept". Before, it said "PersistentVolumeClaims are kept".
+- A claim that the instance tracks, and that goes because its owner is deleted, is listed as `- deleted`. Before, it was listed as `= kept`, although Kubernetes deleted it.
+- The last line of `opm controller uninstall` counts marked objects apart when there are any, for example `1 kept`.
+
+### 1.6.1
+
+**`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes only from `kubectl` and from the OPM controller, and only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
+
+**Check what you changed with `kubectl` on purpose:** a port, a variable, the source of a volume, a mount or the kind of a probe. Put it into the values of the instance or into the module before the next apply. A volume matters most. If you moved it to a PersistentVolumeClaim by hand, the next apply starts the app on the volume of the module again. The claim is not deleted, but the app does not see its data. One case is safe: a `StatefulSet` whose module brings its own claim. While the claim that you set by hand exists, `apply` and `diff` refuse such a change with exit code 2, and nothing changes. To see what the next apply takes back, run `opm instance diff` or `opm instance apply --dry-run`. Such a dry run now exits 0, where it exited 1 before.
+
+**What another program holds is not taken.** This is also so when that program set only a detail of the port, such as its host port. Then `apply` stops as before, and the message names the program and the field. To give a port back to OPM, change it once with `kubectl edit`; the next `apply` takes it from there.
 
 ### 1.6.0
 

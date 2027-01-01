@@ -51,9 +51,11 @@ exit code 2 and writes nothing. No flag lifts the refusal.
 
 Before the first write, apply sends every object to the cluster as a
 server-side dry run. When the cluster refuses one, apply stops with exit code 1
-and writes nothing. A finished one-time task (Job) of the instance that changed
-is deleted and created again, so it runs again; a task that still runs is never
-touched, and the apply stops.
+and writes nothing. When all that is in the way is a list entry that kubectl or
+the controller changed, such as a port, apply takes it back, names it and goes
+on. A finished one-time task (Job) of the instance that changed is deleted and
+created again, so it runs again; a task that still runs is never touched, and
+the apply stops.
 
 Pruning keeps PersistentVolumeClaims: a claim the module no longer renders
 stays in the cluster and in the inventory, is listed with the status "kept",
@@ -63,6 +65,10 @@ controller-managed instance the controller decides what is pruned: a controller
 that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
+
+Pruning also keeps an object with the annotation opmodel.dev/keep=true, a
+PersistentVolumeClaim also with --delete-data. It is listed with the status
+"kept" and leaves the inventory, unless --no-prune is set.
 
 The annotations of the namespace change nothing for an instance that the CLI
 applies. Apply warns when opmodel.dev/suspend suspends the namespace, and before

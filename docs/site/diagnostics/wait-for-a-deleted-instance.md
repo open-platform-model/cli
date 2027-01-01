@@ -28,11 +28,14 @@ The command waits for each resource whose delete the API server accepted in this
 - its read returns NotFound, or
 - another object, with another UID, has its name. The resource that the run deleted no longer exists then.
 
-The command does not wait for a resource that it did not delete:
+It also waits for a PersistentVolumeClaim of the instance that goes because its owner was deleted.
+
+The command does not wait for a resource that stays or was gone before:
 
 | Resource | Why it is not waited for |
 | --- | --- |
 | A kept PersistentVolumeClaim | It is not deleted without `--delete-data`. See [Kept PersistentVolumeClaims](/docs/diagnostics/kept-volume-claims/). |
+| A resource that is marked to stay | It is not deleted. See [Mark an object to stay](/docs/diagnostics/kept-volume-claims/#mark-an-object-to-stay). |
 | A resource listed as `left behind` | It is a CustomResourceDefinition or a Namespace, or it no longer belongs to the instance. |
 | A resource that was already gone | No delete was sent. |
 

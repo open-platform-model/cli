@@ -60,7 +60,7 @@ func TestDeleteProvider_AClaimOfTheEarlierIdentityIsRemoved(t *testing.T) {
 
 		captureOutput(t, func() {
 			require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-				inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+				inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 		})
 
 		deleted := false

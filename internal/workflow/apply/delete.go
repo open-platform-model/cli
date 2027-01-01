@@ -71,7 +71,7 @@ func (e *RecordDeleteError) Unwrap() error { return e.Err }
 
 // logDeleteResult prints one line for each object a delete left behind, kept
 // or failed on.
-func logDeleteResult(ctx context.Context, deleteResult *kubernetes.DeleteResult, namer *inventory.OwnerNamer, instanceLog *log.Logger) {
+func logDeleteResult(ctx context.Context, deleteResult *kubernetes.DeleteResult, namer *inventory.OwnerNamer, dryRun bool, instanceLog *log.Logger) {
 	for _, lb := range deleteResult.LeftBehind {
 		instanceLog.Warn(output.FormatResourceLine(lb.Kind, lb.Namespace, lb.Name, output.StatusLeftBehind), "reason", namer.Name(ctx, lb.Reason))
 	}
@@ -79,6 +79,20 @@ func logDeleteResult(ctx context.Context, deleteResult *kubernetes.DeleteResult,
 	// Kept on purpose, so an informational line and never a warning.
 	for _, k := range deleteResult.Kept {
 		instanceLog.Info(output.FormatResourceLine(k.Kind, k.Namespace, k.Name, output.StatusKept))
+	}
+
+	for i := range deleteResult.Marked {
+		m := &deleteResult.Marked[i]
+		instanceLog.Info(output.FormatResourceLine(m.Kind, m.Namespace, m.Name, output.StatusKept))
+	}
+
+	for i := range deleteResult.WithOwner {
+		c := &deleteResult.WithOwner[i]
+		status := output.StatusDeleted
+		if dryRun {
+			status = output.StatusWouldDelete
+		}
+		instanceLog.Info(output.FormatResourceLine(c.Kind, c.Namespace, c.Name, status), "reason", c.Reason)
 	}
 
 	if len(deleteResult.Errors) > 0 {
@@ -128,7 +142,7 @@ func DeleteRecorded(ctx context.Context, req DeleteRequest) (*kubernetes.DeleteR
 		return nil, err
 	}
 
-	logDeleteResult(ctx, deleteResult, inventory.NewOwnerNamer(req.Client, req.Namespace), instanceLog)
+	logDeleteResult(ctx, deleteResult, inventory.NewOwnerNamer(req.Client, req.Namespace), req.DryRun, instanceLog)
 
 	// The wait of --wait comes after every line above, so that it is the
 	// last thing on screen while the command is silent. A dry run sent no

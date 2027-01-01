@@ -68,7 +68,8 @@ func newClaimScenario() *claimScenario {
 		}}},
 	}}
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			claimGVR: "PersistentVolumeClaimList"},
 		cm.DeepCopy(), claim.DeepCopy(), mi.DeepCopy())
 	return &claimScenario{
 		fake:   fake,
@@ -179,7 +180,7 @@ func TestExecuteInstanceDelete_DryRunReportsKeptClaims(t *testing.T) {
 // The prompt names every claim --delete-data deletes and says the data goes;
 // without the flag it says claims are kept and names none.
 func TestDeletePrompt(t *testing.T) {
-	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"})
+	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"}, false)
 	assert.Contains(t, with, "media/config")
 	assert.Contains(t, with, "media/library")
 	assert.Contains(t, with, "the data on them will be deleted")
@@ -187,12 +188,12 @@ func TestDeletePrompt(t *testing.T) {
 	assert.True(t, strings.HasSuffix(with, "[y/N]: "), "the question comes last")
 	assert.NotContains(t, with, "are kept")
 
-	without := deletePrompt("jellyfin", "", "media", nil)
-	assert.Contains(t, without, "PersistentVolumeClaims are kept")
+	without := deletePrompt("jellyfin", "", "media", nil, false)
+	assert.Contains(t, without, "the PersistentVolumeClaims it tracks are kept")
 	assert.NotContains(t, without, "will be deleted")
 	assert.Equal(t, 0, strings.Count(without, "\n"), "one line when no claim is deleted")
 
-	byID := deletePrompt("", "abc-123", "media", nil)
+	byID := deletePrompt("", "abc-123", "media", nil, false)
 	assert.Contains(t, byID, `instance-id "abc-123"`)
 }
 
@@ -410,7 +411,7 @@ func TestConfirmAndDelete_ControllerManagedPromptSaysWhatTheControllerDoes(t *te
 					assert.NotContains(t, prompt, w)
 				}
 				assert.NotContains(t, out, "will be deleted:", "the claim list is for CLI-owned instances")
-				assert.NotContains(t, out, "PersistentVolumeClaims are kept)", "the CLI-owned prompt is not used")
+				assert.NotContains(t, out, "PersistentVolumeClaims it tracks are kept)", "the CLI-owned prompt is not used")
 
 				note := strings.Index(out, workflowapply.DeleteDataControllerManagedNote)
 				if deleteData {
@@ -712,7 +713,7 @@ func TestConfirmAndDelete_WithoutDeleteDataKeepsClaims(t *testing.T) {
 
 			assert.Equal(t, tc.wantPrompt, strings.Contains(out, "[y/N]"), out)
 			if tc.wantPrompt {
-				assert.Contains(t, out, "PersistentVolumeClaims are kept")
+				assert.Contains(t, out, "the PersistentVolumeClaims it tracks are kept")
 			}
 			assert.NotContains(t, out, "will be deleted")
 			assert.True(t, s.exists(claimGVR, "data"), "the claim is kept")
