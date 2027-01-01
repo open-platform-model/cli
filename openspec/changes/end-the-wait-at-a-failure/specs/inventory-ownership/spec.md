@@ -44,3 +44,12 @@ With `--wait`, an apply of a controller-owned instance SHALL exit 1 as soon as t
 
 - **WHEN** only the replicas changed, and the instance reports `NotRolledOut` for 10 seconds and then `ProgressDeadlineExceeded`
 - **THEN** the command goes on waiting
+
+### Requirement: The error of a controller-owned instance names how a failed task runs again
+
+When `JobFailed` ends the wait for a controller-owned instance, the error SHALL say that a failed task has to be deleted before the same version runs it again, and SHALL give the command. It SHALL NOT say that the controller goes on with the task.
+
+#### Scenario: A task has failed under the controller
+
+- **WHEN** the instance reports `Healthy=False` with reason `JobFailed`
+- **THEN** the error holds `kubectl delete job <name> -n <namespace>`

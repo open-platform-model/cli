@@ -72,10 +72,6 @@ const (
 	// since disappeared, so polling until the deadline would only hide it.
 	modeReady waitMode = iota
 
-	// modeHealthy is modeReady that also ends, with a *FailedError, when
-	// Kubernetes reports a live object as failed for good.
-	modeHealthy
-
 	// modeAbsent waits for objects to disappear. A NotFound read satisfies
 	// the predicate; a live object is checked against it (AbsentPredicate
 	// keeps it pending).
@@ -114,8 +110,95 @@ func (e *FailedError) Error() string {
 // that had failed at that look. A Deployment that is stuck from the first look
 // on is waited for: its cause may be repaired, and Kubernetes takes the report
 // back only when the app is available.
-func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time) error {
-	return waitUntil(ctx, client, objs, HealthyPredicate, modeHealthy, since, WaitPollInterval)
+//
+// Every look reads all objects, so that it ends well only when all of them are
+// healthy at once. Only a Job that was seen complete is not read again. stands,
+// when set, runs after each look: a *SupersededError ends the wait, and any
+// other error says that it is not known whether the objects are still those of
+// the caller, so that the look cannot end well.
+func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time, stands func(context.Context) error) error {
+	if len(objs) == 0 {
+		return nil
+	}
+	ticker := time.NewTicker(WaitPollInterval)
+	defer ticker.Stop()
+
+	looks := healthLooks{moving: map[*unstructured.Unstructured]bool{}, finished: map[*unstructured.Unstructured]bool{}}
+	for {
+		pending, err := looks.look(ctx, client, objs)
+		var unknown error
+		if stands != nil {
+			unknown = stands(ctx)
+		}
+		var superseded *SupersededError
+		switch {
+		case errors.As(unknown, &superseded):
+			return superseded
+		case err != nil:
+			return err
+		case len(pending) == 0 && unknown == nil:
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			elapsed := time.Since(since).Round(time.Second)
+			switch {
+			case !errors.Is(ctx.Err(), context.DeadlineExceeded):
+				return ctx.Err()
+			case len(pending) == 0:
+				return fmt.Errorf("timed out after %s: %w", elapsed, unknown)
+			}
+			return fmt.Errorf("timed out after %s waiting for %s to become ready", elapsed, describeObjects(pending))
+		case <-ticker.C:
+		}
+	}
+}
+
+// SupersededError ends a health wait whose objects are no longer those of the
+// caller.
+type SupersededError struct{ Message string }
+
+func (e *SupersededError) Error() string { return e.Message }
+
+// healthLooks is what a health wait keeps from look to look: which objects it
+// saw without the report of a stuck rollout, and which Jobs it saw complete.
+type healthLooks struct {
+	moving, finished map[*unstructured.Unstructured]bool
+}
+
+// look reads the objects and returns those that are not healthy. Those that
+// have failed come back as a *FailedError once all were read.
+func (l healthLooks) look(ctx context.Context, client *Client, objs []*unstructured.Unstructured) (pending []*unstructured.Unstructured, err error) {
+	var failed []FailedObject
+	for _, obj := range objs {
+		if l.finished[obj] {
+			continue
+		}
+		live, err := readWaited(ctx, client, obj)
+		switch {
+		case apierrors.IsNotFound(err):
+			return nil, disappeared(obj)
+		case isUnresolved(err):
+			return nil, err
+		case err != nil:
+			pending = append(pending, obj)
+			continue
+		}
+		reason, isFailed := health.Failed(live)
+		if isFailed && (reason != health.ReasonProgressDeadlineExceeded || l.moving[obj]) {
+			failed = append(failed, FailedObject{Object: obj, Reason: reason})
+		}
+		l.moving[obj] = l.moving[obj] || !reportsStuck(live)
+		l.finished[obj] = health.Evaluate(live) == health.Complete
+		if !HealthyPredicate(live) {
+			pending = append(pending, obj)
+		}
+	}
+	if len(failed) > 0 {
+		return nil, &FailedError{Failed: failed}
+	}
+	return pending, nil
 }
 
 // WaitAbsent polls each object until every one reads NotFound, or ctx is
@@ -140,10 +223,9 @@ func waitUntil(ctx context.Context, client *Client, objs []*unstructured.Unstruc
 	defer ticker.Stop()
 
 	remaining := objs
-	moving := map[*unstructured.Unstructured]bool{}
 	for {
 		var err error
-		remaining, err = pollObjects(ctx, client, remaining, predicate, mode, moving)
+		remaining, err = pollObjects(ctx, client, remaining, predicate, mode)
 		if err != nil {
 			return err
 		}
@@ -172,39 +254,49 @@ func waitUntil(ctx context.Context, client *Client, objs []*unstructured.Unstruc
 // fails readiness mode with an error naming the object; any other Get error
 // leaves the object pending in both modes. A kind that cannot be resolved
 // (not served, or a failed discovery request) is returned as an error in both
-// modes: it is never read as an object that is gone. In modeHealthy, the
-// objects that have failed come back as a *FailedError once all were read.
-// moving keeps from look to look which objects were seen without the report of
-// a stuck rollout.
-func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstructured, predicate ReadyPredicate, mode waitMode, moving map[*unstructured.Unstructured]bool) ([]*unstructured.Unstructured, error) {
+// modes: it is never read as an object that is gone.
+func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstructured, predicate ReadyPredicate, mode waitMode) ([]*unstructured.Unstructured, error) {
 	var pending []*unstructured.Unstructured
-	var failed []FailedObject
 	for _, obj := range objs {
-		resource, err := client.ResourceClientFor(ctx, obj.GroupVersionKind(), obj.GetNamespace())
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", describeObjects([]*unstructured.Unstructured{obj}), err)
-		}
-		live, err := resource.Get(ctx, obj.GetName(), metav1.GetOptions{})
+		live, err := readWaited(ctx, client, obj)
 		switch {
+		case isUnresolved(err):
+			return nil, err
 		case apierrors.IsNotFound(err):
 			if mode != modeAbsent {
-				return nil, fmt.Errorf("%s was applied and has since disappeared", describeObjects([]*unstructured.Unstructured{obj}))
+				return nil, disappeared(obj)
 			}
 		case err != nil || !predicate(live):
-			if err == nil && mode == modeHealthy {
-				reason, isFailed := health.Failed(live)
-				if isFailed && (reason != health.ReasonProgressDeadlineExceeded || moving[obj]) {
-					failed = append(failed, FailedObject{Object: obj, Reason: reason})
-				}
-				moving[obj] = moving[obj] || !reportsStuck(live)
-			}
 			pending = append(pending, obj)
 		}
 	}
-	if len(failed) > 0 {
-		return nil, &FailedError{Failed: failed}
-	}
 	return pending, nil
+}
+
+// unresolvedError is an object whose kind the cluster could not place.
+type unresolvedError struct{ err error }
+
+func (e *unresolvedError) Error() string { return e.err.Error() }
+
+func (e *unresolvedError) Unwrap() error { return e.err }
+
+func isUnresolved(err error) bool {
+	var unresolved *unresolvedError
+	return errors.As(err, &unresolved)
+}
+
+// readWaited reads the live state of an object that is waited for.
+func readWaited(ctx context.Context, client *Client, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	resource, err := client.ResourceClientFor(ctx, obj.GroupVersionKind(), obj.GetNamespace())
+	if err != nil {
+		return nil, &unresolvedError{fmt.Errorf("%s: %w", describeObjects([]*unstructured.Unstructured{obj}), err)}
+	}
+	return resource.Get(ctx, obj.GetName(), metav1.GetOptions{})
+}
+
+// disappeared is the error for an applied object that is gone.
+func disappeared(obj *unstructured.Unstructured) error {
+	return fmt.Errorf("%s was applied and has since disappeared", describeObjects([]*unstructured.Unstructured{obj}))
 }
 
 // reportsStuck reports that live holds the report of a stuck rollout, whatever

@@ -63,6 +63,15 @@ The wait of `--wait` against a controller-owned instance SHALL end at once with 
 - **WHEN** the instance is gone, or carries a deletion timestamp
 - **THEN** the command exits 1 and says so
 
+### Requirement: A suspended instance ends the wait at once
+
+The controller does not reconcile a suspended instance and answers no request for it. When `Ready` is `False` with reason `Suspended` for the written generation, the wait of `--wait` SHALL end at once with exit code 1, also when the apply changed nothing, and SHALL say that the instance is suspended and how to resume it.
+
+#### Scenario: An unchanged suspended instance
+
+- **WHEN** an apply with `--wait` changes nothing and the instance reports `Ready=False` with reason `Suspended`
+- **THEN** the command exits 1 at the first look, names the suspension, and sends no request to look again
+
 ### Requirement: A failed read does not decide the wait for a controller-owned instance
 
 A failed read of the instance SHALL NOT end the wait and SHALL NOT count as an instance that is gone: the next look decides. When the time is over and the last read had failed, the error SHALL hold that failure. When the instance could not be read even once, the exit code SHALL be the one of that failure.

@@ -82,3 +82,40 @@ With `--wait`, an apply of a CLI-managed instance SHALL also wait for a one-time
 
 - **WHEN** the same version is applied again with `--wait` and its Job finished and is gone because of its time to live
 - **THEN** the command does not wait for the Job
+
+### Requirement: The wait ends well only when all resources are healthy at one look
+
+With `--wait`, an apply of a CLI-managed instance SHALL exit 0 only after a look at which every resource of the version was healthy. A resource that was healthy at an earlier look SHALL be read again, except a Job that has completed, which counts as healthy from then on.
+
+#### Scenario: An app breaks while another resource is not ready yet
+
+- **WHEN** a Deployment was healthy, its pod crashes for good, and a Job of the same version completes after that
+- **THEN** the command goes on waiting, and exits 1 when `--timeout` is over and names the Deployment
+
+#### Scenario: A completed task is cleaned up during the wait
+
+- **WHEN** a look finds a Job completed, and the cluster deletes it because of its time to live before the other resources are healthy
+- **THEN** the command does not miss it, and exits 0 when the others are healthy
+
+### Requirement: The wait ends when another version is applied meanwhile
+
+With `--wait`, an apply of a CLI-managed instance SHALL exit 1 and say that the instance was changed while it waited, when the `ModuleInstance` no longer records the render of this apply or is no longer managed by the CLI. It SHALL exit 1 too when the `ModuleInstance` is gone or is being deleted. A failed read of it SHALL NOT end the wait, and the command SHALL NOT exit 0 without an answer.
+
+#### Scenario: Somebody else applies another version
+
+- **WHEN** a second apply records another version while the first one waits, and that version is healthy
+- **THEN** the first command exits 1 and does not report the health of the other version
+
+#### Scenario: Somebody else applies the same version
+
+- **WHEN** a second apply records the same render
+- **THEN** the first command goes on waiting
+
+### Requirement: The error names how a failed task runs again
+
+An apply leaves a failed Job that did not change as it is. When a failed Job ends the wait, the error SHALL say that the task has to be deleted before the same version runs it again, and SHALL give the command.
+
+#### Scenario: A task has failed
+
+- **WHEN** the Job `migrate` ends the wait
+- **THEN** the error holds `kubectl delete job migrate -n <namespace>`

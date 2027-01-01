@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -229,6 +230,15 @@ func TestThinEditor_WaitFailsWithTheReason(t *testing.T) {
 			code:    opmexit.ExitGeneralError,
 			want:    []string{`ApplyFailed`, `written`},
 		},
+		"it is suspended": {
+			sameSpec: true,
+			written:  func(m *managedInstance) { m.report("False", "Suspended", "Unknown", "") },
+			code:     opmexit.ExitGeneralError,
+			want: []string{
+				`its health is not known`, `suspended`,
+				`kubectl patch moduleinstance hello -n demo --type=merge -p '\{"spec":\{"suspend":false\}\}'`,
+			},
+		},
 		"somebody changed the instance": {
 			written: (*managedInstance).unhealthy,
 			onLook: func(m *managedInstance, look int) error {
@@ -354,6 +364,8 @@ func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
 					assert.Contains(t, err.Error(), `instance "hello" was applied but is not healthy: `+reason+": "+tt.message+"\n")
 					assert.Contains(t, err.Error(), "opm instance status hello -n demo")
 					assert.NotContains(t, err.Error(), "timed out")
+					assert.Equal(t, reason == "JobFailed", strings.Contains(err.Error(), "delete the task and apply again"), err)
+					assert.Equal(t, reason == "JobFailed", strings.Contains(err.Error(), "\n  kubectl delete job <name> -n demo"), err)
 					assert.Empty(t, stdout, "no success is printed")
 				})
 			})

@@ -10,6 +10,10 @@ When a one-time task of a new version fails, `--wait` still waits until its time
 - A rollout that was stuck already before the apply does not end the wait. Its cause may be repaired by then, and Kubernetes takes the report back only when the app is available.
 - For an instance of the CLI, the wait also covers an unchanged one-time task that the cluster refuses to update. Every other unchanged task is waited for already. A task that finished and was cleaned up is still not waited for.
 
+- The wait for an instance of the CLI ends well only when all its objects are healthy at one look, and it ends when another version is applied meanwhile.
+- The error at a failed task says how the task runs again.
+- `opm instance status` and the wait show a custom resource as not ready while its status is about an earlier generation, and judge a kind of another project by its own `Ready` condition. That comes with the library.
+
 Everything else that is not healthy still means "not yet".
 
 SemVer: MINOR. No command, flag or exit code is new. A script can fail where the failure of such a rewritten task was not seen before.
@@ -33,7 +37,8 @@ None.
 
 - `mod-apply`: the wait for a CLI-managed instance.
 - `inventory-ownership`: the wait for a controller-owned instance.
+- `mod-status`: the health of custom resources.
 
 ## Impact
 
-`internal/kubernetes`, `internal/inventory`, `internal/workflow/apply`. Commands: `opm instance apply` and `opm module apply`. The library pin moves to a version with `health.Failed`.
+`internal/kubernetes`, `internal/inventory`, `internal/workflow/apply`. Commands: `opm instance apply`, `opm module apply` and, for the health of custom resources, `opm instance status`. The library pin moves to a version with `health.Failed`.

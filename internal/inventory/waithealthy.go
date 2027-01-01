@@ -33,7 +33,13 @@ const (
 	WaitRequestRefused
 	// WaitFailed: the controller reported that an object has failed.
 	WaitFailed
+	// WaitSuspended: the instance is suspended, so the controller does nothing
+	// with it.
+	WaitSuspended
 )
+
+// reasonSuspended is the reason of Ready=False on a suspended instance.
+const reasonSuspended = "Suspended"
 
 // HealthyWait is the wait for one instance that the controller manages.
 type HealthyWait struct {
@@ -54,6 +60,8 @@ type HealthyWait struct {
 type UnhealthyError struct {
 	End     WaitEnd
 	Message string
+	// Reason is the reason of the report behind a WaitFailed.
+	Reason string
 	// Err is the failed read or request behind it, when there is one.
 	Err error
 	// NeverRead says that no read of the instance worked; Err is the last one.
@@ -152,6 +160,10 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 		return false, w.end(WaitChanged, "its spec was changed again while the command waited")
 	}
 	w.seen = rec
+	// No request is answered for it, so this comes first.
+	if ready := rec.ReadyFor(w.Generation); ready != nil && ready.Status == ConditionFalse && ready.Reason == reasonSuspended {
+		return false, w.end(WaitSuspended, "it is suspended, so the controller does not look at it")
+	}
 
 	if w.Unchanged && !w.asked {
 		// A request whose response was lost can be answered already.
@@ -184,7 +196,9 @@ func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
 	}
 	healthy := rec.conditionFor(ConditionTypeHealthy, w.Generation)
 	if failed(healthy) && (healthy.Reason != health.ReasonProgressDeadlineExceeded || w.moved()) {
-		return false, w.end(WaitFailed, healthy.Reason+": "+healthy.Message)
+		err := w.end(WaitFailed, healthy.Reason+": "+healthy.Message)
+		err.Reason = healthy.Reason
+		return false, err
 	}
 	w.noteMoving(healthy)
 	if !ready.IsTrue() {

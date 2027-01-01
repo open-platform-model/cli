@@ -2,11 +2,14 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -14,6 +17,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 )
 
@@ -24,7 +28,9 @@ var (
 
 const taskHasFailed = `instance "demo" was applied but is not healthy: Job/migrate in default has failed (JobFailed)
 The resources are in place. Inspect them with:
-  opm instance status demo -n default`
+  opm instance status demo -n default
+A failed task that did not change does not run again at the next apply. Repair the cause, delete the task and apply again. This deletes the task and its pods, and no data of the app:
+  kubectl delete job migrate -n default`
 
 // executeWaiting applies with --wait in a bubble with its own clock, and
 // returns what the command printed as its result and how long it took.
@@ -159,6 +165,7 @@ func TestWaitForHealthy_NamesEachFailure(t *testing.T) {
 		assert.Less(t, time.Since(start), 10*time.Second)
 		for _, want := range []string{
 			`Deployment/api in demo.*ProgressDeadlineExceeded`, `Job/migrate in default.*JobFailed`, `opm instance status podinfo -n demo`,
+			`\n  kubectl delete job migrate -n default$`,
 		} {
 			assert.Regexp(t, want, err.Error())
 		}
@@ -256,6 +263,108 @@ func TestExecute_AFailedUnchangedTaskStopsNothingWithoutAWait(t *testing.T) {
 			recordingTasks(t, cluster, migrationJob("v2", nil))
 
 			require.NoError(t, Execute(context.Background(), jobRequest(cluster, opts)))
+		})
+	}
+}
+
+// Another command can apply the instance while this one waits. What runs then
+// says nothing about the version of this one.
+func TestExecute_WaitEndsWhenAnotherVersionIsApplied(t *testing.T) {
+	withReleasedCLIVersion(t)
+	const digest = "sha256:mine"
+	record := func(change func(rec *unstructured.Unstructured)) *unstructured.Unstructured {
+		rec := cliOwnedInstance("demo", "default", "one")
+		require.NoError(t, unstructured.SetNestedField(rec.Object, digest, "status", "lastAppliedRenderDigest"))
+		if change != nil {
+			change(rec)
+		}
+		return rec
+	}
+	for name, tt := range map[string]struct {
+		change func(rec *unstructured.Unstructured)
+		gone   bool
+		want   string
+	}{
+		"another render": {
+			change: func(rec *unstructured.Unstructured) {
+				require.NoError(t, unstructured.SetNestedField(rec.Object, "sha256:other", "status", "lastAppliedRenderDigest"))
+			},
+			want: "its spec was changed again",
+		},
+		"it went to the controller": {
+			change: func(rec *unstructured.Unstructured) {
+				require.NoError(t, unstructured.SetNestedField(rec.Object, inventory.OwnerController, "spec", "owner"))
+			},
+			want: "its spec was changed again",
+		},
+		"it is being deleted": {
+			change: func(rec *unstructured.Unstructured) {
+				now := metav1.Now()
+				rec.SetDeletionTimestamp(&now)
+			},
+			want: "being deleted",
+		},
+		"it is gone":                          {gone: true, want: "was deleted"},
+		"the same render once more":           {},
+		"the instance cannot be read for now": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				captureLog(t)
+				cluster := newApplyCluster(cliOwnedInstance("demo", "default"), waitDeployment("api", 1, 1, 1))
+				recorded, looks := false, 0
+				cluster.dyn.PrependReactor("patch", "moduleinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					recorded = recorded || action.GetSubresource() == "status"
+					return false, nil, nil
+				})
+				cluster.dyn.PrependReactor("get", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+					if !recorded {
+						return false, nil, nil
+					}
+					looks++
+					switch {
+					case name == "the instance cannot be read for now" && looks < 4:
+						return true, nil, errors.New("no answer")
+					case looks < 2:
+						return true, record(nil), nil
+					case tt.gone:
+						return true, nil, apierrors.NewNotFound(moduleInstanceGR, "demo")
+					}
+					return true, record(tt.change), nil
+				})
+				// The task ends at the fourth look, and the version that runs then
+				// is healthy.
+				tasks := 0
+				cluster.dyn.PrependReactor("get", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+					if !recorded {
+						return false, nil, nil
+					}
+					tasks++
+					if tasks < 4 {
+						return true, migrationJob("v2", nil), nil
+					}
+					return true, migrationJob("v2", finishedConditions), nil
+				})
+				cluster.dyn.PrependReactor("patch", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, migrationJob("v2", nil), nil
+				})
+				req := jobRequest(cluster, Options{})
+				req.Result.RenderDigest = digest
+
+				stdout, took, err := executeWaiting(t, req)
+
+				assert.Less(t, took, 15*time.Second)
+				if tt.want == "" {
+					require.NoError(t, err)
+					assert.Contains(t, stdout, "Instance healthy")
+					return
+				}
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+				assert.Contains(t, err.Error(), tt.want)
+				assert.Contains(t, err.Error(), "the health of this version is not known")
+				assert.Contains(t, err.Error(), "opm instance status demo -n default")
+				assert.NotContains(t, stdout, "healthy")
+			})
 		})
 	}
 }

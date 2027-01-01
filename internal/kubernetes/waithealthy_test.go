@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -50,7 +51,7 @@ func healthWait(t *testing.T, client *Client, objs ...*unstructured.Unstructured
 	start := time.Now()
 	ctx, cancel := context.WithDeadline(t.Context(), start.Add(waitBudget))
 	defer cancel()
-	err := WaitHealthy(ctx, client, objs, start)
+	err := WaitHealthy(ctx, client, objs, start, nil)
 	return time.Since(start), err
 }
 
@@ -430,4 +431,134 @@ func TestWait_AFailureEndsNoOtherWait(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An object that was healthy is read again at each look, so the wait ends well
+// only when all objects are healthy at the same one.
+func TestWaitHealthy_AnObjectThatBreaksWhileAnotherIsSlowCounts(t *testing.T) {
+	for name, tt := range map[string]struct {
+		web     []*unstructured.Unstructured
+		wantErr string
+	}{
+		"it stays broken": {
+			web:     []*unstructured.Unstructured{rolledOut("web"), rollingOut("web")},
+			wantErr: "timed out after 5m0s waiting for Deployment/web in shop to become ready",
+		},
+		"it gets stuck": {
+			web:     []*unstructured.Unstructured{rolledOut("web"), stuckDeployment("web")},
+			wantErr: "Deployment/web in shop has failed (ProgressDeadlineExceeded)",
+		},
+		"it recovers": {
+			web: []*unstructured.Unstructured{rolledOut("web"), rollingOut("web"), rollingOut("web"), rollingOut("web"), rolledOut("web")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, reads := watchedCluster(readings{"web": tt.web, "slow": {shopJob("slow"), shopJob("slow"), completeJob("slow")}})
+
+				_, err := healthWait(t, client, rollingOut("web"), shopJob("slow"))
+
+				if tt.wantErr != "" {
+					require.EqualError(t, err, tt.wantErr)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, 5, reads["web"])
+				assert.Equal(t, 3, reads["slow"], "a completed task is not read again")
+			})
+		})
+	}
+}
+
+// A task that was seen complete may be cleaned up before the others are
+// healthy. One that is gone without that is reported, as any other object.
+func TestWaitHealthy_ATaskThatIsCleanedUpWhileItWaits(t *testing.T) {
+	slow := []*unstructured.Unstructured{rollingOut("web"), rollingOut("web"), rollingOut("web"), rolledOut("web")}
+	synctest.Test(t, func(t *testing.T) {
+		client, _ := watchedCluster(readings{"web": slow, "seed": {completeJob("seed"), nil}})
+		took, err := healthWait(t, client, rollingOut("web"), shopJob("seed"))
+		require.NoError(t, err)
+		assert.Less(t, took, 10*time.Second)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		client, _ := watchedCluster(readings{"web": slow, "seed": {shopJob("seed"), nil}})
+		took, err := healthWait(t, client, rollingOut("web"), shopJob("seed"))
+		require.EqualError(t, err, "Job/seed in shop was applied and has since disappeared")
+		assert.Less(t, took, 10*time.Second)
+	})
+}
+
+// The objects count only as long as they are those of the caller.
+func TestWaitHealthy_AsksWhetherTheObjectsStillStand(t *testing.T) {
+	unreadable := errors.New("no answer")
+	for name, tt := range map[string]struct {
+		web     []*unstructured.Unstructured
+		stands  func(look int) error
+		wantErr string
+		looks   int
+	}{
+		"they do": {
+			web: []*unstructured.Unstructured{rolledOut("web")}, stands: func(int) error { return nil }, looks: 1,
+		},
+		"replaced, and healthy": {
+			web:     []*unstructured.Unstructured{rollingOut("web"), rolledOut("web")},
+			stands:  func(look int) error { return replacedAt(look, 2) },
+			wantErr: "replaced", looks: 2,
+		},
+		"replaced, and failed": {
+			web:     []*unstructured.Unstructured{rollingOut("web"), stuckDeployment("web")},
+			stands:  func(look int) error { return replacedAt(look, 2) },
+			wantErr: "replaced", looks: 2,
+		},
+		"replaced by a version without the object": {
+			web:     []*unstructured.Unstructured{rollingOut("web"), nil},
+			stands:  func(look int) error { return replacedAt(look, 2) },
+			wantErr: "replaced", looks: 2,
+		},
+		"not known at first": {
+			web: []*unstructured.Unstructured{rolledOut("web")},
+			stands: func(look int) error {
+				if look < 3 {
+					return unreadable
+				}
+				return nil
+			},
+			looks: 3,
+		},
+		"never known": {
+			web:     []*unstructured.Unstructured{rolledOut("web")},
+			stands:  func(int) error { return unreadable },
+			wantErr: "timed out after 5m0s: no answer",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, _ := watchedCluster(readings{"web": tt.web})
+				start, looks := time.Now(), 0
+				ctx, cancel := context.WithDeadline(t.Context(), start.Add(waitBudget))
+				defer cancel()
+
+				err := WaitHealthy(ctx, client, []*unstructured.Unstructured{rollingOut("web")}, start, func(context.Context) error {
+					looks++
+					return tt.stands(looks)
+				})
+
+				if tt.wantErr != "" {
+					require.EqualError(t, err, tt.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+				if tt.looks > 0 {
+					assert.Equal(t, tt.looks, looks)
+				}
+			})
+		})
+	}
+}
+
+func replacedAt(look, at int) error {
+	if look < at {
+		return nil
+	}
+	return &SupersededError{Message: "replaced"}
 }
