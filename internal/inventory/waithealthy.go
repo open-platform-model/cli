@@ -105,6 +105,12 @@ func WaitForHealthy(ctx context.Context, client *kubernetes.Client, w HealthyWai
 // that can lie between two looks.
 const lastLookBefore = 30 * time.Second
 
+// movingFor is how long the controller has to report an instance without a
+// stuck rollout before such a report is news. It can judge before Kubernetes
+// observed the change, and then repeats the old report at its next look, up to
+// 15 seconds later.
+const movingFor = 20 * time.Second
+
 // healthyWaiter is the state of one wait between its looks.
 type healthyWaiter struct {
 	HealthyWait
@@ -121,6 +127,9 @@ type healthyWaiter struct {
 	answerTo *string
 	// reconciled says that Ready was True for the awaited generation.
 	reconciled bool
+	// movingSince is the first of the looks in a row that found the instance
+	// judged and not stuck, zero when the last look did not.
+	movingSince time.Time
 }
 
 // look reads the instance once. done is the good end, an error a bad one.
@@ -159,7 +168,8 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 
 // judge reads the two conditions of an instance whose report counts. A
 // reported failure ends the wait only once the version was reconciled; then it
-// does so also while a later reconcile runs or fails.
+// does so also while a later reconcile runs or fails. The report of a rollout
+// that was stuck before does not.
 func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
 	ready := rec.ReadyFor(w.Generation)
 	switch {
@@ -173,14 +183,31 @@ func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
 		return false, nil
 	}
 	healthy := rec.conditionFor(ConditionTypeHealthy, w.Generation)
-	if failed(healthy) {
+	if failed(healthy) && (healthy.Reason != health.ReasonProgressDeadlineExceeded || w.moved()) {
 		return false, w.end(WaitFailed, healthy.Reason+": "+healthy.Message)
 	}
+	w.noteMoving(healthy)
 	if !ready.IsTrue() {
 		return false, nil
 	}
 	empty := len(rec.Inventory.Entries) == 0
 	return healthy.IsTrue() || empty && healthy != nil && healthy.Status == ConditionUnknown, nil
+}
+
+// moved reports that the instance was without a stuck rollout for long enough.
+func (w *healthyWaiter) moved() bool {
+	return !w.movingSince.IsZero() && time.Since(w.movingSince) >= movingFor
+}
+
+// noteMoving keeps movingSince. A condition that is missing or Unknown does not
+// say whether a rollout is stuck.
+func (w *healthyWaiter) noteMoving(healthy *Condition) {
+	switch {
+	case healthy == nil, healthy.Status == ConditionUnknown, failed(healthy):
+		w.movingSince = time.Time{}
+	case w.movingSince.IsZero():
+		w.movingSince = time.Now()
+	}
 }
 
 // failed reports a Healthy condition that no more waiting turns into True.

@@ -28,7 +28,7 @@ With `--wait`, an apply of a controller-owned instance SHALL exit 1 as soon as t
 
 ### Requirement: An old report of a stuck rollout does not end the wait for the controller
 
-`ProgressDeadlineExceeded` SHALL end the wait for a controller-owned instance only when the instance was reported without it for 20 seconds in a row before, for the written generation. A report of `Healthy=Unknown` SHALL NOT count as such a time. Until then the wait SHALL go on. `JobFailed` SHALL end the wait at the first look too.
+`ProgressDeadlineExceeded` SHALL end the wait for a controller-owned instance only when the instance was reported without it for 20 seconds in a row before, after the written generation was reconciled. A report of `Healthy=Unknown` SHALL NOT count as such a time. Until then the wait SHALL go on. `JobFailed` SHALL end the wait at the first look too.
 
 #### Scenario: A stuck rollout that gets healthy
 
