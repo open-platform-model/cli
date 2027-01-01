@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -268,6 +270,7 @@ func TestResolve_ModuleDepsGeneratesUnderCache(t *testing.T) {
 	assert.Equal(t, config.PlatformCacheDir(configPath), filepath.Dir(dir))
 	assert.Equal(t, dir, res.Dir)
 	assert.Equal(t, []string{"opmodel.dev/catalogs/opm@v4 v4.0.1"}, res.Catalogs)
+	assert.Equal(t, []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.0.1"}}, res.Pins)
 	assert.Empty(t, res.Carried)
 	assert.Empty(t, res.Warning)
 	assert.Equal(t, "platform: module deps (opmodel.dev/catalogs/opm@v4 v4.0.1; generated module "+dir+")", res.Describe())

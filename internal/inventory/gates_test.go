@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestGateCRDPresent(t *testing.T) {
@@ -46,6 +47,27 @@ func TestGateCRDFieldFloor(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing required fields")
 	})
+}
+
+// The API server drops a field that the definition lacks without a word.
+func TestReadCRDFields_Revisions(t *testing.T) {
+	with := makeModuleInstanceCRD(true, true)
+	versions, _, err := unstructured.NestedSlice(with.Object, "spec", "versions")
+	require.NoError(t, err)
+	require.NoError(t, unstructured.SetNestedMap(versions[0].(map[string]any), map[string]any{"type": "array"},
+		"schema", "openAPIV3Schema", "properties", "status", "properties", "revisions"))
+	require.NoError(t, unstructured.SetNestedSlice(with.Object, versions, "spec", "versions"))
+	for name, tc := range map[string]struct {
+		crd  *unstructured.Unstructured
+		want bool
+	}{"with the list": {with, true}, "without it": {makeModuleInstanceCRD(true, true), false}} {
+		t.Run(name, func(t *testing.T) {
+			fields, err := ReadCRDFields(context.Background(), newDynamicClient(tc.crd))
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, fields.Revisions)
+		})
+	}
 }
 
 func TestGateControllerVersionCeiling(t *testing.T) {
