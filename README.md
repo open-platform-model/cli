@@ -79,7 +79,7 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance init` | Create a standalone instance package (`cue.mod/module.cue`, `instance.cue`, `values.cue`) for a published module, pinned and ready to build |
 | `instance vet` | Validate an instance file without generating manifests |
 | `instance build` | Render an instance file or instance package directory to manifests (a module directory is refused: use `module build`) |
-| `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until every resource is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
+| `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until the instance is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
 | `instance diff` | Compare an instance file with live cluster state; a controller-owned instance renders as the controller, so its managed-by label is not a change |
 | `instance status` | Show resource status for a deployed instance |
 | `instance tree` | Show instance resource hierarchy |
@@ -110,7 +110,7 @@ between the two.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
-| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
+| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. With `--wait` it waits until the controller reports the instance healthy, and fails when that does not happen within `--timeout`. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune` — see below. |
 
 > **`spec.prune` decides whether a controller-owned delete removes anything.**

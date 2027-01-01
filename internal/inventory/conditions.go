@@ -9,6 +9,10 @@ import (
 // conditions are controller-owned status).
 const ConditionTypeReady = "Ready"
 
+// ConditionTypeHealthy is the condition in which the controller reports
+// whether the objects of an instance have rolled out.
+const ConditionTypeHealthy = "Healthy"
+
 // Condition status values, matching metav1.ConditionStatus.
 const (
 	ConditionTrue    = "True"
@@ -74,7 +78,12 @@ func (r *Record) ReadyCondition() *Condition {
 // states no observedGeneration of its own is attributed to the CR-level
 // status.observedGeneration.
 func (r *Record) ReadyFor(generation int64) *Condition {
-	cond := r.ReadyCondition()
+	return r.conditionFor(ConditionTypeReady, generation)
+}
+
+// conditionFor is ReadyFor for a condition of any type.
+func (r *Record) conditionFor(condType string, generation int64) *Condition {
+	cond := r.FindCondition(condType)
 	if cond == nil {
 		return nil
 	}

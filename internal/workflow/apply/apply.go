@@ -52,12 +52,13 @@ type Options struct {
 
 	// Wait, in CLI-executor mode, blocks after a successful apply and
 	// inventory write until every applied resource is healthy (see
-	// kubernetes.HealthyPredicate) or Timeout runs out. Ignored on dry-run. A
-	// controller-managed instance always waits for the controller, so the flag
-	// changes nothing there.
+	// kubernetes.HealthyPredicate) or Timeout runs out. For a
+	// controller-managed instance it blocks until the controller reports the
+	// written spec healthy (see inventory.WaitForHealthy); without it the
+	// apply waits for the reconcile only. Ignored on dry-run.
 	Wait bool
 
-	// Timeout bounds the controller-reconcile wait in thin-editor mode. In
+	// Timeout bounds the whole wait for the controller in thin-editor mode. In
 	// CLI-executor mode it bounds the CustomResourceDefinition establish wait,
 	// counted from the start of the apply, and, separately and in full, the
 	// readiness wait (Wait). Zero uses inventory.DefaultReconcileTimeout.

@@ -2,9 +2,16 @@ package inventory
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/output"
 )
 
 // WaitEnd says why a wait for a healthy instance did not end well.
@@ -45,6 +52,8 @@ type UnhealthyError struct {
 	Message string
 	// Err is the failed read or request behind it, when there is one.
 	Err error
+	// NeverRead says that no read of the instance worked; Err is the last one.
+	NeverRead bool
 }
 
 func (e *UnhealthyError) Error() string { return e.Message }
@@ -55,9 +64,209 @@ func (e *UnhealthyError) Unwrap() error { return e.Err }
 // w.Generation. It reads the instance only, never its objects. It returns nil
 // then, the error of ctx when ctx is canceled, and else an *UnhealthyError.
 func WaitForHealthy(ctx context.Context, client *kubernetes.Client, w HealthyWait) error {
-	return waitForHealthy(ctx, client, w, reconcilePollInterval)
+	wait := &healthyWaiter{HealthyWait: w, client: client}
+	wait.Timeout = ResolveTimeout(w.Timeout)
+	budget, cancel := context.WithTimeout(ctx, wait.Timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(reconcilePollInterval)
+	defer ticker.Stop()
+	left := min(lastLookBefore, wait.Timeout/4)
+	lastLook := time.NewTimer(wait.Timeout - left)
+	defer lastLook.Stop()
+
+	for {
+		if done, err := wait.look(budget); done || err != nil {
+			return err
+		}
+		select {
+		case <-budget.Done():
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+			return wait.timedOut()
+		case <-lastLook.C:
+			if err := wait.request(budget); err != nil {
+				output.Debug("health wait: the request for a last look failed", "name", w.Name, "error", err)
+			}
+			// The answer has to be seen in the time that is left.
+			ticker.Reset(min(reconcilePollInterval, left/8))
+		case <-ticker.C:
+		}
+	}
 }
 
-func waitForHealthy(context.Context, *kubernetes.Client, HealthyWait, time.Duration) error {
+// lastLookBefore is how long before the end the wait asks the controller to
+// look once more: long enough for a render, and short beside the two minutes
+// that can lie between two looks.
+const lastLookBefore = 30 * time.Second
+
+// healthyWaiter is the state of one wait between its looks.
+type healthyWaiter struct {
+	HealthyWait
+	client *kubernetes.Client
+
+	// seen is the instance as last read, nil before the first read.
+	seen *Record
+	// readErr is the failure of the last read, nil when it went well.
+	readErr error
+	// asked says that the request for an unchanged instance was accepted, and
+	// answerTo is what the instance had recorded as answered before it.
+	asked    bool
+	askErr   error
+	answerTo *string
+	// reconciled says that Ready was True for the awaited generation.
+	reconciled bool
+}
+
+// look reads the instance once. done is the good end, an error a bad one.
+func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
+	rec, err := GetRecord(ctx, w.client, w.Name, w.Namespace)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.readErr = err
+		}
+		output.Debug("health wait: could not read ModuleInstance", "name", w.Name, "error", err)
+		return false, nil
+	}
+	w.readErr = nil
+	switch {
+	case rec == nil:
+		return false, w.end(WaitGone, "the ModuleInstance was deleted while the command waited")
+	case rec.Terminating:
+		return false, w.end(WaitGone, "the ModuleInstance is being deleted")
+	case rec.Generation > w.Generation:
+		return false, w.end(WaitChanged, "its spec was changed again while the command waited")
+	}
+	w.seen = rec
+
+	if w.Unchanged && !w.asked {
+		// A request whose response was lost can be answered already.
+		if w.answerTo == nil || rec.LastHandledRequest == *w.answerTo {
+			return false, w.askFirst(ctx, rec)
+		}
+		w.noteAsked()
+	}
+	if w.Unchanged && rec.LastHandledRequest == *w.answerTo {
+		return false, nil
+	}
+	return w.judge(rec)
+}
+
+// judge reads the two conditions of an instance whose report counts.
+func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
+	ready := rec.ReadyFor(w.Generation)
+	switch {
+	case ready.IsTrue():
+	case ready != nil && ready.Status == ConditionFalse && !w.reconciled:
+		return false, w.end(WaitNotReconciled, ConditionTypeReady+": "+ready.Describe())
+	default:
+		return false, nil
+	}
+	if !w.reconciled {
+		w.reconciled = true
+		w.say(fmt.Sprintf("waiting until the instance is healthy (timeout %s)", w.Timeout))
+	}
+	healthy := rec.conditionFor(ConditionTypeHealthy, w.Generation)
+	empty := len(rec.Inventory.Entries) == 0
+	return healthy.IsTrue() || empty && healthy != nil && healthy.Status == ConditionUnknown, nil
+}
+
+// askFirst sends the request for an instance that the write left unchanged.
+// A lost answer leaves it open, so that the next look sends it again; a
+// refusal ends the wait, since an earlier report must not pass as the answer.
+func (w *healthyWaiter) askFirst(ctx context.Context, rec *Record) error {
+	if w.answerTo == nil {
+		w.answerTo = &rec.LastHandledRequest
+	}
+	w.askErr = w.request(ctx)
+	switch {
+	case w.askErr == nil:
+		w.noteAsked()
+	case refusedForGood(w.askErr):
+		err := w.end(WaitRequestRefused, fmt.Sprintf(
+			"nothing changed, and the cluster refused the request to look at the instance again: %v", w.askErr))
+		err.Err = w.askErr
+		return err
+	}
 	return nil
+}
+
+func (w *healthyWaiter) noteAsked() {
+	w.asked = true
+	w.say("nothing changed: asked the controller to look at the instance again")
+}
+
+// request asks the controller for a reconcile now, with a judgement of the
+// health. The annotation stays out of the applied spec document: the next
+// apply would remove it there.
+func (w *healthyWaiter) request(ctx context.Context) error {
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annotationReconcileRequestedAt, time.Now().UTC().Format(requestTime))
+	_, err := w.client.ResourceClient(ModuleInstanceGVR, w.Namespace).Patch(ctx, w.Name,
+		types.MergePatchType, []byte(patch), metav1.PatchOptions{FieldManager: fieldManager})
+	return err
+}
+
+// annotationReconcileRequestedAt asks the controller to reconcile now: each
+// new value starts one reconcile, recorded in status.lastHandledReconcileAt.
+const annotationReconcileRequestedAt = "opmodel.dev/reconcile-requested-at"
+
+// requestTime always has its fraction of a second: a value that the controller
+// has answered already, such as one of the same second, starts no reconcile.
+const requestTime = "2006-01-02T15:04:05.000000000Z07:00"
+
+// refusedForGood reports an answer that another try would get again.
+func refusedForGood(err error) bool {
+	return !kubernetes.Unanswered(err) && !apierrors.IsConflict(err)
+}
+
+func (w *healthyWaiter) say(msg string) {
+	if w.Say != nil {
+		w.Say(msg)
+	}
+}
+
+func (w *healthyWaiter) end(end WaitEnd, msg string) *UnhealthyError {
+	return &UnhealthyError{End: end, Message: msg}
+}
+
+// timedOut says what the wait last knew when its time was over.
+func (w *healthyWaiter) timedOut() error {
+	err := w.end(WaitTimedOut, fmt.Sprintf("timed out after %s", w.Timeout))
+	switch {
+	case w.seen == nil && w.readErr != nil:
+		err.NeverRead = true
+		err.Message += ": the ModuleInstance could not be read"
+	case w.seen == nil:
+	case w.Unchanged && !w.asked:
+		err.Message += fmt.Sprintf(": the request to look at the instance again got no answer: %v", w.askErr)
+		err.Err = w.askErr
+	case w.Unchanged && w.seen.LastHandledRequest == *w.answerTo:
+		err.Message += ": the controller did not answer the request to look at the instance again (it does since controller 1.1.0)"
+	case !w.reconciled:
+		err.Message += fmt.Sprintf(" waiting for the controller to reconcile generation %d; last %s condition: %s",
+			w.Generation, ConditionTypeReady, w.seen.ReadyCondition().Describe())
+	default:
+		err.Message += "\n  " + w.lastHealth()
+	}
+	if w.readErr != nil {
+		err.Err = w.readErr
+		err.Message += fmt.Sprintf("\n  the last read of the ModuleInstance failed: %v", w.readErr)
+	}
+	return err
+}
+
+// lastHealth is what the controller last said about the health.
+func (w *healthyWaiter) lastHealth() string {
+	healthy := w.seen.conditionFor(ConditionTypeHealthy, w.Generation)
+	switch {
+	case healthy == nil:
+		return "the controller reported no " + ConditionTypeHealthy + " condition for this version"
+	case healthy.IsTrue():
+		ready := w.seen.ReadyCondition()
+		return ConditionTypeReady + ": " + ready.Describe()
+	case healthy.Message == "":
+		return ConditionTypeHealthy + ": " + healthy.Describe()
+	}
+	return healthy.Message
 }
