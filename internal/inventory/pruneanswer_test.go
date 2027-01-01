@@ -157,8 +157,8 @@ func TestComparePrune_TheAnnotationOfNowDecides(t *testing.T) {
 }
 
 // A controller that reports status.prune and has not looked at the instance
-// yet: the annotation of now and spec.prune decide, and without them the
-// objects may go. A CRD without the field means an older controller.
+// yet: the annotation of now and spec.prune decide, and without them, or when
+// an older controller that still runs would follow the spec, the objects may go. A CRD without the field means an older controller.
 func TestJudgePrune_AReportThatIsDue(t *testing.T) {
 	yes := opmlabels.NamespaceMark{Set: true, Value: true, Written: "true"}
 	no := opmlabels.NamespaceMark{Set: true, Written: "false"}
@@ -176,8 +176,10 @@ func TestJudgePrune_AReportThatIsDue(t *testing.T) {
 		reason    string
 	}{
 		{"the annotation deletes", nil, true, read(yes), true, true, `opmodel.dev/prune on the namespace shop is "true"`},
-		{"the annotation keeps", true, true, read(no), false, true, `opmodel.dev/prune on the namespace shop is "false"`},
-		{"a wrong value keeps", true, true, read(wrong), false, true, "has a value that is not allowed"},
+		{"the annotation keeps", nil, true, read(no), false, true, `opmodel.dev/prune on the namespace shop is "false"`},
+		{"a wrong value keeps", nil, true, read(wrong), false, true, "has a value that is not allowed"},
+		{"the annotation keeps and the spec deletes", true, true, read(no), true, true, "has not looked"},
+		{"a wrong value and the spec deletes", true, true, read(wrong), true, true, "has not looked"},
 		{"the spec deletes", true, true, read(opmlabels.NamespaceMark{}), true, true, "spec.prune is set"},
 		{"nothing says so", nil, true, read(opmlabels.NamespaceMark{}), true, true, "has not looked"},
 		{"the namespace cannot be read", nil, true, NamespaceMarks{}, true, true, "has not looked"},

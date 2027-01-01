@@ -170,9 +170,13 @@ func (r *Record) decidePrune() (value bool, by string) {
 
 // decideByMark is decidePrune for a report that is out of date, when the
 // annotation that the namespace has now is known. It follows the order of the
-// controller. The default is known only when it decided the last report.
+// controller. The default is known only when it decided the last report. With
+// no report yet, a controller older than the CRD can still run: it follows
+// spec.prune and does not know the annotation, so a no is no promise then.
 func (r *Record) decideByMark(specDeletes bool) (value bool, by string) {
 	switch {
+	case r.PruneReport == nil && specDeletes && r.pruneMark.Set && !r.pruneMark.Value:
+		return true, ""
 	case r.pruneMark.Set && !r.pruneMark.Value:
 		return false, PruneFromNamespace
 	case specDeletes:

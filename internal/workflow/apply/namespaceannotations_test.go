@@ -534,7 +534,21 @@ func TestThinEditor_AnswersBeforeTheFirstReport(t *testing.T) {
 		})
 	}
 
-	log, err := shop(protected()).apply(Options{DryRun: true, NoPrune: true}, "keep")
+	log, err := shop(nil).apply(Options{DryRun: true}, "keep")
+	require.NoError(t, err, log)
+	assert.Contains(t, log, "the controller may remove 1 resource(s)")
+
+	// An older controller that still runs follows spec.prune and does not know
+	// the annotation.
+	c := controllerShop(t, true, nil, "ReconciliationSucceeded", protected())
+	c.crdHasPruneReport(t)
+	_, err = c.apply(Options{NoPrune: true, Timeout: 5 * time.Second}, "keep")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "may remove")
+	assert.Contains(t, err.Error(), "Run it again when the controller has looked at the instance")
+	assert.Empty(t, c.stored())
+
+	log, err = shop(protected()).apply(Options{DryRun: true, NoPrune: true}, "keep")
 	require.NoError(t, err, log)
 	assert.Contains(t, log, "the controller would keep 1 resource(s)")
 }
