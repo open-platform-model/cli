@@ -7,6 +7,7 @@ When a one-time task of a new version fails, `--wait` still waits until its time
 ## What Changes
 
 - A wait with `--wait` ends at once when Kubernetes reports that an object has failed: a Job that ended in failure, or a Deployment past its progress deadline. The error names the object and the reason. It holds for instances of the CLI and of the controller.
+- A rollout that was stuck already before the apply does not end the wait. Its cause may be repaired by then, and Kubernetes takes the report back only when the app is available.
 - For an instance of the CLI, the wait also covers an unchanged one-time task that the cluster refuses to update. Every other unchanged task is waited for already. A task that finished and was cleaned up is still not waited for.
 
 Everything else that is not healthy still means "not yet".

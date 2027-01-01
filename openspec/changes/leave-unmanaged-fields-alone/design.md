@@ -33,6 +33,12 @@ func leaveUnmanaged(rendered, live *unstructured.Unstructured) (*unstructured.Un
 
 `DiffResult` gets `LeftAlone []LeftAlone`, one entry for each object with a field or a line to name, and `DiffOptions` gets `IgnoresUnmanaged`, for a controller that does not know the annotation. `inventory.ControllerLeavesFieldsAlone(ctx, client) bool` reads it from the `Platform`.
 
+### The warnings come after the last object
+
+**Decision**: an apply prints the fields that it leaves alone in the turn of each object, and the warnings after the last one. A line that the object has from the module is dropped when another object of its component has the field.
+**Rationale**: a module can set the annotation only on a component, so a Service beside a Deployment gets `.spec.replicas` too. Whether another object has the field is known only when all were read. The controller follows the same rule.
+**Else**: no warning at all for a line from the module, which hides a typing error of its author.
+
 ### The apply holds only for the object that was read
 
 **Decision**: when the library returned another object than the render, the apply carries the `resourceVersion` of the live object that it was made from. After a conflict the object is read and judged again, a few times at most, as the other steps before an apply do. The dry run carries none.

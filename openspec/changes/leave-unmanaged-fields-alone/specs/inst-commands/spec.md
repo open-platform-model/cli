@@ -29,3 +29,17 @@ For a controller-managed instance, the diff SHALL leave named fields out only wh
 
 - **WHEN** the instance is controller-managed and the `Platform` reports controller 1.6.1, or no version
 - **THEN** the diff shows the replicas as a difference, and prints no line about a field that is left alone
+
+### Requirement: The diff warns about the same lines as the apply
+
+For a line of the annotation that the module gives to several objects of a component, the diff SHALL give a warning only where the apply gives one.
+
+#### Scenario: A Service beside a Deployment in the diff
+
+- **WHEN** the module gives the Deployment and the Service of one component the line `.spec.replicas`
+- **THEN** the diff prints no warning for the Service
+
+#### Scenario: No object of the component has the field in the diff
+
+- **WHEN** the module gives both the line `.spec.replica`
+- **THEN** the diff prints a warning for each of them

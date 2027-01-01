@@ -13,8 +13,37 @@ With `--wait`, `opm instance apply` and `opm module apply` of a CLI-managed inst
 
 #### Scenario: A rollout is stuck
 
-- **WHEN** an applied Deployment that observed its generation reports `Progressing=False` with reason `ProgressDeadlineExceeded`
+- **WHEN** an applied Deployment that observed its generation reports `Progressing=False` with reason `ProgressDeadlineExceeded`, and an earlier look of this wait found it without that report
 - **THEN** the command exits 1 at the next look and names the Deployment and `ProgressDeadlineExceeded`
+
+### Requirement: A rollout that was stuck before the apply does not end the wait
+
+`ProgressDeadlineExceeded` SHALL end the wait for a CLI-managed instance only when an earlier look of the same wait found the Deployment without that report. A report that is still about an earlier generation counts as the report, not as its absence. Until then the Deployment SHALL count as not ready yet. A failed Job SHALL end the wait at the first look too.
+
+#### Scenario: A stuck rollout that gets healthy
+
+- **WHEN** a Deployment reports `ProgressDeadlineExceeded` from the first look on, and becomes healthy before `--timeout` is over
+- **THEN** the command exits 0
+
+#### Scenario: A stuck rollout that stays so
+
+- **WHEN** a Deployment reports `ProgressDeadlineExceeded` at every look
+- **THEN** the command exits 1 when `--timeout` is over and names the Deployment
+
+#### Scenario: Only the number of pods changes
+
+- **WHEN** the report is there before the apply, the apply changes only the replicas, and the report is first about the earlier generation and then about the new one
+- **THEN** the command goes on waiting
+
+#### Scenario: A rollout that gets stuck again
+
+- **WHEN** the report of the first look goes away and comes back later
+- **THEN** the command exits 1 at that look and names the Deployment
+
+#### Scenario: A task that had failed before
+
+- **WHEN** the first look finds a Job with the condition `Failed=True`
+- **THEN** the command exits 1 at once
 
 ### Requirement: Only a failure ends the wait early
 
