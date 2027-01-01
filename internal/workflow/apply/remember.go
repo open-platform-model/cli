@@ -208,3 +208,34 @@ func refuseRestore(req *Request, rec *inventory.Record) error {
 	}
 	return nil
 }
+
+// refuseLeftBehind refuses to apply a version again that somebody went back
+// from, each time until the files change or the caller allows it: a job applies
+// the same files every night, and nobody reads what it says. rec is nil when
+// there is none.
+func refuseLeftBehind(req *Request, rec *inventory.Record) error {
+	if rec == nil || req.Restore != nil || req.Options.AllowRolledBack {
+		return nil
+	}
+	next, err := appliedRevision(req.Result, nil)
+	if err != nil {
+		return nil //nolint:nilerr // remember says that the values cannot be read
+	}
+	all := rec.Versions()
+	behind, ok := revisions.LeftBehind(all, next)
+	if !ok {
+		return nil
+	}
+	when := ""
+	for i := range all {
+		if all[i].Number == behind.Number+1 {
+			when = " on " + all[i].AppliedAt.Format("2006-01-02 15:04")
+		}
+	}
+	name, namespace := req.Result.Instance.Name, req.Result.Instance.Namespace
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+		"this is revision %d of instance %q, and somebody went back from it%s\n"+
+			"Change the files, or repeat the command with --allow-rolled-back\n"+
+			"The values that run now: opm instance history %s -n %s --revision %d -o yaml\nNothing was changed",
+		behind.Number, name, when, name, namespace, all[len(all)-1].Number)}
+}

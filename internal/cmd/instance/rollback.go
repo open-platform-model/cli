@@ -51,8 +51,9 @@ An app can look healthy and still not work, for example when it listens on
 another port than before. Name the revision when you know a better one.
 
 The version is built again from the ModuleInstance and the registry; the files of
-the instance are not needed and not changed. So the next 'opm instance apply' of
-them brings their version back, unless you change them first.
+the instance are not needed and not changed. While they still hold the version
+that you went back from, 'opm instance apply' of them stops and changes nothing.
+Change them, or pass --allow-rolled-back to apply that version again.
 
 It is applied as 'opm instance apply' does it, with the same checks: what the
 newer version added is deleted, and a PersistentVolumeClaim stays. Then the
@@ -161,6 +162,9 @@ func runInstanceRollback(ctx context.Context, identifier string, number int64, c
 		return nil
 	}
 	output.DetailLine(whereNow(rec.Name, way, done))
+	if done.Left != 0 {
+		output.DetailLine(fmt.Sprintf("An apply of the files of revision %d stops from now on, until you change them or add --allow-rolled-back.", done.Left))
+	}
 	return nil
 }
 

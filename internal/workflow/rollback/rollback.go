@@ -196,6 +196,9 @@ type Outcome struct {
 	// Revision is the newest revision afterwards; 0 when the record does not
 	// say that it is the version that came back.
 	Revision int64
+	// Left is the revision that this way back left, which an apply of its files
+	// refuses from now on; 0 when it left none.
+	Left int64
 }
 
 // Execute builds the version and applies it, and waits until it is healthy.
@@ -237,7 +240,7 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 	})
 	switch {
 	case done != nil:
-		done.Revision = req.newest(ctx)
+		done.Revision, done.Left = req.newest(ctx)
 	case err == nil && !req.DryRun:
 		// The apply has nothing to do and leaves the record as it is.
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
@@ -279,15 +282,25 @@ func (req *Request) command() string {
 }
 
 // newest is the number of the newest revision when that is the version that
-// came back, else 0.
-func (req *Request) newest(ctx context.Context) int64 {
+// came back, else 0, and the number of the revision that was left for it.
+func (req *Request) newest(ctx context.Context) (number, left int64) {
 	ctx, cancel := kubernetes.Detached(ctx, 10*time.Second)
 	defer cancel()
 	rec, err := inventory.GetRecord(ctx, req.Client, req.Record.Name, req.Record.Namespace)
 	if err != nil || rec == nil || rec.NewestRevision() == nil || !revisions.SameVersion(*rec.NewestRevision(), req.Target.To) {
-		return 0
+		return 0, 0
 	}
-	return rec.NewestRevision().Number
+	now, from := rec.NewestRevision(), &req.Target.From
+	// It ran before already, and was healthy: nothing was left now.
+	if from.Number == 0 || now.Number == from.Number && !from.HealthyAt.IsZero() {
+		return now.Number, 0
+	}
+	if n := len(rec.Revisions); n > 1 {
+		if behind, ok := revisions.LeftBehind(rec.Revisions, rec.Revisions[n-2]); ok && behind.Number == now.Number-1 {
+			left = behind.Number
+		}
+	}
+	return now.Number, left
 }
 
 // RequireList refuses an instance without a list when the ModuleInstance CRD of

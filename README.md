@@ -97,8 +97,9 @@ values adds a revision to the `ModuleInstance`. `opm instance history <name>`
 lists them, and `opm instance rollback <name>` brings the last healthy one back,
 or the one whose number you add: it builds that version again from the record and
 the registry, applies it with the checks of every apply, and waits until the app
-is healthy. The files of the
-instance are not changed, so their next apply brings their version back.
+is healthy. The files of the instance are not changed. While they still hold the
+version that you went back from, `opm instance apply` of them stops and changes
+nothing, until you change them or add `--allow-rolled-back`.
 
 The contents of disks do not go back. When the newer version changed a database,
 the earlier one may not be able to read it, and OPM cannot know that.

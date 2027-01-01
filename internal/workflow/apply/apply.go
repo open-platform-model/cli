@@ -213,6 +213,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if err := refuseRestore(&req, rec); err != nil {
 			return err
 		}
+		if err := refuseLeftBehind(&req, rec); err != nil {
+			return err
+		}
 		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
 			return previewThinEditor(ctx, req, rec)
 		}
@@ -228,6 +231,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 	}
 	if err := refuseRestore(&req, prevRecord); err != nil {
+		return err
+	}
+	if err := refuseLeftBehind(&req, prevRecord); err != nil {
 		return err
 	}
 

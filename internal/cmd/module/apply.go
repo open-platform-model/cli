@@ -79,6 +79,11 @@ it as a provider until the controller installs the instance. When a
 registration of the instance serves the platform already, apply refuses with
 exit code 2 and writes nothing. No flag lifts the refusal.
 
+Apply stops with exit code 2, before anything is written, when the module and
+its values are a version that somebody went back from with 'opm instance
+rollback'. It does so each time, also in a dry run, until they change. Pass
+--allow-rolled-back to apply that version again.
+
 Apply is refused with exit code 2, before anything is written, when a
 StatefulSet of the new version would mount another disk than the one that holds
 its data, so that the app would start empty. The message names both claims and
