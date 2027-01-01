@@ -123,13 +123,14 @@ func (r *refusedMarks) judge(ctx context.Context, req Request, obj *unstructured
 		return nil
 	}
 	r.names = append(r.names, "  "+name)
-	command := fmt.Sprintf("  kubectl annotate %s %s=true", kubernetes.KubectlArgsOf(ctx, req.K8sClient, obj), opmlabels.AnnotationKeep)
+	args := kubernetes.KubectlArgsOf(ctx, req.K8sClient, obj)
+	command := fmt.Sprintf("  kubectl annotate %s %s=true", args, opmlabels.AnnotationKeep)
 	if missing || marked {
 		r.wait, r.later = append(r.wait, obj.GetKind()+"/"+obj.GetName()), append(r.later, command)
 		return nil
 	}
 	if _, set := live.GetAnnotations()[opmlabels.AnnotationKeep]; set {
-		command += " --overwrite"
+		command = fmt.Sprintf("  kubectl annotate %s %s=true --overwrite", args, opmlabels.AnnotationKeep)
 	}
 	r.now = append(r.now, command)
 	return nil

@@ -204,7 +204,7 @@ func (r *rightsCheck) exists(ctx context.Context, named bool) (bool, error) {
 // account, and for those that it will delete.
 func (r *rightsCheck) needs(ctx context.Context, result *render.Result) (needs, error) {
 	var n needs
-	deletes := r.req.Record.SpecPrune == nil || *r.req.Record.SpecPrune
+	deletes := r.deletesObjects()
 	own := map[roleRef]bool{}
 	for _, obj := range result.Resources {
 		gvk := obj.GroupVersionKind()

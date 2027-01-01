@@ -26,13 +26,17 @@ The controller knows both annotations since 1.8.0. It looks at the owner before 
 
 Who may not read the namespace gets a warning, and the move goes on with `spec.prune: true` as before. That is safe: an annotation that says no wins over it, and the controller answers a move into a suspended namespace with `Suspended`, which takes the instance back. Any other failure of the read is a check without an answer, and nothing is written.
 
+### What the checks take for the answer
+
+`Record.JudgePrune` answers for the instance as it is now, and the checks need the answer for the time after the move, which writes `spec.prune`. So the checks decide it from `spec.prune`, the annotation and the version of the controller, in the order of the controller. A controller before 1.8.0, or one that does not say its version, follows `spec.prune` alone.
+
 ### A namespace that is suspended during the move
 
 The controller answers `Suspended`, and the move is taken back at once, as for `spec.suspend`. Nothing is new there.
 
 ### What a delete will do
 
-The command reads the annotations again at its end, because the move took time, and asks `Record.JudgePrune`. When the controller has not reported `status.prune` for this state, the text says that a delete may remove the objects.
+The command reads the annotations again at its end, because the move took time, and asks `Record.JudgePrune`. The controller writes its answer in a request of its own, so the command reads the instance again for 3 seconds at most. When the controller has not reported `status.prune` for this state then, the text says that a delete may remove the objects.
 
 ## Interfaces
 
@@ -43,6 +47,10 @@ The command reads the annotations again at its end, because the move took time, 
 // failure of that read. ReadNamespaceMarks is the same for a caller that goes
 // on without them.
 func GetNamespaceMarks(ctx context.Context, client *kubernetes.Client, namespace string) (NamespaceMarks, error)
+
+// KnowsNamespaceMarks reports whether the controller follows the annotations of
+// a namespace. A version that is not known says no.
+func (s KeepSupport) KnowsNamespaceMarks() bool
 ```
 
 Example:

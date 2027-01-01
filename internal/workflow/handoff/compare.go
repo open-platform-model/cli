@@ -66,7 +66,7 @@ func (c *checks) compare(ctx context.Context, result *render.Result) (registers 
 	}
 	for _, live := range besides {
 		switch {
-		case d.fromFiles[keyOfObject(live)] != nil || !controllerDeletes(rec, live):
+		case d.fromFiles[keyOfObject(live)] != nil || !c.deletesObjects() || !controllerDeletes(rec, live):
 		case c.marks.Knows && ownership.MarkedKeep(live.GetAnnotations()):
 			d.stays = append(d.stays, d.named(live))
 		default:
@@ -326,13 +326,13 @@ func staysAnyway(obj *unstructured.Unstructured) bool {
 	return kubernetes.IsProtectedKind(group, kind) || kubernetes.IsDataClaim(group, kind) || inventory.IsRegistration(group, kind)
 }
 
-// controllerDeletes reports that the controller would delete live, an object
-// that rec tracks and its module does not have.
+// controllerDeletes reports that a controller that deletes what the module no
+// longer has would delete live, an object that rec tracks.
 func controllerDeletes(rec *inventory.Record, live *unstructured.Unstructured) bool {
 	group, kind := live.GroupVersionKind().Group, live.GetKind()
 	owner := live.GetLabels()[opmlabels.ModuleInstanceUUID]
 	switch {
-	case rec.SpecPrune != nil && !*rec.SpecPrune, kubernetes.IsProtectedKind(group, kind):
+	case kubernetes.IsProtectedKind(group, kind):
 		return false
 	case owner != "" && owner != rec.InstanceUUID && owner != rec.PreviousInstanceUUID:
 		return false

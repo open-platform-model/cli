@@ -30,6 +30,7 @@ const (
 	shopPath        = "/apis/opmodel.dev/v1alpha1/namespaces/shop/moduleinstances/shop"
 	shopDeployment  = "/apis/apps/v1/namespaces/shop/deployments/shop"
 	shopService     = "/api/v1/namespaces/shop/services/shop-front"
+	shopNamespace   = "/api/v1/namespaces/shop"
 	platformPath    = "/apis/opmodel.dev/v1alpha1/platforms/cluster"
 	controllerPath  = "/apis/apps/v1/namespaces/opm-system/deployments/opm-controller-manager"
 	instanceCRDPath = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/moduleinstances.opmodel.dev"
@@ -121,6 +122,7 @@ func newShopCluster(t *testing.T, owner string) *shopCluster {
 			"inventory": object{"revision": 1, "digest": "sha256:one"},
 		},
 	}
+	c.objects[shopNamespace] = object{"apiVersion": "v1", "kind": "Namespace", "metadata": object{"name": "shop"}}
 	c.add(shopDeployment, "apps/v1", "Deployment", object{"replicas": 2, "template": podTemplate("web:1")})
 	c.add(shopService, "v1", "Service", object{"ports": []any{object{"port": 80}}})
 	c.objects[controllerPath] = object{
