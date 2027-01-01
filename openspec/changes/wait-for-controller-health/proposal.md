@@ -9,6 +9,7 @@
 - With `--wait`, an apply of a controller-managed instance waits until the controller reports it healthy for the version just applied. Otherwise it fails and names the objects that are not healthy.
 - When the apply changes nothing, the command asks the controller to look again and counts only the answer to that. The last report can be half an hour old.
 - Shortly before the time is over it asks once more, because the controller looks less and less often after an apply.
+- An apply, with and without `--wait`, no longer takes "still at work" of the controller for a failure.
 - Ctrl-C during that wait ends the command with exit code 1 and says that the change is written.
 
 Without `--wait` nothing changes. Instances that the CLI manages are not touched by this change.

@@ -45,6 +45,9 @@ type managedInstance struct {
 	onLook    func(look int) error
 	onRequest func() error
 
+	// rendered are the objects of the version.
+	rendered []*unstructured.Unstructured
+
 	looks, requests int
 	// sent are the requests about the instance, in order.
 	sent []string
@@ -162,6 +165,7 @@ func (m *managedInstance) apply(opts Options) (stdout, logged string, err error)
 	req.Log = output.InstanceLogger("hello")
 	req.K8sClient = &kubernetes.Client{Dynamic: dyn}
 	req.Options = opts
+	req.Result.Resources = m.rendered
 	record := &inventory.Record{
 		Owner: inventory.OwnerController, Name: "hello", Namespace: "demo", Generation: m.obj.GetGeneration(),
 	}
@@ -232,8 +236,11 @@ func TestThinEditor_WaitFailsWithTheReason(t *testing.T) {
 		},
 		"it is suspended": {
 			sameSpec: true,
-			written:  func(m *managedInstance) { m.report("False", "Suspended", "Unknown", "") },
-			code:     opmexit.ExitGeneralError,
+			written: func(m *managedInstance) {
+				m.report("False", "Suspended", "Unknown", "")
+				require.NoError(m.t, unstructured.SetNestedField(m.obj.Object, true, "spec", "suspend"))
+			},
+			code: opmexit.ExitGeneralError,
 			want: []string{
 				`its health is not known`, `suspended`,
 				`kubectl patch moduleinstance hello -n demo --type=merge -p '\{"spec":\{"suspend":false\}\}'`,
@@ -347,6 +354,7 @@ func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
 				withItsOwnClock(t, func(t *testing.T) {
 					m := newManagedInstance(t)
 					m.sameSpec = sameSpec
+					m.rendered = []*unstructured.Unstructured{waitDeployment("hello", 1, 1, 1), managedTask("hello-migrate", false)}
 					m.written = m.unhealthy
 					m.onRequest = func() error { m.answered(); return nil }
 					start := time.Now()
@@ -365,7 +373,7 @@ func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
 					assert.Contains(t, err.Error(), "opm instance status hello -n demo")
 					assert.NotContains(t, err.Error(), "timed out")
 					assert.Equal(t, reason == "JobFailed", strings.Contains(err.Error(), "delete the task and apply again"), err)
-					assert.Equal(t, reason == "JobFailed", strings.Contains(err.Error(), "\n  kubectl delete job <name> -n demo"), err)
+					assert.Equal(t, reason == "JobFailed", strings.Contains(err.Error(), "\n  kubectl delete job hello-migrate -n demo"), err)
 					assert.Empty(t, stdout, "no success is printed")
 				})
 			})
@@ -472,4 +480,132 @@ func TestPreviewThinEditor_WaitAsksNothingOfTheController(t *testing.T) {
 	req.Options.Wait = true
 
 	require.NoError(t, previewThinEditor(context.Background(), req, prunedRecord(false)))
+}
+
+// managedTask is a Job of the instance, which the cluster may clean up.
+func managedTask(name string, expires bool) *unstructured.Unstructured {
+	job := migrationJob("v1", nil)
+	job.SetName(name)
+	job.SetNamespace("demo")
+	if expires {
+		specOf(job)["ttlSecondsAfterFinished"] = int64(600)
+	}
+	return job
+}
+
+// The report does not say in fields which task failed, and deleting a task
+// that the cluster cleans up does not run it again.
+func TestThinEditor_SaysHowAFailedTaskRunsAgain(t *testing.T) {
+	const deletes, changes = "delete the task and apply again", "change the spec of the task"
+	for name, tt := range map[string]struct {
+		tasks          []*unstructured.Unstructured
+		want, wantNone []string
+	}{
+		"two tasks": {
+			tasks: []*unstructured.Unstructured{managedTask("seed", false), managedTask("hello-migrate", false)},
+			want:  []string{deletes, "\n  kubectl delete job <name> -n demo"}, wantNone: []string{changes, "delete job seed"},
+		},
+		"one that is cleaned up": {
+			tasks: []*unstructured.Unstructured{managedTask("hello-migrate", true)},
+			want:  []string{changes, "(Job/hello-migrate)"}, wantNone: []string{deletes, "kubectl delete"},
+		},
+		"one of each": {
+			tasks: []*unstructured.Unstructured{managedTask("seed", true), managedTask("hello-migrate", false)},
+			want:  []string{deletes, "\n  kubectl delete job <name> -n demo", changes, "(Job/seed)"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				m := newManagedInstance(t)
+				m.rendered = tt.tasks
+				m.written = func() { m.failed("JobFailed", "1/2 objects ready: Job demo/hello-migrate (NotReady)") }
+
+				_, _, err := m.apply(Options{Wait: true, Timeout: time.Minute})
+
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+				for _, want := range tt.want {
+					assert.Contains(t, err.Error(), want)
+				}
+				for _, not := range tt.wantNone {
+					assert.NotContains(t, err.Error(), not)
+				}
+			})
+		})
+	}
+}
+
+// What suspends it may be something else than its own spec, so the message of
+// the controller stands there and no command that would not help.
+func TestThinEditor_SuspendedByAnotherCause(t *testing.T) {
+	withItsOwnClock(t, func(t *testing.T) {
+		m := newManagedInstance(t)
+		m.written = func() { m.report("False", "Suspended", "Unknown", "") }
+
+		_, _, err := m.apply(Options{Wait: true, Timeout: time.Minute})
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Contains(t, err.Error(), "as it went")
+		assert.Contains(t, err.Error(), "opm instance status hello -n demo")
+		assert.NotContains(t, err.Error(), "kubectl patch")
+	})
+}
+
+// A controller that is still at work has not failed, with and without --wait.
+func TestThinEditor_GoesOnWhileTheControllerIsAtWork(t *testing.T) {
+	for _, wait := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wait %t", wait), func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				m := newManagedInstance(t)
+				m.written = func() { m.report("Unknown", "Progressing", "Unknown", "") }
+				m.onLook = func(look int) error {
+					if look == 4 {
+						m.healthy()
+					}
+					return nil
+				}
+
+				_, _, err := m.apply(Options{Wait: wait, Timeout: time.Minute})
+
+				require.NoError(t, err)
+				assert.Equal(t, 4, m.looks)
+			})
+		})
+	}
+}
+
+func TestThinEditor_StillAtWorkWhenTheTimeIsOver(t *testing.T) {
+	for _, wait := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wait %t", wait), func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				m := newManagedInstance(t)
+				m.written = func() { m.report("Unknown", "Progressing", "Unknown", "") }
+				start := time.Now()
+
+				_, _, err := m.apply(Options{Wait: wait, Timeout: time.Minute})
+
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+				assert.Equal(t, time.Minute, time.Since(start))
+				assert.Contains(t, err.Error(), "timed out")
+				assert.Contains(t, err.Error(), "Progressing")
+			})
+		})
+	}
+}
+
+func TestThinEditor_EndsWhenTheControllerLetGo(t *testing.T) {
+	for wait, want := range map[bool]string{false: "ManagedExternally", true: "does not manage it any more"} {
+		t.Run(fmt.Sprintf("wait %t", wait), func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				m := newManagedInstance(t)
+				m.written = func() { m.report("Unknown", "ManagedExternally", "Unknown", "") }
+				start := time.Now()
+
+				_, _, err := m.apply(Options{Wait: wait, Timeout: time.Minute})
+
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+				assert.Contains(t, err.Error(), want)
+				assert.Less(t, time.Since(start), 5*time.Second)
+			})
+		})
+	}
 }

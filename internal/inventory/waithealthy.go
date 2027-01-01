@@ -62,6 +62,8 @@ type UnhealthyError struct {
 	Message string
 	// Reason is the reason of the report behind a WaitFailed.
 	Reason string
+	// SuspendedBySpec says, for a WaitSuspended, that spec.suspend does it.
+	SuspendedBySpec bool
 	// Err is the failed read or request behind it, when there is one.
 	Err error
 	// NeverRead says that no read of the instance worked; Err is the last one.
@@ -162,7 +164,9 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 	w.seen = rec
 	// No request is answered for it, so this comes first.
 	if ready := rec.ReadyFor(w.Generation); ready != nil && ready.Status == ConditionFalse && ready.Reason == reasonSuspended {
-		return false, w.end(WaitSuspended, "it is suspended, so the controller does not look at it")
+		err := w.end(WaitSuspended, "it is suspended, so the controller does not look at it: "+ready.Message)
+		err.SuspendedBySpec = rec.Suspend
+		return false, err
 	}
 
 	if w.Unchanged && !w.asked {
@@ -191,6 +195,8 @@ func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
 		w.say(fmt.Sprintf("waiting until the instance is healthy (timeout %s)", w.Timeout))
 	case ready != nil && ready.Status == ConditionFalse:
 		return false, w.end(WaitNotReconciled, ConditionTypeReady+": "+ready.Describe())
+	case settled(ready):
+		return false, w.end(WaitChanged, "the controller does not manage it any more")
 	default:
 		return false, nil
 	}

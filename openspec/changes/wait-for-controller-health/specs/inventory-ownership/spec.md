@@ -37,7 +37,7 @@ In the wait of `--wait`, a controller-owned instance that is `Ready` and tracks 
 
 ### Requirement: The wait reads the instance only, and nothing changes without --wait
 
-The wait of `--wait` against a controller-owned instance SHALL read the `ModuleInstance` only, never the objects of the instance. Without `--wait`, the output, the exit code and the requests of the command SHALL be as before.
+The wait of `--wait` against a controller-owned instance SHALL read the `ModuleInstance` only, never the objects of the instance. Without `--wait`, the output, the exit code and the requests of the command SHALL be as before, except for a controller that is still at work.
 
 #### Scenario: Without the flag
 
@@ -63,14 +63,38 @@ The wait of `--wait` against a controller-owned instance SHALL end at once with 
 - **WHEN** the instance is gone, or carries a deletion timestamp
 - **THEN** the command exits 1 and says so
 
+### Requirement: An apply of a controller-owned instance goes on while the controller is at work
+
+An apply of a controller-owned instance, with or without `--wait`, SHALL NOT take `Ready=Unknown` for an answer, because the controller reports it while it works, until `--timeout` is over. `Ready=Unknown` with reason `ManagedExternally` SHALL end it at once with exit code 1, because the controller then does nothing more with the instance.
+
+#### Scenario: The controller has begun and not finished
+
+- **WHEN** the controller reports `Ready=Unknown` with reason `Progressing` for the written generation, and `Ready=True` a moment later
+- **THEN** the command does not exit at the first report, and an apply without `--wait` exits 0 at the second
+
+#### Scenario: The controller does not finish in time
+
+- **WHEN** the report is still `Progressing` when `--timeout` is over
+- **THEN** the command exits 1 and says that the time is over
+
+#### Scenario: The controller let the instance go
+
+- **WHEN** the controller reports `Ready=Unknown` with reason `ManagedExternally` for the written generation
+- **THEN** the command exits 1 at once
+
 ### Requirement: A suspended instance ends the wait at once
 
-The controller does not reconcile a suspended instance and answers no request for it. When `Ready` is `False` with reason `Suspended` for the written generation, the wait of `--wait` SHALL end at once with exit code 1, also when the apply changed nothing, and SHALL say that the instance is suspended and how to resume it.
+The controller does not reconcile a suspended instance and answers no request for it. When `Ready` is `False` with reason `Suspended` for the written generation, the wait of `--wait` SHALL end at once with exit code 1, also when the apply changed nothing, and SHALL say that the instance is suspended and give the message of the controller. When `spec.suspend` is `true`, it SHALL give the command that resumes the instance.
 
 #### Scenario: An unchanged suspended instance
 
 - **WHEN** an apply with `--wait` changes nothing and the instance reports `Ready=False` with reason `Suspended`
 - **THEN** the command exits 1 at the first look, names the suspension, and sends no request to look again
+
+#### Scenario: An instance that something else suspends
+
+- **WHEN** the instance reports `Ready=False` with reason `Suspended` and its `spec.suspend` is not `true`
+- **THEN** the error holds the message of the controller and no command to change `spec.suspend`
 
 ### Requirement: A failed read does not decide the wait for a controller-owned instance
 

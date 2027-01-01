@@ -113,7 +113,7 @@ func (e *FailedError) Error() string {
 //
 // Every look reads all objects, so that it ends well only when all of them are
 // healthy at once. Only a Job that was seen complete is not read again. stands,
-// when set, runs after each look: a *SupersededError ends the wait, and any
+// when set, runs after each look: a *HealthUnknownError ends the wait, and any
 // other error says that it is not known whether the objects are still those of
 // the caller, so that the look cannot end well.
 func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time, stands func(context.Context) error) error {
@@ -124,16 +124,23 @@ func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstr
 	defer ticker.Stop()
 
 	looks := healthLooks{moving: map[*unstructured.Unstructured]bool{}, finished: map[*unstructured.Unstructured]bool{}}
-	for {
+	var last []*unstructured.Unstructured
+	for first := true; ; first = false {
 		pending, err := looks.look(ctx, client, objs)
 		var unknown error
 		if stands != nil {
 			unknown = stands(ctx)
 		}
-		var superseded *SupersededError
+		// A look that the end of the time cut off says nothing about the
+		// objects that it did not reach.
+		if ctx.Err() != nil && len(pending) > 0 && !first {
+			pending = last
+		}
+		last = pending
+		var replaced *HealthUnknownError
 		switch {
-		case errors.As(unknown, &superseded):
-			return superseded
+		case errors.As(unknown, &replaced):
+			return replaced
 		case err != nil:
 			return err
 		case len(pending) == 0 && unknown == nil:
@@ -147,7 +154,7 @@ func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstr
 			case !errors.Is(ctx.Err(), context.DeadlineExceeded):
 				return ctx.Err()
 			case len(pending) == 0:
-				return fmt.Errorf("timed out after %s: %w", elapsed, unknown)
+				return &HealthUnknownError{Message: fmt.Sprintf("timed out after %s: %v", elapsed, unknown)}
 			}
 			return fmt.Errorf("timed out after %s waiting for %s to become ready", elapsed, describeObjects(pending))
 		case <-ticker.C:
@@ -155,11 +162,11 @@ func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstr
 	}
 }
 
-// SupersededError ends a health wait whose objects are no longer those of the
-// caller.
-type SupersededError struct{ Message string }
+// HealthUnknownError ends a health wait that cannot tell the health of what the
+// caller applied: the objects are no longer its own, or that is not known.
+type HealthUnknownError struct{ Message string }
 
-func (e *SupersededError) Error() string { return e.Message }
+func (e *HealthUnknownError) Error() string { return e.Message }
 
 // healthLooks is what a health wait keeps from look to look: which objects it
 // saw without the report of a stuck rollout, and which Jobs it saw complete.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -46,15 +47,15 @@ func waitForHealthy(ctx context.Context, req Request, resources []*unstructured.
 			return interrupted(instanceLog, "everything was applied and recorded; the wait for health was not finished")
 		}
 		name, namespace := req.Result.Instance.Name, req.Result.Instance.Namespace
-		var superseded *kubernetes.SupersededError
-		if errors.As(err, &superseded) {
+		var unknown *kubernetes.HealthUnknownError
+		if errors.As(err, &unknown) {
 			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 				"instance %q was applied but the health of this version is not known: %w\nLook at it with:\n  opm instance status %s -n %s",
 				name, err, name, namespace)}
 		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"instance %q was applied but is not healthy: %w\nThe resources are in place. Inspect them with:\n  opm instance status %s -n %s%s",
-			name, err, name, namespace, runFailedTasksAgain(err))}
+			name, err, name, namespace, runTasksAgain(failedTasks(err), (*unstructured.Unstructured).GetName))}
 	}
 
 	output.Println(output.FormatCheckmark("Instance healthy"))
@@ -76,36 +77,69 @@ func stillApplied(req Request) func(context.Context) error {
 		case err != nil:
 			return fmt.Errorf("the ModuleInstance could not be read, so it is not known whether this version is still the applied one: %w", err)
 		case rec == nil:
-			return &kubernetes.SupersededError{Message: "the ModuleInstance was deleted while the command waited"}
+			return &kubernetes.HealthUnknownError{Message: "the ModuleInstance was deleted while the command waited"}
 		case rec.Terminating:
-			return &kubernetes.SupersededError{Message: "the ModuleInstance is being deleted"}
+			return &kubernetes.HealthUnknownError{Message: "the ModuleInstance is being deleted"}
 		case rec.Owner != inventory.OwnerCLI || rec.LastAppliedRenderDigest != digest:
-			return &kubernetes.SupersededError{Message: "its spec was changed again while the command waited"}
+			return &kubernetes.HealthUnknownError{Message: "its spec was changed again while the command waited"}
 		}
 		return nil
 	}
 }
 
-// taskStays says why the next apply does not run a failed task again.
-const taskStays = "\nA failed task that did not change does not run again at the next apply. Repair the cause, delete the task and apply again. " +
-	"This deletes the task and its pods, and no data of the app:\n"
-
-// runFailedTasksAgain is the advice for the failed Jobs of a health wait.
-func runFailedTasksAgain(err error) string {
-	var failed *kubernetes.FailedError
-	if !errors.As(err, &failed) {
-		return ""
-	}
-	var commands []string
-	for _, f := range failed.Failed {
-		if f.Reason == health.ReasonJobFailed {
-			commands = append(commands, fmt.Sprintf("  kubectl delete job %s -n %s", f.Object.GetName(), f.Object.GetNamespace()))
+// runTasksAgain says how the failed tasks among jobs run again, since the next
+// apply leaves a task alone that did not change. A Job that the cluster cleans
+// up counts as finished once it is gone, so only a change of it helps there.
+// name is the Job in the command, for a caller that does not know which failed.
+func runTasksAgain(jobs []*unstructured.Unstructured, name func(*unstructured.Unstructured) string) string {
+	var commands, expiring []string
+	for _, job := range jobs {
+		if health.ExpiresAfterFinish(job) {
+			expiring = append(expiring, "Job/"+job.GetName())
+			continue
+		}
+		command := fmt.Sprintf("  kubectl delete job %s -n %s", name(job), job.GetNamespace())
+		if !slices.Contains(commands, command) {
+			commands = append(commands, command)
 		}
 	}
-	if len(commands) == 0 {
-		return ""
+	var advice string
+	if len(commands) > 0 {
+		advice = "\nA failed task that did not change does not run again at the next apply. Repair the cause, delete the task and apply again. " +
+			"This deletes the task and its pods, and no data of the app:\n" + strings.Join(commands, "\n")
 	}
-	return taskStays + strings.Join(commands, "\n")
+	if len(expiring) > 0 {
+		advice += fmt.Sprintf("\nTo delete a task with ttlSecondsAfterFinished does not run it again, because an apply takes it as finished when it is gone (%s). "+
+			"Repair the cause, change the spec of the task, such as a variable, and apply again.", strings.Join(expiring, ", "))
+	}
+	return advice
+}
+
+// failedTasks are the failed Jobs of a health wait.
+func failedTasks(err error) []*unstructured.Unstructured {
+	var failed *kubernetes.FailedError
+	if !errors.As(err, &failed) {
+		return nil
+	}
+	var jobs []*unstructured.Unstructured
+	for _, f := range failed.Failed {
+		if f.Reason == health.ReasonJobFailed {
+			jobs = append(jobs, f.Object)
+		}
+	}
+	return jobs
+}
+
+// runRenderedTasksAgain is the advice for a version of which a Job failed. The
+// controller says only in words which one, so several are left open.
+func runRenderedTasksAgain(req Request) string {
+	tasks := slices.DeleteFunc(slices.Clone(req.Result.Resources), func(obj *unstructured.Unstructured) bool { return !kubernetes.IsJob(obj) })
+	return runTasksAgain(tasks, func(job *unstructured.Unstructured) string {
+		if len(tasks) == 1 {
+			return job.GetName()
+		}
+		return "<name>"
+	})
 }
 
 // waitForControllerHealth blocks until the controller reports the instance
@@ -148,12 +182,15 @@ func waitForControllerHealth(ctx context.Context, req Request, generation int64,
 	case inventory.WaitTimedOut:
 	case inventory.WaitFailed:
 		if unhealthy.Reason == health.ReasonJobFailed {
-			next = "The change is written. " + look + taskStays + fmt.Sprintf("  kubectl delete job <name> -n %s", namespace)
+			next = "The change is written. " + look + runRenderedTasksAgain(req)
 		}
 	case inventory.WaitSuspended:
 		verdict = "its health is not known"
-		next = fmt.Sprintf("The change is written. Let the controller go on with it with:\n"+
-			"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"suspend\":false}}'", name, namespace)
+		next = "The change is written. " + look
+		if unhealthy.SuspendedBySpec {
+			next = fmt.Sprintf("The change is written. Let the controller go on with it with:\n"+
+				"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"suspend\":false}}'", name, namespace)
+		}
 	case inventory.WaitNotReconciled:
 		next = fmt.Sprintf("The change is written and the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s", name, namespace)
 	case inventory.WaitGone:

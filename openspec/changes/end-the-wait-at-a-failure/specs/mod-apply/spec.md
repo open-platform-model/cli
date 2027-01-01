@@ -99,7 +99,7 @@ With `--wait`, an apply of a CLI-managed instance SHALL exit 0 only after a look
 
 ### Requirement: The wait ends when another version is applied meanwhile
 
-With `--wait`, an apply of a CLI-managed instance SHALL exit 1 and say that the instance was changed while it waited, when the `ModuleInstance` no longer records the render of this apply or is no longer managed by the CLI. It SHALL exit 1 too when the `ModuleInstance` is gone or is being deleted. A failed read of it SHALL NOT end the wait, and the command SHALL NOT exit 0 without an answer.
+With `--wait`, an apply of a CLI-managed instance SHALL exit 1 and say that the instance was changed while it waited, when the `ModuleInstance` no longer records the render of this apply or is no longer managed by the CLI. It SHALL exit 1 too when the `ModuleInstance` is gone or is being deleted. A failed read of it SHALL NOT end the wait, and the command SHALL NOT exit 0 without an answer. An end for these reasons SHALL say that the health is not known, and not that the instance is not healthy.
 
 #### Scenario: Somebody else applies another version
 
@@ -119,3 +119,12 @@ An apply leaves a failed Job that did not change as it is. When a failed Job end
 
 - **WHEN** the Job `migrate` ends the wait
 - **THEN** the error holds `kubectl delete job migrate -n <namespace>`
+
+### Requirement: The error does not advise to delete a task that the cluster cleans up
+
+An apply takes a Job that sets `ttlSecondsAfterFinished` and is gone as finished. When such a Job ends the wait, the error SHALL NOT advise to delete it, and SHALL say that it runs again only when its spec changes.
+
+#### Scenario: A failed task with a time to live
+
+- **WHEN** the Job `migrate` sets `ttlSecondsAfterFinished` and ends the wait
+- **THEN** the error names it, holds no `kubectl delete`, and says to change its spec

@@ -560,5 +560,46 @@ func replacedAt(look, at int) error {
 	if look < at {
 		return nil
 	}
-	return &SupersededError{Message: "replaced"}
+	return &HealthUnknownError{Message: "replaced"}
+}
+
+// A look that the end of the time cuts off did not reach all objects. Only
+// what the last whole look found is named.
+func TestWaitHealthy_ALookThatIsCutOffNamesNoHealthyObject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inner, _ := watchedCluster(readings{"slow": {rollingOut("slow")}, "web": {rolledOut("web")}, "api": {rolledOut("api")}})
+		start := time.Now()
+		ctx, cancel := context.WithDeadline(t.Context(), start.Add(5*time.Second))
+		defer cancel()
+		inner.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
+			time.Sleep(700 * time.Millisecond) // the cluster is slow
+			if ctx.Err() != nil {
+				return true, nil, ctx.Err()
+			}
+			return false, nil, nil
+		})
+
+		err := WaitHealthy(ctx, inner, []*unstructured.Unstructured{rollingOut("slow"), rollingOut("web"), rollingOut("api")}, start, nil)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "waiting for Deployment/slow in shop to become ready")
+	})
+}
+
+// The library judges these. The cases hold what the command promises of it.
+func TestHealthyPredicate_CustomResources(t *testing.T) {
+	resource := func(apiVersion, kind, ready string, observed int64) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": apiVersion, "kind": kind,
+			"metadata": map[string]any{"name": "x", "namespace": "shop", "generation": int64(2)},
+			"status": map[string]any{
+				"observedGeneration": observed,
+				"conditions":         []any{map[string]any{"type": "Ready", "status": ready}},
+			},
+		}}
+	}
+	assert.True(t, HealthyPredicate(resource("example.com/v1", "Widget", "True", 2)))
+	assert.False(t, HealthyPredicate(resource("example.com/v1", "Widget", "True", 1)), "the status is about an earlier generation")
+	assert.False(t, HealthyPredicate(resource("serving.knative.dev/v1", "Service", "False", 2)), "no Service of Kubernetes")
+	assert.True(t, HealthyPredicate(resource("serving.knative.dev/v1", "Service", "True", 2)))
 }
