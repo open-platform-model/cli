@@ -15,6 +15,7 @@ import (
 	"cuelang.org/go/mod/modfile"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/output"
@@ -87,6 +88,8 @@ type Resolution struct {
 	// Catalogs names each registry entry of a module-deps platform as
 	// "<path> <version>", in path order. Set only for SourceModuleDeps.
 	Catalogs []string
+	// Pins are the same catalogs as path and version, such as v5.0.0.
+	Pins []revisions.Catalog
 	// Carried maps each module replacement a module-deps platform carried
 	// to the target written into its cue.mod/local-module.cue. Set only
 	// for SourceModuleDeps; the render words these rows as the module's.

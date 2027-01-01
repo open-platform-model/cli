@@ -58,6 +58,8 @@ type CRDFields struct {
 	// Tasks is status.tasks. Unlike the others it is false for a CRD that
 	// cannot be checked: a write of a field the schema lacks fails.
 	Tasks bool
+	// Revisions is status.revisions.
+	Revisions bool
 }
 
 // ReadCRDFieldFloor is GateCRDFieldFloor that also reports, from the same

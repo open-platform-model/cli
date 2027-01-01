@@ -107,6 +107,10 @@ type Request struct {
 	// its files set beside the values. Nil when the instance has no files.
 	WithoutFiles func(ctx context.Context) (*workflowrender.Result, error)
 
+	// Restore says that the apply brings an earlier version back. Nil for an
+	// apply of files.
+	Restore *Restore
+
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
