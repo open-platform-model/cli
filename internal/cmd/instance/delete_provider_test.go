@@ -281,7 +281,8 @@ func TestDeleteProvider_AMarkedClaimStays(t *testing.T) {
 			reads := 0
 			c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("get", "transformerregistrations",
 				func(k8stesting.Action) (bool, runtime.Object, error) {
-					if reads++; reads == 1 {
+					reads++
+					if reads == 1 {
 						return true, providerClaim(), nil
 					}
 					return true, marked(), nil
