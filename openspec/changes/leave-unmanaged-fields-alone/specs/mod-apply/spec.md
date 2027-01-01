@@ -53,7 +53,7 @@ For an object that exists, `opm instance apply` and `opm module apply` of a CLI-
 
 ### Requirement: An apply names the fields that it left alone
 
-An apply and its dry run SHALL print one line for each field that was left alone and whose value is not the one of the module, with the object, the field and the annotation. They SHALL print one warning for each line of the annotation that the library cannot follow. Such a line SHALL NOT fail the command. No output SHALL show a value of a field. Each line SHALL be printed once for each object.
+An apply and its dry run SHALL print one line for each field that was left alone and whose value is not the one of the module, with the object, the field and the annotation. They SHALL print a warning for a line of the annotation that the library cannot follow. Such a line SHALL NOT fail the command. No output SHALL show a value of a field. Each line SHALL be printed once for each object.
 
 #### Scenario: A field differs
 
@@ -74,6 +74,30 @@ An apply and its dry run SHALL print one line for each field that was left alone
 
 - **WHEN** an apply leaves `.data.password` of a Secret alone
 - **THEN** the line names the key and no value
+
+### Requirement: A line that fits another object of the component gives no warning
+
+A module sets the annotation on a component, and each object of the component gets it. An apply and its dry run SHALL NOT warn about a line that an object has from the module when another object of the same component, by the label `component.opmodel.dev/name`, has the field. An object that does not exist yet, or that could not be read, SHALL count as one that has it. A line that only the object in the cluster holds, and a line that no object of the component has, SHALL give the warning.
+
+#### Scenario: A Service beside a Deployment
+
+- **WHEN** the module gives the Deployment and the Service of one component the line `.spec.replicas`
+- **THEN** there is no warning for the Service
+
+#### Scenario: No object of the component has the field
+
+- **WHEN** the module gives both the line `.spec.replica`
+- **THEN** there is a warning for each of them
+
+#### Scenario: A line set by hand
+
+- **WHEN** somebody sets the line `.spec.replicas` on the Service in the cluster, and the module does not
+- **THEN** there is a warning for the Service
+
+#### Scenario: Another component has the field
+
+- **WHEN** only an object of another component has the field
+- **THEN** there is a warning
 
 ### Requirement: An object that cannot be read is not applied
 

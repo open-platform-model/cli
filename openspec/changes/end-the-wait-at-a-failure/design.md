@@ -12,6 +12,16 @@ Both waits exist: `kubernetes.Wait` polls the objects of an instance of the CLI,
 **Rationale**: a wrong "failed" is worse than a slow one. An app that crashes twice until its database is up is not broken.
 **Else**: signs such as a crashing pod or an image that cannot be pulled.
 
+### An old report of a stuck rollout is waited out
+
+**Decision**: a stuck rollout ends the wait only when it is news: an earlier look found the Deployment without the report.
+**Rationale**: an operator repairs the cause, such as a missing Secret or a full quota, and applies again. In a cluster, the report then stood for 2 to 36 more seconds, until the app was available. A wait that ends there calls a repaired app broken. The price is that a rollout that stays stuck is waited for until the time is over.
+**Else**: comparing the report with the time of the apply. Kubernetes renews the time of a report, and clocks differ.
+
+For an instance of the CLI, one look is enough, because the object shows whose generation the report is about. After a change of only the replicas, Kubernetes shows the old report first for the earlier and then for the new generation, before it takes it back. So the report counts as present whatever generation it is about.
+
+For an instance of the controller, only `Healthy` is there. The controller can judge before Kubernetes observed the change and report `NotRolledOut`, and report the old failure at its next look, some 10 seconds later. So the absence has to last 20 seconds. With a progress deadline below that, such a wait goes on until its time is over; the default deadline is 10 minutes.
+
 ### The failure check belongs to the health wait alone
 
 **Decision**: the poll loop gets an optional check, and only the wait behind `--wait` sets it:
@@ -55,4 +65,5 @@ Exit code 1, as for a wait that ran out of time.
 
 ## Risks
 
+- A rollout that gets stuck, recovers and gets stuck again between two looks is one report for the wait, which then goes on until its time is over.
 - A controller that does not know `JobFailed` reports `NotRolledOut`, so there a failed Job ends the wait only when the time is over.
