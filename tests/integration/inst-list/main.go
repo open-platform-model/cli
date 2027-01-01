@@ -143,15 +143,11 @@ func main() {
 	// ----------------------------------------------------------------
 	step(3, "Ownership visibility - controller-owned and cli-owned instances resolve correctly")
 
-	// Re-mark app-three as controller-owned by rewriting its spec.owner. Ownership
+	// Re-mark app-three as controller-owned by moving it. Ownership
 	// now derives from the CR's spec.owner, not a record's createdBy.
-	_, err = inventory.ApplySpec(ctx, client, inventory.SpecInput{
-		Name:          instanceThree,
-		Namespace:     nsB,
-		Owner:         inventory.OwnerController,
-		ModulePath:    modulePath,
-		ModuleVersion: moduleVersion,
-	})
+	three, err := inventory.GetRecord(ctx, client, instanceThree, nsB)
+	check("reading app-three", err)
+	_, err = inventory.PatchHandover(ctx, client, three, inventory.Handover{Owner: inventory.OwnerController})
 	check("marking app-three controller-owned", err)
 
 	controllerRead, err := inventory.GetRecord(ctx, client, instanceThree, nsB)
