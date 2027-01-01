@@ -189,6 +189,13 @@ Check scripts that read the output of `opm`:
 - The question of `opm instance delete` says "the PersistentVolumeClaims it tracks are kept". Before, it said "PersistentVolumeClaims are kept".
 - A claim that the instance tracks, and that goes because its owner is deleted, is listed as `- deleted`. Before, it was listed as `= kept`, although Kubernetes deleted it.
 - The last line of `opm controller uninstall` counts marked objects apart when there are any, for example `1 kept`.
+### 1.6.1
+
+**`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes only from `kubectl` and from the OPM controller, and only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
+
+**Check what you changed with `kubectl` on purpose:** a port, a variable, the source of a volume, a mount or the kind of a probe. Put it into the values of the instance or into the module before the next apply. A volume matters most. If you moved it to a PersistentVolumeClaim by hand, the app starts on the volume of the module again. The claim is not deleted, but the app does not see its data. To see what the next apply takes back, run `opm instance diff` or `opm instance apply --dry-run`. Such a dry run now exits 0, where it exited 1 before.
+
+**What another program holds is not taken.** This is also so when that program set only a detail of the port, such as its host port. Then `apply` stops as before, and the message names the program and the field. To give a port back to OPM, change it once with `kubectl edit`; the next `apply` takes it from there.
 
 ### 1.6.0
 
