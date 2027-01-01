@@ -148,9 +148,10 @@ type preflightOutcome struct {
 	absent, changed bool
 }
 
-// preflightOne asks the API server about obj. The live object is read only
-// when the answer is needed for more than the verdict: a definition, and a
-// claim whose size the apply may keep.
+// preflightOne asks the API server about obj as the apply sends it. The live
+// object is read only when more than the verdict depends on it: a definition,
+// a claim whose size the apply may keep, and an object whose module would take
+// off a mark that somebody may have set by hand.
 func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, definition bool) preflightOutcome {
 	var live *unstructured.Unstructured
 	var out preflightOutcome
@@ -164,8 +165,8 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 			out.absent = true
 		}
 	}
-	if live != nil {
-		obj = withoutOverwrittenMark(obj, live)
+	if !out.absent {
+		obj = asSent(ctx, client, obj, live)
 	}
 	if live != nil && isClaim {
 		obj, _ = keepClaimSize(ctx, client, obj, live)

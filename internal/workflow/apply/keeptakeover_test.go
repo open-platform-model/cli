@@ -1,11 +1,14 @@
 package apply
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
@@ -173,4 +176,65 @@ func TestExecute_ARefusedApplyLeavesTheMark(t *testing.T) {
 			}, deployment(80))
 		})
 	}
+}
+
+// Somebody marks an object while the apply takes over what the controller
+// applied. The apply reads the object again and sees the mark.
+func TestExecute_AMarkSetDuringTheWayBackFromTheControllerStays(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byController, keeping(deployment(80), "false"))
+	c.beforeTakeover = func(attempt int) {
+		if attempt == 1 {
+			c.editAs("kubectl-annotate", deployment(80), markAnd("true", nil))
+		}
+	}
+
+	require.NoError(t, c.execute(Options{}, keeping(deployment(80), "false")))
+
+	assert.Equal(t, 2, c.takeovers, "the first one conflicts")
+	assert.Equal(t, "true", c.keepValue(deployment(80)))
+}
+
+// The check before the first write asks about the object that the apply sends:
+// one without the value of the module. A policy that protects marks accepts it.
+func TestExecute_TheCheckLeavesOutWhatTheApplyLeavesOut(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, edit := range map[string]func(*unstructured.Unstructured){"no port": nil, "a port to take back": setPort(8080)} {
+		t.Run(name, func(t *testing.T) {
+			c := newManagedCluster(t)
+			c.applyAs(byCLI, keeping(deployment(80), "false"))
+			c.editAs(byEdit, deployment(80), markAnd("true", edit))
+			c.policy = func(obj *unstructured.Unstructured) error {
+				if obj.GetAnnotations()[opmlabels.AnnotationKeep] != "false" {
+					return nil
+				}
+				return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("a mark is not taken off"))
+			}
+
+			log := captureLog(t)
+			require.NoError(t, c.execute(Options{DryRun: true}, keeping(deployment(9090), "false")), log.String())
+			require.NoError(t, c.execute(Options{}, keeping(deployment(9090), "false")), log.String())
+
+			c.assertPorts(deployment(80), map[string]int64{"http": 9090})
+			assert.Equal(t, "true", c.keepValue(deployment(80)))
+		})
+	}
+}
+
+// A new version drops the wrong value of the module. The apply takes it off,
+// so neither it nor its dry run says that the object is kept.
+func TestExecute_ATakeoverDoesNotReportAValueThatTheModuleDrops(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byCLI, keeping(deployment(80), "ture"))
+	c.editAs(byEdit, deployment(80), setPort(8080))
+
+	log := captureLog(t)
+	require.NoError(t, c.execute(Options{DryRun: true}, deployment(9090)))
+	assert.Contains(t, log.String(), wouldTakeLine(deployment(80), 8080, byEdit))
+	require.NoError(t, c.execute(Options{}, deployment(9090)))
+
+	assertReports(t, log.String())
+	assert.Empty(t, c.keepValue(deployment(80)))
 }
