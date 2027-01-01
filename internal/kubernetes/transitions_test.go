@@ -41,7 +41,8 @@ func secretResources(client *Client, live *unstructured.Unstructured) func() (bo
 	rendered := secret(map[string]any{"new": "bg=="})
 	return func() (bool, []string, error) {
 		resources := client.ResourceClient(liveGVR(live), "apps")
-		return beforeApply(context.Background(), resources, rendered, live, false)
+		_, changed, notes, err := beforeApply(context.Background(), resources, rendered, live, false)
+		return changed, notes, err
 	}
 }
 
@@ -61,7 +62,7 @@ func TestBeforeApply_RemovesTheDroppedSecretKeys(t *testing.T) {
 	require.Len(t, *sent, 1)
 	assert.Equal(t, string(types.MergePatchType)+` opm-cli {"data":{"password":null},"metadata":{"resourceVersion":"7"}}`, (*sent)[0])
 
-	_, notes, err = beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), secret(map[string]any{"new": "bg=="}), live, true)
+	_, _, notes, err = beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), secret(map[string]any{"new": "bg=="}), live, true)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"would remove key password"}, notes)
 	assert.Len(t, *sent, 1, "a dry run changes nothing")
@@ -109,7 +110,7 @@ func TestBeforeApply_HandsTheReplicaCountOver(t *testing.T) {
 	rendered := clusterObject("apps/v1", "Deployment", "apps", "web")
 	rendered.Object["spec"] = map[string]any{}
 
-	changed, _, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), rendered, live, false)
+	_, changed, _, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), rendered, live, false)
 
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -158,7 +159,7 @@ func TestDiff_NamesWhatATakeOverRemoves(t *testing.T) {
 	assert.Equal(t, []string{"would remove data.b, which the controller applied"}, result.Resources[0].Notes)
 	assert.Contains(t, result.Resources[0].Diff, "b")
 
-	_, notes, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), rendered, live, true)
+	_, _, notes, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), rendered, live, true)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"would remove data.b, which the controller applied"}, notes)
 }

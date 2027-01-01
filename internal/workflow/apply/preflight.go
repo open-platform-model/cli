@@ -95,7 +95,10 @@ func previewTakeOver(ctx context.Context, client *kubernetes.Client, result *kub
 	if !ok {
 		return
 	}
-	for _, t := range plan {
+	for i, t := range plan {
+		if left := result.Errors[i].LeftAlone; left != nil {
+			left.Print(instanceLog)
+		}
 		logLines(instanceLog.Info, t.WouldTakeLines())
 	}
 	result.Applied += len(plan)

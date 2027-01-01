@@ -177,6 +177,7 @@ func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Un
 	if err != nil {
 		return move, nil, false
 	}
+	rendered, _ = leaveUnmanaged(rendered, live)
 	in := fieldowner.TakeoverInput{
 		Input:   fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers},
 		Owner:   manager,

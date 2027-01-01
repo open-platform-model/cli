@@ -69,24 +69,25 @@ func takeReplacements(ctx context.Context, client *kubernetes.Client, result *ku
 
 // replaceBefore deletes, in the turn of a Job that replaces a finished one,
 // the old Job, so that the apply that follows creates the new one.
-func replaceBefore(client *kubernetes.Client, jobs []*unstructured.Unstructured, timeout time.Duration, instanceLog *log.Logger) func(context.Context, *unstructured.Unstructured) error {
+func replaceBefore(client *kubernetes.Client, jobs []*unstructured.Unstructured, timeout time.Duration, instanceLog *log.Logger) func(context.Context, *unstructured.Unstructured) (anew bool, err error) {
 	if len(jobs) == 0 {
 		return nil
 	}
-	return func(ctx context.Context, obj *unstructured.Unstructured) error {
+	return func(ctx context.Context, obj *unstructured.Unstructured) (anew bool, err error) {
 		if !kubernetes.IsJob(obj) {
-			return nil
+			return anew, nil
 		}
 		for _, job := range jobs {
 			if job.GetNamespace() != obj.GetNamespace() || job.GetName() != obj.GetName() {
 				continue
 			}
 			if err := kubernetes.DeleteForReplace(ctx, client, job, timeout); err != nil {
-				return fmt.Errorf("replacing the finished task: %w", err)
+				return false, fmt.Errorf("replacing the finished task: %w", err)
 			}
 			instanceLog.Info(output.FormatResourceLine("Job", job.GetNamespace(), job.GetName(), output.StatusReplaced), "reason", ReplacedReason)
+			anew = true
 		}
-		return nil
+		return anew, nil
 	}
 }
 
