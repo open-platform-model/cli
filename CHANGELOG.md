@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/open-platform-model/cli/compare/v1.6.1...v1.7.0) (2027-01-01)
+
+
+### Features
+
+* **instance:** keep objects that are marked with opmodel.dev/keep ([#583](https://github.com/open-platform-model/cli/issues/583)) ([95906fc](https://github.com/open-platform-model/cli/commit/95906fcce6fbeb26ac9d3556d13ffaf17c59342a))
+
 ## [1.6.1](https://github.com/open-platform-model/cli/compare/v1.6.0...v1.6.1) (2027-01-01)
 
 
