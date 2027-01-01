@@ -12,7 +12,7 @@ import (
 
 // decidedInstance is a controller-owned ModuleInstance "web" in "shop". A nil
 // specPrune or prune leaves spec.prune or status.prune out.
-func decidedInstance(specPrune, prune any, generation, observed int64) *unstructured.Unstructured {
+func decidedInstance(specPrune, prune any, observed int64) *unstructured.Unstructured {
 	spec := map[string]any{"owner": OwnerController}
 	if specPrune != nil {
 		spec["prune"] = specPrune
@@ -23,7 +23,7 @@ func decidedInstance(specPrune, prune any, generation, observed int64) *unstruct
 	}
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": APIVersionModuleInstance, "kind": KindModuleInstance,
-		"metadata": map[string]any{"name": "web", "namespace": "shop", "generation": generation},
+		"metadata": map[string]any{"name": "web", "namespace": "shop", "generation": int64(2)},
 		"spec":     spec,
 		"status":   status,
 	}}
@@ -58,7 +58,7 @@ func TestRecord_PruneIsTheValueThatCounts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client := newDynamicClient(decidedInstance(tt.spec, tt.status, 2, tt.observed))
+			client := newDynamicClient(decidedInstance(tt.spec, tt.status, tt.observed))
 
 			rec, err := GetRecord(context.Background(), client, "web", "shop")
 
@@ -97,7 +97,7 @@ func TestRecord_PruneBeforeTheControllerHasLooked(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, 2, 1)), "web", "shop")
+			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, 1)), "web", "shop")
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, rec.Prune)
@@ -144,7 +144,7 @@ func TestComparePrune_TheAnnotationOfNowDecides(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, 2, tt.observed)), "web", "shop")
+			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, tt.observed)), "web", "shop")
 			require.NoError(t, err)
 
 			rec.ComparePrune(NamespaceMarks{Namespace: "shop", Prune: tt.mark})
@@ -154,4 +154,63 @@ func TestComparePrune_TheAnnotationOfNowDecides(t *testing.T) {
 			assert.Contains(t, rec.PruneReason(), tt.reason)
 		})
 	}
+}
+
+// A controller that reports status.prune and has not looked at the instance
+// yet: the annotation of now and spec.prune decide, and without them the
+// objects may go. A CRD without the field means an older controller.
+func TestJudgePrune_AReportThatIsDue(t *testing.T) {
+	yes := opmlabels.NamespaceMark{Set: true, Value: true, Written: "true"}
+	no := opmlabels.NamespaceMark{Set: true, Written: "false"}
+	wrong := opmlabels.NamespaceMark{Set: true, Invalid: true, Written: "ture"}
+	read := func(mark opmlabels.NamespaceMark) NamespaceMarks {
+		return NamespaceMarks{Namespace: "shop", Prune: mark}
+	}
+	tests := []struct {
+		name      string
+		spec      any
+		crdHas    bool
+		marks     NamespaceMarks
+		want      bool
+		unsettled bool
+		reason    string
+	}{
+		{"the annotation deletes", nil, true, read(yes), true, true, `opmodel.dev/prune on the namespace shop is "true"`},
+		{"the annotation keeps", true, true, read(no), false, true, `opmodel.dev/prune on the namespace shop is "false"`},
+		{"a wrong value keeps", true, true, read(wrong), false, true, "has a value that is not allowed"},
+		{"the spec deletes", true, true, read(opmlabels.NamespaceMark{}), true, true, "spec.prune is set"},
+		{"nothing says so", nil, true, read(opmlabels.NamespaceMark{}), true, true, "has not looked"},
+		{"the namespace cannot be read", nil, true, NamespaceMarks{}, true, true, "has not looked"},
+		{"the spec keeps", false, true, read(yes), false, false, "spec.prune is false"},
+		{"an older controller", nil, false, read(yes), false, false, "spec.prune is not set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			crd := makeModuleInstanceCRD(true, true)
+			if tt.crdHas {
+				addStatusField(t, crd, "prune")
+			}
+			client := newDynamicClient(decidedInstance(tt.spec, nil, 2), crd)
+			rec, err := GetRecord(context.Background(), client, "web", "shop")
+			require.NoError(t, err)
+
+			rec.JudgePrune(context.Background(), client, tt.marks)
+
+			assert.Equal(t, tt.want, rec.Prune)
+			assert.Equal(t, tt.unsettled, rec.PruneUnsettled())
+			assert.Contains(t, rec.PruneReason(), tt.reason)
+		})
+	}
+}
+
+func addStatusField(t *testing.T, crd *unstructured.Unstructured, field string) {
+	t.Helper()
+	versions, found, err := unstructured.NestedSlice(crd.Object, "spec", "versions")
+	require.NoError(t, err)
+	require.True(t, found)
+	version, ok := versions[0].(map[string]any)
+	require.True(t, ok)
+	require.NoError(t, unstructured.SetNestedMap(version, map[string]any{"type": "object"},
+		"schema", "openAPIV3Schema", "properties", "status", "properties", field))
+	require.NoError(t, unstructured.SetNestedSlice(crd.Object, versions, "spec", "versions"))
 }

@@ -1,9 +1,12 @@
 package inventory
 
 import (
+	"context"
 	"fmt"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+
+	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
 // What decides whether the controller deletes, as status.prune.from names it.
@@ -26,20 +29,46 @@ type PruneReport struct {
 
 // ComparePrune holds the report against the annotations that the namespace has
 // now, and decides Prune anew. The controller reports a changed annotation a
-// moment later, and the generation of the instance does not show it. Marks
-// that could not be read change nothing.
+// moment later, and the generation of the instance does not show it. A report
+// that is due and missing leaves the annotations to decide. Marks that could
+// not be read are not compared.
 func (r *Record) ComparePrune(marks NamespaceMarks) {
-	if r.PruneReport == nil || marks.Namespace == "" {
+	if r.PruneReport == nil && !r.PruneReportDue {
 		return
 	}
-	switch {
-	case !marks.Prune.Set:
-		r.PruneOutdated = r.PruneReport.From == PruneFromNamespace
-	default:
-		r.PruneOutdated = r.PruneReport.Value != marks.Prune.Value
+	if marks.Namespace != "" {
+		r.pruneMark = &marks.Prune
+		switch {
+		case r.PruneReport == nil:
+		case !marks.Prune.Set:
+			r.PruneOutdated = r.PruneReport.From == PruneFromNamespace
+		default:
+			r.PruneOutdated = r.PruneReport.Value != marks.Prune.Value
+		}
 	}
-	r.pruneMark = &marks.Prune
 	r.Prune, _ = r.decidePrune()
+}
+
+// JudgePrune is ComparePrune for a caller that has not read the ModuleInstance
+// CRD. When the record has no report, it reads from the CRD whether one is
+// due; a CRD that cannot be read says no.
+func (r *Record) JudgePrune(ctx context.Context, client *kubernetes.Client, marks NamespaceMarks) {
+	if r.PruneReport == nil && !r.specKeeps() {
+		r.PruneReportDue = pruneReportDue(ctx, client)
+	}
+	r.ComparePrune(marks)
+}
+
+func pruneReportDue(ctx context.Context, client *kubernetes.Client) bool {
+	if client == nil {
+		return false
+	}
+	crd, err := readModuleInstanceCRD(ctx, client)
+	if err != nil || crd == nil {
+		return false
+	}
+	has, err := ModuleInstanceCRDHasField(crd, "status", "prune")
+	return err == nil && has
 }
 
 // PruneUnsettled reports that the controller has not looked at the last change
@@ -81,7 +110,7 @@ func (r *Record) PruneReason() string {
 	switch r.PruneDecidedBy() {
 	case PruneFromNamespace:
 		subject := fmt.Sprintf("the annotation %s on the namespace %s", opmlabels.AnnotationPrune, r.Namespace)
-		wrong := r.PruneReport.Message != ""
+		wrong := r.PruneMessage() != ""
 		if r.pruneMark != nil && r.PruneUnsettled() {
 			wrong = r.pruneMark.Invalid
 		}
@@ -120,16 +149,18 @@ func (r *Record) decidePrune() (value bool, by string) {
 	switch {
 	case r.specKeeps():
 		return false, PruneFromSpec
-	case report == nil:
+	case report == nil && !r.PruneReportDue:
 		return specDeletes, PruneFromSpec
 	case !r.PruneUnsettled():
 		return report.Value, report.From
 	case r.pruneMark != nil:
 		return r.decideByMark(specDeletes)
-	case report.From == PruneFromNamespace && !report.Value:
+	case report != nil && report.From == PruneFromNamespace && !report.Value:
 		return false, PruneFromNamespace
 	case specDeletes:
 		return true, PruneFromSpec
+	case report == nil:
+		return true, ""
 	case report.From == PruneFromNamespace, report.From == PruneFromDefault:
 		return report.Value, report.From
 	default:
@@ -148,7 +179,7 @@ func (r *Record) decideByMark(specDeletes bool) (value bool, by string) {
 		return true, PruneFromSpec
 	case r.pruneMark.Set:
 		return true, PruneFromNamespace
-	case r.PruneReport.From == PruneFromDefault:
+	case r.PruneReport != nil && r.PruneReport.From == PruneFromDefault:
 		return r.PruneReport.Value, PruneFromDefault
 	default:
 		return true, ""

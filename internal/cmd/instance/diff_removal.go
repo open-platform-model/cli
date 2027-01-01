@@ -27,7 +27,9 @@ const (
 	fateMarked = "kept: " + kubernetes.MarkedReason
 	// fateByController is an object that the controller of the instance prunes.
 	fateByController = "the controller removes it"
-	fateUnknown      = "cannot tell whether the next apply removes it"
+	// fateMayGo is the same while it cannot be told what the controller decides.
+	fateMayGo   = "the controller may remove it"
+	fateUnknown = "cannot tell whether the next apply removes it"
 	// fateReleased is a claim the user took the instance label off.
 	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
 )
@@ -90,9 +92,13 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 	}
 	// The lines are about resources, so spec.prune is named as the instance's.
 	reason := strings.Replace(rec.PruneReason(), "spec.prune is", "spec.prune of the instance is", 1)
+	goes := fateByController
+	if rec.PruneDecidedBy() == "" {
+		goes = fateMayGo
+	}
 	fates := map[string]string{}
 	for _, e := range stale {
-		fate := fateByController + ": " + reason
+		fate := goes + ": " + reason
 		switch {
 		case !rec.Prune:
 			fate = "kept: " + reason
@@ -114,7 +120,7 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 func nameMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, live []*unstructured.Unstructured, fates map[string]string) {
 	var marked []string
 	for _, obj := range markedOf(rec, live) {
-		if key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName()); strings.HasPrefix(fates[key], fateByController) {
+		if key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName()); strings.HasPrefix(fates[key], fateByController) || strings.HasPrefix(fates[key], fateMayGo) {
 			marked = append(marked, key)
 		}
 	}

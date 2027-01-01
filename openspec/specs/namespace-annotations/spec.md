@@ -25,7 +25,7 @@ For a controller-owned instance `opm` SHALL take the answer whether the controll
 - **THEN** it SHALL print that message as a warning
 
 #### Scenario: An older controller
-- **GIVEN** an instance without `status.prune`
+- **GIVEN** an instance without `status.prune`, and a CRD that lacks the field or cannot be read
 - **WHEN** any of these commands runs
 - **THEN** `spec.prune` alone SHALL decide
 
@@ -49,6 +49,19 @@ When a controller-owned instance has no `status.prune` and the installed `Module
 - **GIVEN** a CRD with `status.prune`, and an instance without it whose `spec.prune` is not set
 - **WHEN** `opm instance delete` asks its question
 - **THEN** it SHALL say that the controller may delete the tracked resources
+
+### Requirement: Diff and apply answer before the first report
+When such an instance is diffed or applied, the annotation that its Namespace has now and `spec.prune` SHALL decide as for a change that the controller has not seen. When neither says anything, `opm instance diff` and an apply SHALL take it that the controller may delete, and say so.
+
+#### Scenario: No-prune before the first report
+- **GIVEN** a CRD with `status.prune`, an instance without it, and a namespace with `opmodel.dev/prune: "true"`
+- **WHEN** `opm instance apply` runs with `--no-prune`
+- **THEN** it SHALL refuse with exit code 2 and name `opmodel.dev/prune`
+
+#### Scenario: Nothing decides yet
+- **GIVEN** the same CRD and instance, no annotation and no `spec.prune`
+- **WHEN** `opm instance diff` finds an object that the render no longer holds
+- **THEN** it SHALL say that the controller may remove it
 
 ### Requirement: A changed annotation is told before the controller reports it
 When the Namespace can be read and its `opmodel.dev/prune` no longer matches `status.prune`, `opm instance delete` SHALL treat it as a change that the controller has not seen, unless `spec.prune` is `false`.

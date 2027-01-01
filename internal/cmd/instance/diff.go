@@ -209,7 +209,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	switch {
 	case diffResult.Orphaned == 0:
 	case byController:
-		rec.ComparePrune(inventory.ReadNamespaceMarks(ctx, k8sClient, rec.Namespace))
+		rec.JudgePrune(ctx, k8sClient, inventory.ReadNamespaceMarks(ctx, k8sClient, rec.Namespace))
 		fates = controllerFates(rec, stale, diffOpts.InventoryLive)
 		nameMarks(ctx, k8sClient, rec, diffOpts.InventoryLive, fates)
 	default:
