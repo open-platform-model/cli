@@ -3,14 +3,18 @@
 package cmd
 
 import (
+	"context"
 	"net/http"
 	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/workflow/apply"
+	"github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 func TestApply_RemembersAVersionThatWasInterrupted(t *testing.T) {
@@ -93,4 +97,33 @@ func TestRollback_InterruptedWithoutANumber(t *testing.T) {
 	assert.Equal(t, opmexit.ExitGeneralError, code, said)
 	assert.Contains(t, said, "interrupted")
 	c.assertFinishedWithoutANumber()
+}
+
+// Nothing is written before the second build is done.
+func TestApply_InterruptedDuringTheSecondBuild(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		for name, gives := range map[string]bool{"the build stops": false, "the build goes on": true} {
+			t.Run(sig.String()+" "+name, func(t *testing.T) {
+				c := newCheckedCluster(t)
+				c.remembers(web(1))
+				before := c.snapshot()
+				interrupt := interrupts(t, sig)
+				c.alone = func(ctx context.Context, version revisions.Revision) (*render.Result, error) {
+					interrupt()
+					if gives {
+						return c.plain(version), nil
+					}
+					return nil, ctx.Err()
+				}
+
+				code, said := c.apply(c.files(web(2)), apply.Options{})
+
+				assert.Equal(t, opmexit.ExitGeneralError, code, said)
+				assert.Contains(t, said, "interrupted")
+				assert.NotContains(t, said, "context canceled")
+				assert.Len(t, c.second, 1)
+				c.assertUntouched(before)
+			})
+		}
+	}
 }

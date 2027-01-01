@@ -95,6 +95,7 @@ func TestRollback_AnotherModule(t *testing.T) {
 	c := newVersionsCluster(t)
 	c.remembers(object{"port": 80}, object{"port": 80})
 	c.entry(1)["module"] = object{"path": "opmodel.dev/modules/old_app@v1", "version": "v1.0.3"}
+	c.entry(1)["renderDigest"] = c.version("opmodel.dev/modules/old_app@v1", "v1.0.3", object{"port": 80}).RenderDigest
 
 	code, said := c.rollback("1")
 
