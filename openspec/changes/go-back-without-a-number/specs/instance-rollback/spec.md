@@ -47,6 +47,15 @@ When the newest revision is a way back and its apply did not finish, the command
 - **WHEN** a way back from 3 to 2 stopped after its first object and is revision 4, and the command runs again without a number
 - **THEN** the version of 2 is applied in full, no revision is added, and the command does not go to 1
 
+### Requirement: After an apply of an earlier release that did not finish the newest version can come back
+
+When the last apply did not finish and its version is not in the list, the command without a number SHALL take the newest revision too, when that was seen healthy.
+
+#### Scenario: The earlier release was refused midway
+
+- **WHEN** revision 2 was seen healthy, and release 1.6.0 applied another value that the cluster refused midway
+- **THEN** the command goes to 2, and its version is revision 3
+
 ### Requirement: A version without its values does not come back
 
 When the revision has `restore` `TooLarge`, the command SHALL change nothing and exit 2. The message SHALL say that the values were too large to keep.

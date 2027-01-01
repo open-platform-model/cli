@@ -19,7 +19,7 @@ The library chooses the last healthy version and limits the list. The CLI adds a
 1. Add the running version when the next apply writes its own.
 2. Ask the user for it.
 
-**Decision**: 1. **Rationale**: the record still holds everything that an entry needs, until the apply writes over it. The apply looks at the health of that version as it does for an entry. An apply that did not finish leaves a record that says nothing certain about what ran, so nothing is added from it.
+**Decision**: 1. **Rationale**: the record still holds everything that an entry needs, until the apply writes over it. The apply looks at the health of that version as it does for an entry. An apply that did not finish leaves a record that says nothing certain about what ran, so nothing is added from it. The same holds for a value that somebody wrote into the record by hand: the digests of the module and of the values that the last apply wrote, which every release writes, are not those of that value then.
 
 Until that apply, `history` and `rollback` count the running version as the next entry of a list that there is. So the numbers that they show are those that the record will have.
 

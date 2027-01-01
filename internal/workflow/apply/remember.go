@@ -71,6 +71,7 @@ func remember(ctx context.Context, req *Request, instanceLog *log.Logger) {
 	if !req.remembers() {
 		return
 	}
+	tooLarge := false
 	next, err := appliedRevision(req.Result, req.Restore)
 	if err == nil {
 		err = inventory.ReviseRecord(ctx, req.K8sClient, req.Result.Instance.Name, req.Result.Instance.Namespace,
@@ -78,15 +79,29 @@ func remember(ctx context.Context, req *Request, instanceLog *log.Logger) {
 				if !oursStill(now, next) {
 					return now.Revisions
 				}
-				list := now.Revisions
-				if newest := now.NewestRevision(); newest != nil && newest.Number == req.seenHealthy {
+				list, newest := now.Revisions, int64(0)
+				if r := now.NewestRevision(); r != nil {
+					newest = r.Number
+				}
+				switch {
+				case newest != req.newest:
+					// An earlier try that got no answer, or another command.
+				case req.before != nil:
+					list = revisions.Add(list, *req.before, now.RevisionLimit())
+				case newest == req.seenHealthy:
 					list = revisions.MarkHealthy(list, req.seenHealthyAt)
 				}
-				return revisions.Add(list, next, inventory.RevisionLimit)
+				list = revisions.Add(list, next, now.RevisionLimit())
+				tooLarge = len(list) > 0 && list[len(list)-1].Restore == revisions.TooLarge
+				return list
 			})
 	}
 	if err != nil {
 		instanceLog.Warn("this version is not remembered, so 'opm instance rollback' cannot bring it back", "error", err)
+		return
+	}
+	if tooLarge {
+		instanceLog.Warn("the values of this version are too large to keep, so 'opm instance rollback' cannot bring it back")
 	}
 }
 
@@ -119,16 +134,29 @@ func oursStill(now *inventory.Record, version revisions.Revision) bool {
 	return inventory.ResolveOwnership(now) == inventory.ModeCLIExecutor && now.Holds(version)
 }
 
-// lookBefore looks at the running objects before an apply that changes the
-// instance, and keeps the number of the version that they are when all of them
-// are healthy. Most applies do not wait, and this is the last moment at which
-// anybody can tell.
+// lookBefore keeps what the record says of the version that runs, before the
+// apply writes over it. Before an apply that changes the instance it also looks
+// whether all running objects are healthy. Most applies do not wait, and this is
+// the last moment at which anybody can tell.
 func (req *Request) lookBefore(ctx context.Context, rec *inventory.Record) {
-	if rec == nil || !req.remembers() || rec.LastApplied(req.Result.RenderDigest) {
+	if rec == nil || !req.remembers() {
+		return
+	}
+	newest := rec.NewestRevision()
+	if newest != nil {
+		req.newest = newest.Number
+	}
+	req.before = rec.Unremembered()
+	if rec.LastApplied(req.Result.RenderDigest) || rec.RevisionLimit() == 0 {
+		return
+	}
+	if req.before != nil {
+		if everyObjectHealthy(ctx, req.K8sClient, rec) {
+			req.before.HealthyAt = time.Now().UTC().Truncate(time.Second)
+		}
 		return
 	}
 	// An apply that did not finish left objects out that nobody can look at.
-	newest := rec.NewestRevision()
 	if newest == nil || !newest.HealthyAt.IsZero() || !rec.LastApplied(newest.RenderDigest) || !rec.Holds(*newest) {
 		return
 	}
@@ -160,17 +188,23 @@ func refuseRestore(req *Request, rec *inventory.Record) error {
 		return &opmexit.ExitError{Code: code, Err: fmt.Errorf(format+"\nNothing was changed", args...)}
 	}
 	name, from := req.Result.Instance.Name, req.Restore.From
+	newest := int64(0)
+	if rec != nil {
+		if all := rec.Versions(); len(all) > 0 {
+			newest = all[len(all)-1].Number
+		}
+	}
 	switch {
 	case rec == nil:
 		return refuse(opmexit.ExitGeneralError, "instance %q was deleted while its version was built", name)
 	case inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned:
 		return refuse(opmexit.ExitValidationError, "instance %q was given to the controller while its version was built", name)
-	case rec.NewestRevision() == nil:
+	case newest == 0:
 		return refuse(opmexit.ExitGeneralError, "the record of instance %q has no revisions any more", name)
-	case rec.NewestRevision().Number != from:
+	case newest != from:
 		return refuse(opmexit.ExitGeneralError, "somebody applied instance %q while its version was built: it is revision %d now, and was %d.\n"+
 			"Look at it with 'opm instance history %s -n %s', and run the command again",
-			name, rec.NewestRevision().Number, from, name, req.Result.Instance.Namespace)
+			name, newest, from, name, req.Result.Instance.Namespace)
 	}
 	return nil
 }

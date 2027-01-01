@@ -2,7 +2,7 @@
 
 ### Requirement: The version that ran before is remembered too
 
-When an apply finds that the version in the record is not the newest revision, and the last apply of that version finished, it SHALL add that version before its own, with its module, version, values and render digest and the time of its last apply. That entry SHALL have `healthyAt` when the instance was healthy right before the first write of an apply that changes it.
+When an apply finds that the version in the record is not the newest revision, and that the last apply of that version finished, it SHALL add that version before its own, with its module, version, values and render digest and the time of its last apply. That entry SHALL have `healthyAt` when the instance was healthy right before the first write of an apply that changes it.
 
 #### Scenario: The first change after the update
 
@@ -23,6 +23,11 @@ When an apply finds that the version in the record is not the newest revision, a
 
 - **WHEN** the record has no list and is one of an apply that did not finish
 - **THEN** the next apply adds only its own version
+
+#### Scenario: Somebody edited the record
+
+- **WHEN** somebody wrote another value into `spec.values`, which no apply took
+- **THEN** the next apply adds only its own version, because the digests of the last apply are not those of that value
 
 #### Scenario: The answer is lost
 

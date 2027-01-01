@@ -124,6 +124,10 @@ type Record struct {
 	// that were applied, the newest last. Their values are those of a user.
 	Revisions []revisions.Revision
 
+	// RevisionHistoryLimit is the CR's spec.revisionHistoryLimit, nil when it is
+	// not set. The CLI does not write this field. RevisionLimit reads it.
+	RevisionHistoryLimit *int64
+
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.
 	SourceLocal bool

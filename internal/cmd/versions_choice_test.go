@@ -293,6 +293,20 @@ func TestRollback_AnEarlierReleaseAppliedLast(t *testing.T) {
 	c.assertRestored(4, 2)
 }
 
+// The objects are of two versions then, and 2 is the last one that worked.
+func TestRollback_AnEarlierReleaseWasRefusedMidway(t *testing.T) {
+	c := newVersionsCluster(t)
+	c.remembers(web(1), web(2))
+	c.earlierReleaseRefused(web(3))
+
+	code, said := c.rollback()
+
+	require.Equal(t, 0, code, said)
+	assert.Contains(t, said, "to revision 2")
+	c.assertRuns(web(2))
+	assert.Contains(t, c.entry(2), "healthyAt")
+}
+
 func TestRollback_RememberingIsTurnedOff(t *testing.T) {
 	for name, args := range map[string][]string{"without a number": {}, "with one": {"1"}} {
 		t.Run(name, func(t *testing.T) {

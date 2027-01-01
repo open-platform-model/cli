@@ -2,8 +2,6 @@ package apply
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +14,7 @@ import (
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -127,6 +126,10 @@ type Request struct {
 	// its objects were healthy at seenHealthyAt; 0 otherwise.
 	seenHealthy   int64
 	seenHealthyAt time.Time
+	// before is the version that ran before when the list does not have it, and
+	// newest the number of the newest revision then.
+	before *revisions.Revision
+	newest int64
 	// applied are the objects this apply created or updated without error,
 	// with the tasks it left alone as unchanged: what the record of applied
 	// tasks takes its digests from.
@@ -1053,8 +1056,8 @@ func recordStatus(req Request, prevRecord *inventory.Record, entries []k8sinvent
 		},
 		InstanceUUID:            inventory.ExtractInstanceUUID(sent),
 		LastAppliedRenderDigest: manifestDigest,
-		LastAppliedSourceDigest: sourceDigest(modulePath, moduleVersion),
-		LastAppliedConfigDigest: valuesDigest(result.Values),
+		LastAppliedSourceDigest: inventory.SourceDigest(modulePath, moduleVersion),
+		LastAppliedConfigDigest: inventory.ValuesDigest(result.Values),
 		LastAppliedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
 	if in.InstanceUUID == "" {
@@ -1349,39 +1352,6 @@ func FormatApplySummary(r *kubernetes.ApplyResult) string {
 		summary += fmt.Sprintf(" (%s)", strings.Join(parts, ", "))
 	}
 	return summary
-}
-
-// sourceDigest returns a deterministic digest identifying the module source of
-// this apply, derived from the canonical module reference (path@version). For
-// any non-empty reference this is byte-identical to the controller's
-// ModuleSourceDigest (opm-controller internal/status): on the CUE-native
-// resolution path BOTH actors use the reference-identity digest — there is no
-// Flux artifact content digest here. Do not change one side without the
-// other. The empty-reference guard below is CLI-only (omits the status field
-// instead of hashing "@"); enhancement 0006 guarantees a non-empty canonical reference on
-// every real apply, so the divergence is unreachable in practice.
-func sourceDigest(modulePath, moduleVersion string) string {
-	if modulePath == "" && moduleVersion == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(modulePath + "@" + moduleVersion))
-	return fmt.Sprintf("sha256:%x", sum)
-}
-
-// valuesDigest returns a deterministic digest of the unified values blob.
-// Canonical-JSON semantics match the controller's ConfigDigest, including the
-// empty case (SHA-256 of no bytes), so the field is cross-actor comparable.
-func valuesDigest(values map[string]any) string {
-	if len(values) == 0 {
-		sum := sha256.Sum256(nil)
-		return fmt.Sprintf("sha256:%x", sum)
-	}
-	b, err := json.Marshal(values)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return fmt.Sprintf("sha256:%x", sum)
 }
 
 // clusterCode is the exit code of a check that asks the cluster: 3 when it

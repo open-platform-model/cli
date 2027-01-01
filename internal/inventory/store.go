@@ -452,6 +452,11 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.SpecPrune = &prune
 	}
 
+	//nolint:errcheck // best-effort read; a wrong-typed limit reads as absent
+	if limit, ok, _ := unstructured.NestedInt64(obj.Object, "spec", "revisionHistoryLimit"); ok {
+		rec.RevisionHistoryLimit = &limit
+	}
+
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {
 		rec.DataPolicy = dataPolicy
