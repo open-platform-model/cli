@@ -99,7 +99,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	// Platform resolution + acquisition only after synthesis validated the
 	// values: cheap failures never hit the cluster or registry.
-	env, err := resolvePlatformEnv(ctx, k, opts.Config, opts.platformOptions(deps))
+	env, err := opts.platformEnv(ctx, k, deps)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +188,15 @@ func (o ModuleOpts) platformOptions(deps *platform.ModuleDeps) platform.ResolveO
 		Deps:         deps,
 		DepsKind:     platform.DepsModule,
 	}
+}
+
+// platformEnv is the platform of the build that this one has to match, else the
+// one that platformOptions finds.
+func (o ModuleOpts) platformEnv(ctx context.Context, k *kernel.Kernel, deps *platform.ModuleDeps) (*renderEnv, error) {
+	if o.sameAs != nil {
+		return acquirePlatformEnv(ctx, k, o.Config, o.sameAs.Platform)
+	}
+	return resolvePlatformEnv(ctx, k, o.Config, o.platformOptions(deps))
 }
 
 // moduleLabel names the module for logs: the directory, or

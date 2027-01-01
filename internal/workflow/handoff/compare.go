@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -23,10 +22,6 @@ import (
 	"github.com/open-platform-model/cli/internal/workflow/apply"
 	"github.com/open-platform-model/cli/internal/workflow/render"
 )
-
-// keepMark keeps an object from being deleted. Losing it costs the most, so it
-// is named first.
-const keepMark = "opmodel.dev/keep"
 
 // dataPolicyDelete is the spec.dataPolicy with which the controller deletes
 // claims.
@@ -184,11 +179,8 @@ func (d *comparison) findFileFields(result *render.Result, compared []kubernetes
 			continue
 		}
 		d.fromFiles[key] = append(d.fromFiles[key], field)
-		line := d.name(field.Kind, field.Namespace, field.Name)
-		if field.Path != "" {
-			line += "  " + field.Path
-		}
-		if strings.HasSuffix(field.Path, ".annotations."+keepMark) {
+		line := field.In(d.req.Record.Namespace)
+		if field.Keeps() {
 			d.files = slices.Insert(d.files, 0, line)
 			continue
 		}

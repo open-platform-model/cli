@@ -33,6 +33,10 @@ type RecordOpts struct {
 	ClusterPlatform platform.ClusterPlatformGetter
 	K8sConfig       *config.ResolvedKubernetesConfig
 	Config          *config.GlobalConfig
+
+	// sameAs is a build whose platform this one takes, in place of looking for
+	// one.
+	sameAs *Result
 }
 
 // FromRecord builds an app from its ModuleInstance alone.
@@ -70,6 +74,7 @@ func FromRecord(ctx context.Context, opts RecordOpts) (*Result, error) {
 		Namespace:       rec.Namespace,
 		RuntimeName:     opts.RuntimeName,
 		fromRecord:      true,
+		sameAs:          opts.sameAs,
 		ClusterPlatform: opts.ClusterPlatform,
 		K8sConfig:       opts.K8sConfig,
 		Config:          opts.Config,

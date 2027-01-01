@@ -66,6 +66,10 @@ that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
 
+The controller applies the module and its values. Apply warns of each field
+that only the files of a controller-managed instance set beside the values,
+such as a memory limit, because the controller will not apply it.
+
 On a controller-managed instance with spec.prune, apply also refuses --no-prune
 (exit code 2), and values that render nothing need --force. The dry run lists
 what the controller would remove. --platform changes only the local render
@@ -188,6 +192,9 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 		Result:    result,
 		K8sClient: k8sClient,
 		Log:       instanceLog,
+		WithoutFiles: func(ctx context.Context) (*render.Result, error) {
+			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
+		},
 		Options: workflowapply.Options{
 			DryRun:                 flags.DryRun,
 			CreateNS:               flags.CreateNS,

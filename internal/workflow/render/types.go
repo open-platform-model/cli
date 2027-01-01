@@ -170,6 +170,10 @@ type ModuleOpts struct {
 	// fromRecord says that the instance exists, so it is not called synthetic.
 	fromRecord bool
 
+	// sameAs is a build whose platform this one takes, in place of looking for
+	// one.
+	sameAs *Result
+
 	// PlatformFlag is the --platform platform module directory (enhancement 0006;
 	// highest platform-source precedence).
 	PlatformFlag string
