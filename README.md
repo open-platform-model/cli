@@ -104,6 +104,11 @@ names the resources still pending. It does not wait for the timeout when a Job
 has failed or a Deployment is past its progress deadline: it exits non-zero at
 once and names them.
 
+An object can name fields that an apply leaves as they are in the cluster, one on
+each line of the annotation `opmodel.dev/unmanaged-fields`, such as
+`.spec.replicas`. The apply, its dry run and `instance diff` name each of them
+that differs from the module.
+
 **Controller-managed** (`spec.owner: controller`): the controller reconciles the
 instance, and the CLI edits its spec rather than the cluster. A
 controller-managed instance is one created outside the CLI — kubectl, GitOps,

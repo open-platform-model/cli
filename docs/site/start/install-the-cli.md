@@ -178,6 +178,30 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.9.0
+
+**`--wait` now tells the truth for an app that the controller manages.** Until now, `opm instance apply --wait` of such an app ended well as soon as the controller had applied the objects, also when the app never started. Now it succeeds only when the controller reports the app healthy, and it exits 1 when that does not happen within `--timeout`, 5 minutes unless you set it. **Check every script that passes `--wait`:** one that went on beside a broken app stops there now, and one whose app starts slowly needs a longer `--timeout`. The page [Wait until an app runs](/docs/diagnostics/wait-until-an-app-runs/) says what the wait looks at.
+
+Three details for such a script:
+
+- When the apply changes nothing, `--wait` asks the controller to look at the app again. The controller renders it once more.
+- A `--wait` that you interrupt with Ctrl-C exits 1. A script that looks for 130 has to look for 1.
+- The controller must be 1.1.0 or newer. With an older one, a `--wait` after an apply that changed nothing ends with an error.
+
+**`--wait` ends at once at a failure.** It no longer waits for the whole `--timeout` when a task has failed, or when Kubernetes reports the rollout of a `Deployment` as stuck. This holds for both owners. For an app of the controller, a failed task ends the wait early from controller 1.9.0 on.
+
+**`--wait` sees a failed task that a policy rewrote.** When a policy of your cluster changes a task while it is made, such as its image, a second apply leaves the task as it is. `--wait` did not look at it then, and said that the app was healthy beside the failed task. Now it exits 1.
+
+**An object can name fields that `opm` leaves alone.** Set the annotation `opmodel.dev/unmanaged-fields` in the module, or by hand, with one field on each line:
+
+```bash
+kubectl annotate deployment shop-web -n shop opmodel.dev/unmanaged-fields=.spec.replicas
+```
+
+`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A line that names no field gives a warning and stops nothing. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
+
+**An object that cannot be read is no longer applied.** When the cluster gives no answer to the read right before an object is applied, `opm` tries again for some seconds. Then it leaves the object out, applies the others, and exits with an error that names it. Before, it went on as if the object were not there. Run the apply again when the cluster answers.
+
 ### 1.6.1
 
 **`apply` takes back a port that somebody changed with `kubectl`.** After `kubectl edit` or `kubectl rollout undo` changed a port, `opm instance apply` stopped with `Duplicate value` at each new port. Now it goes through, and the pods start again when it changes them. The same holds for a variable, the source of a volume, a mount and the kind of a probe. `opm` takes only from `kubectl` and from the OPM controller, and only what Kubernetes refuses the apply for, and it prints a line for each field, such as `took .spec.ports[port=8080,protocol="TCP"] back from kubectl-edit`. Other changes by hand stay as they were.
