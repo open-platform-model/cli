@@ -68,7 +68,8 @@ func newClaimScenario() *claimScenario {
 		}}},
 	}}
 	fake := fakedynamic.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList"},
+		map[schema.GroupVersionResource]string{inventory.ModuleInstanceGVR: "ModuleInstanceList", inventory.ModulePackageGVR: "ModulePackageList",
+			claimGVR: "PersistentVolumeClaimList"},
 		cm.DeepCopy(), claim.DeepCopy(), mi.DeepCopy())
 	return &claimScenario{
 		fake:   fake,
@@ -179,7 +180,7 @@ func TestExecuteInstanceDelete_DryRunReportsKeptClaims(t *testing.T) {
 // The prompt names every claim --delete-data deletes and says the data goes;
 // without the flag it says claims are kept and names none.
 func TestDeletePrompt(t *testing.T) {
-	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"})
+	with := deletePrompt("jellyfin", "", "media", []string{"media/config", "media/library"}, false)
 	assert.Contains(t, with, "media/config")
 	assert.Contains(t, with, "media/library")
 	assert.Contains(t, with, "the data on them will be deleted")
@@ -187,12 +188,12 @@ func TestDeletePrompt(t *testing.T) {
 	assert.True(t, strings.HasSuffix(with, "[y/N]: "), "the question comes last")
 	assert.NotContains(t, with, "are kept")
 
-	without := deletePrompt("jellyfin", "", "media", nil)
-	assert.Contains(t, without, "PersistentVolumeClaims are kept")
+	without := deletePrompt("jellyfin", "", "media", nil, false)
+	assert.Contains(t, without, "the PersistentVolumeClaims it tracks are kept")
 	assert.NotContains(t, without, "will be deleted")
 	assert.Equal(t, 0, strings.Count(without, "\n"), "one line when no claim is deleted")
 
-	byID := deletePrompt("", "abc-123", "media", nil)
+	byID := deletePrompt("", "abc-123", "media", nil, false)
 	assert.Contains(t, byID, `instance-id "abc-123"`)
 }
 
@@ -264,14 +265,18 @@ func TestInstanceDeleteCmd_DeleteDataFlag(t *testing.T) {
 }
 
 // controllerManaged turns the scenario's instance into a controller-managed one
-// with the given spec.prune and spec.dataPolicy ("" leaves the field absent).
+// with the given spec.dataPolicy ("" leaves the field absent) and spec.prune
+// (false leaves it absent).
 func (s *claimScenario) controllerManaged(t *testing.T, prune bool, dataPolicy string) {
 	t.Helper()
 	mi, err := s.fake.Tracker().Get(inventory.ModuleInstanceGVR, "apps", "demo")
 	require.NoError(t, err)
 	obj := mi.(*unstructured.Unstructured)
 	require.NoError(t, unstructured.SetNestedField(obj.Object, inventory.OwnerController, "spec", "owner"))
-	require.NoError(t, unstructured.SetNestedField(obj.Object, prune, "spec", "prune"))
+	unstructured.RemoveNestedField(obj.Object, "spec", "prune")
+	if prune {
+		require.NoError(t, unstructured.SetNestedField(obj.Object, prune, "spec", "prune"))
+	}
 	// The controller has taken the instance over.
 	obj.SetFinalizers([]string{inventory.CleanupFinalizer})
 	if dataPolicy != "" {
@@ -406,7 +411,7 @@ func TestConfirmAndDelete_ControllerManagedPromptSaysWhatTheControllerDoes(t *te
 					assert.NotContains(t, prompt, w)
 				}
 				assert.NotContains(t, out, "will be deleted:", "the claim list is for CLI-owned instances")
-				assert.NotContains(t, out, "PersistentVolumeClaims are kept)", "the CLI-owned prompt is not used")
+				assert.NotContains(t, out, "PersistentVolumeClaims it tracks are kept)", "the CLI-owned prompt is not used")
 
 				note := strings.Index(out, workflowapply.DeleteDataControllerManagedNote)
 				if deleteData {
@@ -427,7 +432,7 @@ func TestConfirmAndDelete_ControllerManagedPromptSaysWhatTheControllerDoes(t *te
 
 // An instance that tracks no claim gets no sentence about claims.
 func TestControllerManagedDeletePrompt_NoTrackedClaimSaysNothingAboutClaims(t *testing.T) {
-	p := controllerManagedDeletePrompt("demo", "", "apps", true, controllerClaims{dataPolicy: "Keep", field: controller.FieldPresent})
+	p := controllerManagedDeletePrompt("demo", "", "apps", &inventory.Record{SpecPrune: yes(), Prune: true}, controllerClaims{dataPolicy: "Keep", field: controller.FieldPresent})
 	assert.Contains(t, p, "This instance is controller-managed: spec.prune is set, so the controller deletes its tracked resources.\n")
 	assert.NotContains(t, p, "PersistentVolumeClaims")
 	assert.NotContains(t, p, "spec.dataPolicy")
@@ -501,7 +506,7 @@ func trackedDataClaim() []k8sinventory.Entry {
 }
 
 func TestControllerManagedDeletePrompt(t *testing.T) {
-	p := controllerManagedDeletePrompt("", "abc-123", "media", true,
+	p := controllerManagedDeletePrompt("", "abc-123", "media", &inventory.Record{SpecPrune: yes(), Prune: true},
 		controllerClaims{tracked: trackedDataClaim(), dataPolicy: "Delete", field: controller.FieldPresent})
 	assert.Contains(t, p, `instance-id "abc-123" in namespace "media"`)
 	assert.True(t, strings.HasSuffix(p, "[y/N]: "))
@@ -511,7 +516,7 @@ func TestControllerManagedDeletePrompt(t *testing.T) {
 // The value comes from the cluster. One opm does not know is shown quoted, so
 // a control character in it cannot rewrite the terminal line of the prompt.
 func TestControllerManagedDeletePrompt_UnknownPolicyIsQuoted(t *testing.T) {
-	p := controllerManagedDeletePrompt("demo", "", "apps", true,
+	p := controllerManagedDeletePrompt("demo", "", "apps", &inventory.Record{SpecPrune: yes(), Prune: true},
 		controllerClaims{tracked: trackedDataClaim(), dataPolicy: "Delete\x1b[2K\rKeep", field: controller.FieldPresent})
 	assert.NotContains(t, p, "\x1b")
 	assert.NotContains(t, p, "\r")
@@ -708,7 +713,7 @@ func TestConfirmAndDelete_WithoutDeleteDataKeepsClaims(t *testing.T) {
 
 			assert.Equal(t, tc.wantPrompt, strings.Contains(out, "[y/N]"), out)
 			if tc.wantPrompt {
-				assert.Contains(t, out, "PersistentVolumeClaims are kept")
+				assert.Contains(t, out, "the PersistentVolumeClaims it tracks are kept")
 			}
 			assert.NotContains(t, out, "will be deleted")
 			assert.True(t, s.exists(claimGVR, "data"), "the claim is kept")

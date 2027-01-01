@@ -13,9 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/open-platform-model/cli/internal/output"
 	workflowrender "github.com/open-platform-model/cli/internal/workflow/render"
 )
@@ -86,9 +89,9 @@ func newFilesApply(t *testing.T, cluster *applyCluster, files, record []*unstruc
 	return a
 }
 
-// controllerCluster has a running controller and the instance "demo", which
+// movedCluster has a running controller and the instance "demo", which
 // the controller has applied. prune is its spec.prune.
-func controllerCluster(prune bool, objs ...*unstructured.Unstructured) *applyCluster {
+func movedCluster(prune bool, objs ...*unstructured.Unstructured) *applyCluster {
 	mi := ofController(inventory.OwnerController)
 	mi.Object["spec"].(map[string]any)["prune"] = prune
 	return diskCluster(append(objs, mi, makePlatform("v1.3.0"))...)
@@ -151,7 +154,7 @@ func TestExecute_NamesWhatTheControllerWillNotApply(t *testing.T) {
 	} {
 		for mode, dryRun := range map[string]bool{"apply": false, "dry run": true} {
 			t.Run(name+", "+mode, func(t *testing.T) {
-				a := newFilesApply(t, controllerCluster(false), tc.files, tc.record)
+				a := newFilesApply(t, movedCluster(false), tc.files, tc.record)
 				a.req.Options.DryRun = dryRun
 				atTheWrite := ""
 				a.cluster.on(writesSpec, func() { atTheWrite = a.log.String() })
@@ -178,14 +181,15 @@ func TestExecute_NamesWhatTheControllerWillNotApply(t *testing.T) {
 	}
 }
 
-// Without the mark the controller can delete the object, so it stands before
-// what other objects and the same one lose.
+// Somebody marked the object by hand, so nothing is refused. The mark still
+// stands before what other objects and the same one lose.
 func TestExecute_NamesTheMarkThatKeepsAnObjectFirst(t *testing.T) {
 	marked := web(func(obj *unstructured.Unstructured) {
 		limitMemory(obj)
 		obj.SetAnnotations(map[string]string{"example.com/team": "shop", "opmodel.dev/keep": "true"})
 	})
-	a := newFilesApply(t, controllerCluster(false), objects(renderedConfigMap("extra"), marked), objects(web(nil)))
+	live := kubetest.Annotated(t, web(nil), opmlabels.AnnotationKeep, "true")
+	a := newFilesApply(t, movedCluster(false, live), objects(renderedConfigMap("extra"), marked), objects(web(nil)))
 
 	said, err := a.run()
 
@@ -212,7 +216,7 @@ func TestExecute_SaysNothingWhenTheFilesSetTheValuesOnly(t *testing.T) {
 		for mode, dryRun := range map[string]bool{"apply": false, "dry run": true} {
 			t.Run(name+", "+mode, func(t *testing.T) {
 				apply := func() *filesApply {
-					a := newFilesApply(t, controllerCluster(false, web(nil)), tc.files, tc.record)
+					a := newFilesApply(t, movedCluster(false, web(nil)), tc.files, tc.record)
 					a.req.Options.DryRun = dryRun
 					return a
 				}
@@ -238,7 +242,7 @@ func TestExecute_TheFilesDoNotChangeTheExitCode(t *testing.T) {
 	for name, fails := range map[string]error{"with the warning": nil, "the second build fails": errors.New("no such setting")} {
 		for state, ready := range map[string]bool{"the controller applies it": true, "the controller fails": false} {
 			t.Run(name+", "+state, func(t *testing.T) {
-				a := newFilesApply(t, controllerCluster(false), objects(web(limitMemory)), objects(web(nil)))
+				a := newFilesApply(t, movedCluster(false), objects(web(limitMemory)), objects(web(nil)))
 				a.fails = fails
 				if !ready {
 					a.cluster.storeRecord(t, func(mi *unstructured.Unstructured) {
@@ -269,7 +273,7 @@ func TestExecute_TheFilesDoNotChangeTheExitCode(t *testing.T) {
 
 // A dry run that cannot tell says so too, and shows the rest.
 func TestExecute_DryRunWhenTheSecondBuildFails(t *testing.T) {
-	a := newFilesApply(t, controllerCluster(false), objects(web(limitMemory)), nil)
+	a := newFilesApply(t, movedCluster(false), objects(web(limitMemory)), nil)
 	a.req.Options.DryRun, a.fails = true, errors.New("no such setting")
 
 	said, err := a.run()
@@ -307,7 +311,7 @@ func TestExecute_ChecksWhatTheControllerWillApply(t *testing.T) {
 	} {
 		for mode, dryRun := range map[string]bool{"apply": false, "dry run": true} {
 			t.Run(name+", "+mode, func(t *testing.T) {
-				a := newFilesApply(t, controllerCluster(true, tc.live...), tc.files, tc.record)
+				a := newFilesApply(t, movedCluster(true, tc.live...), tc.files, tc.record)
 				a.req.Options.DryRun, a.fails = dryRun, tc.fails
 
 				said, err := a.run()
@@ -327,7 +331,7 @@ func TestExecute_ChecksWhatTheControllerWillApply(t *testing.T) {
 // An object that only the files give, and that the instance tracks, is one that
 // the controller removes.
 func TestExecute_DryRunListsTheObjectOfTheFilesAsRemoved(t *testing.T) {
-	a := newFilesApply(t, controllerCluster(true, liveOf("one")), objects(web(nil), renderedConfigMap("one")), objects(web(nil)))
+	a := newFilesApply(t, movedCluster(true, liveOf("one")), objects(web(nil), renderedConfigMap("one")), objects(web(nil)))
 	a.req.Options.DryRun = true
 
 	said, err := a.run()
@@ -363,7 +367,7 @@ func TestExecute_AnInstanceOfTheCLIIsBuiltOnce(t *testing.T) {
 // An apply that is refused for the module of a local folder builds nothing a
 // second time.
 func TestExecute_ALocalModuleIsNotBuiltTwice(t *testing.T) {
-	a := newFilesApply(t, controllerCluster(false), objects(web(limitMemory)), objects(web(nil)))
+	a := newFilesApply(t, movedCluster(false), objects(web(limitMemory)), objects(web(nil)))
 	a.req.Result.SourceLocal = true
 
 	said, err := a.run()

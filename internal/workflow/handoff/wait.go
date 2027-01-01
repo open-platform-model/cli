@@ -96,7 +96,7 @@ func (w *applyWait) look(ctx context.Context, req Request, moved *inventory.Reco
 		w.tellFailure(req, moved)
 		return false, nil
 	}
-	behind := stillNamingCLI(ctx, req.Client, w.behind)
+	behind := stillNamingCLI(ctx, req.Client, trackedBy(now, w.behind))
 	select {
 	case <-ctx.Done(): // reads that were cut off say nothing
 		return false, nil

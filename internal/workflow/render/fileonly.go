@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -40,6 +41,12 @@ const keepMark = ".metadata.annotations.opmodel.dev/keep"
 // Keeps reports that f is the mark that keeps its object from being deleted.
 func (f Field) Keeps() bool { return f.Path == keepMark }
 
+// MarkOf is the mark that keeps obj from being deleted.
+func MarkOf(obj *unstructured.Unstructured) Field {
+	gvk := obj.GroupVersionKind()
+	return Field{Group: gvk.Group, Kind: gvk.Kind, Namespace: obj.GetNamespace(), Name: obj.GetName(), Path: keepMark}
+}
+
 // In names the field and its object in the output about an instance in
 // namespace, which shows only another namespace.
 func (f Field) In(namespace string) string {
@@ -51,6 +58,20 @@ func (f Field) In(namespace string) string {
 		return name
 	}
 	return name + "  " + f.Path
+}
+
+// FileOnlyMarks are the objects of files that its keep annotation holds, and
+// that record does not have or does not hold.
+func FileOnlyMarks(files, record *Result) []*unstructured.Unstructured {
+	var marked []*unstructured.Unstructured
+	for _, obj := range files.Resources {
+		if ownership.MarkedKeep(obj.GetAnnotations()) && !slices.ContainsFunc(record.Resources, func(other *unstructured.Unstructured) bool {
+			return sameObject(other, obj) && ownership.MarkedKeep(other.GetAnnotations())
+		}) {
+			marked = append(marked, obj)
+		}
+	}
+	return marked
 }
 
 // FileOnlyFields are the fields of files that record does not have, or has with

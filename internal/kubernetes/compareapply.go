@@ -39,7 +39,9 @@ func (c *Comparison) Stores(path string) bool {
 
 // CompareApply compares each object of rendered with the live one as a
 // server-side apply of the CLI would leave it, by a dry run. It writes nothing.
-func CompareApply(ctx context.Context, client *Client, rendered []*unstructured.Unstructured) []Comparison {
+// takesOffMarks says that the one that will apply does not know the keep
+// annotation and writes over one that somebody set by hand.
+func CompareApply(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, takesOffMarks bool) []Comparison {
 	all := make([]Comparison, len(rendered))
 	slots := make(chan struct{}, preflightConcurrency)
 	var wg sync.WaitGroup
@@ -49,14 +51,14 @@ func CompareApply(ctx context.Context, client *Client, rendered []*unstructured.
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			all[i] = compareApply(ctx, client, obj)
+			all[i] = compareApply(ctx, client, obj, takesOffMarks)
 		}()
 	}
 	wg.Wait()
 	return all
 }
 
-func compareApply(ctx context.Context, client *Client, rendered *unstructured.Unstructured) Comparison {
+func compareApply(ctx context.Context, client *Client, rendered *unstructured.Unstructured, takesOffMarks bool) Comparison {
 	c := Comparison{Rendered: rendered}
 	live, err := fetchLiveState(ctx, client, rendered)
 	switch {
@@ -68,8 +70,11 @@ func compareApply(ctx context.Context, client *Client, rendered *unstructured.Un
 	}
 	send := rendered
 	if live != nil {
+		if !takesOffMarks {
+			send = withoutOverwrittenMark(rendered, live)
+		}
 		// A size that the volume cannot take is not applied.
-		send, _ = keepClaimSize(ctx, client, rendered, live)
+		send, _ = keepClaimSize(ctx, client, send, live)
 	}
 	applied, err := DryRunApply(ctx, client, send, fieldManagerName)
 	switch {
@@ -77,7 +82,7 @@ func compareApply(ctx context.Context, client *Client, rendered *unstructured.Un
 		return c
 	case err == nil:
 		applied = applied.DeepCopy()
-		applyTransitions(applied, live, rendered)
+		applyTransitions(applied, live, send)
 		c.Changes = compareFields(live, applied)
 		return c
 	case IsKindNotServed(err):

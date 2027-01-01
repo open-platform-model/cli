@@ -31,6 +31,9 @@ and the controller's Namespace — those remain for a deliberate, separate
 'kubectl delete crd' once you're sure no ModuleInstance data is still needed.
 An object that no longer carries the instance's identity, or whose
 opmodel.dev/adopt annotation names another instance, is left behind.
+An object with the annotation opmodel.dev/keep=true is kept and counted
+apart. When that is the controller's own Deployment, --remove-finalizers
+stops before it changes any ModuleInstance.
 
 With no record, uninstall deletes nothing: run 'opm controller install' first,
 so the running controller is recorded.
@@ -113,13 +116,17 @@ func runControllerUninstall(cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, opts
 		}
 	}
 
-	reportUninstalled(result.Deleted, result.LeftBehind)
+	reportUninstalled(result.Deleted, result.LeftBehind, result.Kept)
 	return nil
 }
 
 // reportUninstalled closes a successful uninstall.
-func reportUninstalled(deleted, leftBehind int) {
-	output.Println(output.FormatCheckmark(fmt.Sprintf("opm-controller uninstalled (%d resource(s) deleted, %d left behind)", deleted, leftBehind)))
+func reportUninstalled(deleted, leftBehind, kept int) {
+	counts := fmt.Sprintf("%d resource(s) deleted, %d left behind", deleted, leftBehind)
+	if kept > 0 {
+		counts += fmt.Sprintf(", %d kept", kept)
+	}
+	output.Println(output.FormatCheckmark("opm-controller uninstalled (" + counts + ")"))
 	output.Details(uninstallLeaves)
 }
 

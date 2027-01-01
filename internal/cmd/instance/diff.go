@@ -52,9 +52,9 @@ values of a Secret are never printed. Without the right to patch a resource the
 diff warns and compares only the fields the render holds.
 
 A resource the instance tracks and the render no longer holds is listed as
-orphaned, with what the next apply does with it: remove it, keep it (a
-PersistentVolumeClaim without --delete-data, or anything with --no-prune) or
-leave it behind.
+orphaned, with what the next apply does with it: remove it, keep it (an
+object with the annotation opmodel.dev/keep=true, a PersistentVolumeClaim
+without --delete-data, or anything with --no-prune) or leave it behind.
 
 Arguments:
   instance.cue    Path to the instance .cue file (required)
@@ -143,10 +143,14 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		withoutFiles := func(ctx context.Context) (*render.Result, error) {
 			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
 		}
-		if result, dropped, err = workflowapply.ControllerBuild(ctx, result, withoutFiles,
-			"the diff shows the files, and the controller may not apply all of it", instanceLog); err != nil {
+		var drops workflowapply.Dropped
+		if result, drops, err = workflowapply.ControllerBuild(ctx, result, withoutFiles); err != nil {
 			return err
 		}
+		if warning := drops.Warning("the diff shows the files, and the controller may not apply all of it"); warning != "" {
+			instanceLog.Warn(warning)
+		}
+		dropped = drops.Text
 	}
 
 	// A finished task the cluster cleaned up is not created again.
@@ -197,6 +201,10 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	}
 	byController := controllerOwned(ctx, k8sClient, name, namespace)
 	diffOpts.FieldManager = applyManager(byController)
+	if byController && kubernetes.SetsKeep(resources) {
+		support := inventory.ControllerKnowsKeep(ctx, k8sClient)
+		diffOpts.TakesOffMarks = support.Known && !support.Knows
+	}
 	if !byController {
 		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
 	}
@@ -223,13 +231,18 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	switch {
 	case diffResult.Orphaned == 0:
 	case byController:
+		rec.JudgePrune(ctx, k8sClient, inventory.ReadNamespaceMarks(ctx, k8sClient, rec.Namespace))
 		fates = controllerFates(rec, stale, diffOpts.InventoryLive)
+		nameMarks(ctx, k8sClient, rec, diffOpts.InventoryLive, fates)
 	default:
 		fates = applyFates(ctx, k8sClient, rec, stale, removal)
 		if rendersNothing {
 			instanceLog.Warn("the module renders no resources: apply refuses to run without --force")
 		}
 	}
+
+	orphans := kubernetes.WrongMarks(markedOf(rec, diffOpts.InventoryLive))
+	warnWrongMarks(ctx, k8sClient, rec, slices.Concat(diffResult.WrongMarks, orphans), instanceLog)
 
 	dropUnchangedTasks(diffResult, rec, removal.RenderDigest)
 	// The refusal of the apply for a disk is the refusal of the diff.

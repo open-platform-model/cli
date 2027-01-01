@@ -128,7 +128,7 @@ func TestRollback_WhatTheNewerVersionAdded(t *testing.T) {
 
 	require.Equal(t, 0, code, said)
 	assert.Nil(t, c.objects[shopExtra])
-	assert.NotNil(t, c.objects[shopData], "the data stays")
+	assert.NotNil(t, c.objects[shopClaim], "the data stays")
 	assert.Contains(t, said, "shop-data")
 	assert.Contains(t, said, "1 deleted")
 	c.assertRuns(object{"port": 80})

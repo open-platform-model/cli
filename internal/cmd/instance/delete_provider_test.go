@@ -73,7 +73,7 @@ func providerDelete(t *testing.T, owner string, flags deleteFlags, prepare func(
 	flags.SkipConfirm = true
 	out = captureOutput(t, func() {
 		err = deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, []*unstructured.Unstructured{cm}, nil, func(controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
+			inv, []*unstructured.Unstructured{cm}, nil, func(*controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
 	})
 	for _, a := range fake.Actions() {
 		switch a.GetVerb() {
@@ -156,7 +156,7 @@ func TestDeleteProvider_AClaimTheUserMayNotDeleteIsNamed(t *testing.T) {
 	require.NoError(t, err)
 	out := captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, "TransformerRegistration stays")
@@ -180,7 +180,7 @@ func TestDeleteProvider_IncompleteCheckIsSaidAndRefusesOnlyOnWhatIsKnown(t *test
 	require.NoError(t, err)
 	out = captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, `only namespace "apps" was checked`)
@@ -239,13 +239,60 @@ func TestDeleteProvider_AClaimOfAnotherOwnerStays(t *testing.T) {
 
 	out := captureOutput(t, func() {
 		require.NoError(t, deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, deleteFlags{SkipConfirm: true}, output.InstanceLogger("demo")))
 	})
 
 	assert.Contains(t, out, "uuid-other")
 	for _, a := range fake.Actions() {
 		assert.NotEqual(t, "transformerregistrations", map[bool]string{true: a.GetResource().Resource}[a.GetVerb() == "delete"])
 	}
+}
+
+// A marked registration is kept like any other object, also when the mark comes
+// while the question waits, and the dry run says what the delete does.
+func TestDeleteProvider_AMarkedClaimStays(t *testing.T) {
+	marked := func() *unstructured.Unstructured {
+		claim := providerClaim()
+		claim.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: "true"})
+		return claim
+	}
+	kept := output.FormatResourceLine(inventory.KindTransformerRegistration, "", "apps.demo", output.StatusKept)
+
+	t.Run("dry run", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{DryRun: true}, nil, marked())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.NotContains(t, out, "would delete TransformerRegistration")
+		assert.Empty(t, writes)
+	})
+	t.Run("marked before", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{ForceProvider: true}, nil, marked())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.Contains(t, out, "kubectl delete transformerregistration apps.demo")
+		assert.NotContains(t, writes, "delete transformerregistrations")
+		assert.NotContains(t, writes, "patch transformerregistrations")
+		assert.Contains(t, writes, "delete configmaps")
+	})
+	t.Run("marked during the question", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, func(c *kubernetes.Client) {
+			reads := 0
+			c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("get", "transformerregistrations",
+				func(k8stesting.Action) (bool, runtime.Object, error) {
+					reads++
+					if reads == 1 {
+						return true, providerClaim(), nil
+					}
+					return true, marked(), nil
+				})
+		}, providerClaim())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.NotContains(t, writes, "delete transformerregistrations")
+	})
 }
 
 // Only a denied write of a claim nothing records is a warning; any other
@@ -312,7 +359,7 @@ func controllerDelete(t *testing.T, flags deleteFlags, prune, stays bool) (write
 	flags.SkipConfirm, flags.Timeout = true, 100*time.Millisecond
 	captureOutput(t, func() {
 		err = deleteResolvedInstance(context.Background(), client, &cmdutil.InstanceSelectorFlags{InstanceName: "demo"}, "apps",
-			inv, nil, nil, func(controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
+			inv, nil, nil, func(*controllerClaims) bool { return true }, flags, output.InstanceLogger("demo"))
 	})
 	for _, a := range fake.Actions() {
 		if a.GetResource().Resource == "moduleinstances" && (a.GetVerb() == "patch" || a.GetVerb() == "delete") {

@@ -34,15 +34,18 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — editing its spec and waiting for the controller",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
+	marks := namespaceMarksOf(ctx, req, false)
+	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
-	if req.Result, err = withoutFiles(ctx, req); err != nil {
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
 		return err
 	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -51,6 +54,8 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	if err := guardDisks(ctx, req, rec, req.Result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
 		return err
 	}
+
+	warnControllerSuspended(req, rec, marks)
 
 	// The edit carries the instance's CURRENT owner, not an empty one. Under
 	// server-side apply this manager's document is its complete declared
@@ -116,15 +121,18 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — previewing the spec edit",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
+	marks := namespaceMarksOf(ctx, req, false)
+	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
-	if req.Result, err = withoutFiles(ctx, req); err != nil {
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
 		return err
 	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -134,11 +142,13 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return err
 	}
 
+	warnControllerSuspended(req, rec, marks)
+
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
 		modulePath, moduleVersion)))
-	previewControllerRemoval(req, rec)
+	previewControllerRemoval(ctx, req, rec)
 	presence, warning := inventory.FindController(ctx, req.K8sClient)
 	if presence == inventory.ControllerAbsent {
 		warning = kubernetes.NoController
@@ -150,17 +160,27 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 }
 
 // withoutFiles is what the controller applies for the result of req. It warns of
-// what else the files of the instance set.
-func withoutFiles(ctx context.Context, req Request) (*workflowrender.Result, error) {
+// what else the files of the instance set, and refuses a mark that the
+// controller would not see.
+func withoutFiles(ctx context.Context, req Request, rec *inventory.Record) (*workflowrender.Result, error) {
 	if req.WithoutFiles == nil {
 		return req.Result, nil
 	}
-	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles,
-		"this command cannot say which fields of the files the controller will not apply", req.Log)
-	if dropped != "" {
-		req.Log.Warn(dropped)
+	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles)
+	if err != nil {
+		return nil, err
 	}
-	return result, err
+	built := req
+	built.Result = result
+	if err := dropped.refuseMarks(ctx, built, rec); err != nil {
+		return nil, err
+	}
+	for _, warning := range []string{dropped.Text, dropped.Warning("this command cannot say which fields of the files the controller will not apply")} {
+		if warning != "" {
+			req.Log.Warn(warning)
+		}
+	}
+	return result, nil
 }
 
 // resolveThinEditRef runs the checks that must hold before the CLI writes a
@@ -205,38 +225,51 @@ func warnThinEditorFlags(req Request, name string) {
 	}
 }
 
+// warnModuleMarks reports the wrong keep annotations that the module sets. The
+// controller reports the ones that were set by hand.
+func warnModuleMarks(ctx context.Context, req Request, rec *inventory.Record) {
+	if wrong := kubernetes.WrongMarks(req.Result.Resources); len(wrong) > 0 {
+		warnWrongMarks(wrong, inventory.KeepSupportOf(ctx, req.K8sClient, rec), req.Log)
+	}
+}
+
 // guardThinEdit refuses an edit of a controller-managed instance that would
-// do what the flags forbid, or remove everything without --force. Under
-// spec.prune the controller removes what the module no longer renders, so
+// do what the flags forbid, or remove everything without --force. When the
+// controller removes what the module no longer renders,
 // --no-prune cannot be kept, and a render of nothing removes the instance's
 // objects as an apply of the CLI would.
 func guardThinEdit(req Request, rec *inventory.Record) error {
 	if !rec.Prune {
 		return nil
 	}
+	removes, prunes, otherwise := "removes", "would prune", "Leave the flag out"
+	if rec.PruneDecidedBy() == "" {
+		removes, prunes, otherwise = "may remove", "may prune", "Run it again when the controller has looked at the instance"
+	}
 	if req.Options.NoPrune {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
-			"--no-prune has no effect on instance %q: the opm-controller manages it, and spec.prune of its ModuleInstance says to remove what the module no longer renders\n"+
-				"Leave the flag out, or set spec.prune to false to keep those objects",
-			req.Result.Instance.Name)}
+			"--no-prune has no effect on instance %q: the opm-controller manages it and %s what the module no longer renders, because %s\n"+
+				"%s, or set spec.prune to false to keep those objects",
+			req.Result.Instance.Name, removes, rec.PruneReason(), otherwise)}
 	}
 	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
 		return fmt.Errorf(
-			"render produced 0 resources but previous inventory has %d entries: the controller would prune all resources; use --force to proceed", tracked)
+			"render produced 0 resources but previous inventory has %d entries: the controller %s all resources, because %s; use --force to proceed", tracked, prunes, rec.PruneReason())
 	}
 	return nil
 }
 
 // previewControllerRemoval lists what the controller would do with the objects
-// the module no longer renders, by the spec of the instance.
-func previewControllerRemoval(req Request, rec *inventory.Record) {
+// the module no longer renders, by its answer about pruning
+// and spec.dataPolicy.
+func previewControllerRemoval(ctx context.Context, req Request, rec *inventory.Record) {
 	sent := CurrentInventoryEntries(req.Result.Resources)
 	stale := ComputeStaleInventorySet(rec.Inventory.Entries, sent)
 	if len(stale) == 0 {
 		return
 	}
 	if !rec.Prune {
-		req.Log.Info(fmt.Sprintf("spec.prune is not set: the controller would keep %d resource(s) the module no longer renders", len(stale)))
+		req.Log.Info(fmt.Sprintf("%s: the controller would keep %d resource(s) the module no longer renders", rec.PruneReason(), len(stale)))
 		return
 	}
 	prunable, protected := inventory.SplitProtected(stale)
@@ -244,8 +277,13 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 	if rec.DataPolicy != dataPolicyDelete {
 		prunable, claims = inventory.SplitDataClaims(prunable)
 	}
+	prunable = previewControllerMarked(ctx, req, rec, prunable)
 	if len(prunable) > 0 {
-		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s)", len(prunable)))
+		verb := "would"
+		if rec.PruneDecidedBy() == "" {
+			verb = "may"
+		}
+		req.Log.Info(fmt.Sprintf("the controller %s remove %d resource(s), because %s", verb, len(prunable), rec.PruneReason()))
 		for _, e := range prunable {
 			req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
 		}
@@ -260,6 +298,29 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 		req.Log.Info(fmt.Sprintf("the controller would leave %d resource(s) behind", len(protected)))
 		logLeftBehind(protected, req.Log)
 	}
+}
+
+// previewControllerMarked prints the entries of prunable that their keep
+// annotation holds and returns the others. A controller that does not know the
+// annotation removes them all, which is said.
+func previewControllerMarked(ctx context.Context, req Request, rec *inventory.Record, prunable []k8sinventory.Entry) []k8sinventory.Entry {
+	marked, others := inventory.SplitMarked(ctx, req.K8sClient, prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
+	if len(marked) == 0 {
+		return prunable
+	}
+	support := inventory.ControllerKnowsKeep(ctx, req.K8sClient)
+	if support.Known && !support.Knows {
+		req.Log.Warn(support.UnknownMark() + " To keep one, upgrade the controller first, or set spec.prune to false.")
+		return prunable
+	}
+	reason := kubernetes.MarkedReason
+	if !support.Known {
+		reason += fmt.Sprintf("; a controller older than %s removes it", inventory.KeepMarkSince)
+	}
+	for _, e := range marked {
+		req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept), "reason", reason)
+	}
+	return others
 }
 
 // dataPolicyDelete is the value of spec.dataPolicy that lets the controller
