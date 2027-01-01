@@ -8,7 +8,7 @@ import (
 
 // UnmanagedFieldsSince is the first controller version that leaves the fields
 // of opmodel.dev/unmanaged-fields alone.
-const UnmanagedFieldsSince = "1.7.0"
+const UnmanagedFieldsSince = "1.9.0"
 
 // ControllerLeavesFieldsAlone reports that the Platform names a controller
 // that leaves the fields of opmodel.dev/unmanaged-fields alone. A Platform

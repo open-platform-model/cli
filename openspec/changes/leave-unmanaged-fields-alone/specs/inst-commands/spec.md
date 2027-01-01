@@ -4,7 +4,7 @@
 
 ### Requirement: The diff leaves the fields alone that the apply leaves alone
 
-`opm instance diff` SHALL compare an object with what the apply would send for it, and print the same lines about fields that are left alone and about lines that name no field. An object whose only difference is a field that is left alone SHALL count as unchanged. The lines SHALL be printed also when no difference is left. For a controller-managed instance this holds when the `Platform` reports a controller of 1.7.0 or later; else the diff SHALL show the difference.
+`opm instance diff` SHALL compare an object with what the apply would send for it, and print the same lines about fields that are left alone and about lines that name no field. An object whose only difference is a field that is left alone SHALL count as unchanged. The lines SHALL be printed also when no difference is left. For a controller-managed instance this holds when the `Platform` reports a controller that knows the annotation, by the version in one constant; else the diff SHALL show the difference.
 
 #### Scenario: Only a named field differs
 
