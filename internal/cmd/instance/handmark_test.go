@@ -173,3 +173,16 @@ func TestDiff_AMarkSetByHandAndAnUnknownController(t *testing.T) {
 	require.NoError(t, err, out)
 	assert.Contains(t, out, noDifferences)
 }
+
+// The controller applied a wrong value, the app is back with opm, and the new
+// version drops it: the next apply takes it off.
+func TestDiff_NoReportOfAValueOfTheControllerThatTheModuleDrops(t *testing.T) {
+	live := kubetest.Applied(t, nil, keepingSecret("login", "ture"), opmlabels.ManagedByController)
+	rendered := keepingSecret("login", "false")
+	rendered.SetAnnotations(nil)
+
+	out, err := newClub(t, live).diffServed(t, rendered)
+
+	require.NoError(t, err, out)
+	assertWarns(t, out)
+}

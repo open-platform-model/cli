@@ -55,11 +55,16 @@ type ApplyOptions struct {
 	onStored func(*unstructured.Unstructured)
 }
 
-// stored hands on what the API server answered, if somebody asked for it.
-func (o ApplyOptions) stored(answer *unstructured.Unstructured) {
-	if o.onStored != nil && answer != nil {
-		o.onStored(answer)
+// stored hands on what the API server answered to the apply of rendered over
+// live, if somebody asked for it. live is nil when it was not read.
+func (o ApplyOptions) stored(answer, rendered, live *unstructured.Unstructured) {
+	if o.onStored == nil || answer == nil {
+		return
 	}
+	if o.DryRun && live != nil {
+		answer = answeredMark(answer, rendered, live)
+	}
+	o.onStored(answer)
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -569,6 +574,8 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 		}
 		// Somebody may have marked the object since the first read.
 		obj = withoutOverwrittenMark(obj, current)
+	} else {
+		obj = withoutUnreadMark(obj, getErr)
 	}
 	// If GET fails (NotFound or other), existingVersion stays empty -> "created"
 	absentBefore = apierrors.IsNotFound(getErr)
@@ -594,7 +601,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	if patchErr != nil {
 		return "", absentBefore, notes, patchErr
 	}
-	opts.stored(result)
+	opts.stored(result, obj, existing)
 
 	// Determine status from before/after comparison.
 	if existingVersion == "" {
