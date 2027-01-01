@@ -100,6 +100,10 @@ that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
 
+Pruning also keeps an object with the annotation opmodel.dev/keep=true, a
+PersistentVolumeClaim also with --delete-data. It is listed with the status
+"kept" and leaves the inventory, unless --no-prune is set.
+
 On a controller-managed instance with spec.prune, apply also refuses --no-prune
 (exit code 2), and values that render nothing need --force. The dry run lists
 what the controller would remove. --platform changes only the local render

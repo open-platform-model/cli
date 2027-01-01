@@ -197,3 +197,6 @@ func readForApply(ctx context.Context, resources dynamic.ResourceInterface, name
 		output.Debug("reading the object again before its apply", "name", name, "error", err)
 	}
 }
+
+// asked is the answer of an optional question, false without one.
+func asked(question func() bool) bool { return question != nil && question() }

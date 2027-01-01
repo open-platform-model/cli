@@ -53,6 +53,10 @@ type ApplyOptions struct {
 	// error keeps the object from being applied.
 	Before func(ctx context.Context, obj *unstructured.Unstructured) (anew bool, err error)
 
+	// onStored, when set, gets the wrong keep annotations of each object that
+	// the API server accepted.
+	onStored func([]WrongMark)
+
 	// anew is the answer of Before for the object in hand.
 	anew bool
 
@@ -95,6 +99,24 @@ func (j *applyJudged) warn(to *log.Logger) {
 	for _, left := range j.accepted {
 		left.printWarnings(to)
 	}
+}
+
+// stored hands on the wrong keep annotations after the apply of rendered over
+// live, as the API server answered it, if somebody asked for them. module is
+// rendered before the apply left something out. live is nil when it was not
+// read.
+func (o ApplyOptions) stored(answer, module, rendered, live *unstructured.Unstructured) {
+	if o.onStored == nil || answer == nil {
+		return
+	}
+	if live == nil {
+		o.onStored(WrongMarks([]*unstructured.Unstructured{answer}))
+		return
+	}
+	if o.DryRun {
+		answer = answeredMark(answer, rendered, live)
+	}
+	o.onStored(append(WrongMarks([]*unstructured.Unstructured{answer}), leftOutMark(module, live)...))
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -142,6 +164,11 @@ type ApplyResult struct {
 	// Objects are the objects applied without error, in apply order: what a
 	// caller records when the apply did not finish.
 	Objects []*unstructured.Unstructured
+
+	// WrongMarks are the applied objects whose keep annotation has a value
+	// that is not allowed, as the API server answered: also a value that was
+	// set by hand.
+	WrongMarks []WrongMark
 }
 
 // OnlyUnanswered reports that every error is a dry run without an answer:
@@ -212,6 +239,7 @@ type stageOutcome struct {
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
 	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
+	opts.onStored = func(wrong []WrongMark) { result.WrongMarks = append(result.WrongMarks, wrong...) }
 	instanceLog := output.InstanceLogger(instanceName)
 	opts.rereads = newRereads(ctx)
 
@@ -306,6 +334,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		if reason := skips.reason(res); reason != "" {
 			instanceLog.Warn(reason)
 			result.Skipped++
+			result.addWrongMark(res)
 			continue
 		}
 
@@ -367,6 +396,11 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *ApplyResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
 }
 
 // applyInTurn is applyOne that takes back what kubectl changed when the API
@@ -623,6 +657,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 		if err != nil {
 			return "", turn.absent, notes, err
 		}
+		opts.stored(result, obj, turn.send, turn.live)
 		return turn.status(result, changed, opts.DryRun), turn.absent, notes, nil
 	}
 }
@@ -662,8 +697,7 @@ func prepareApply(ctx context.Context, client *Client, resources dynamic.Resourc
 	if err != nil {
 		return turn, err
 	}
-	turn.send, turn.left = leaveUnmanaged(obj, turn.live)
-	turn.named = turn.send != obj
+	turn.send, turn.left, turn.named = asSent(obj, turn.live)
 	if turn.named && !opts.DryRun {
 		turn.send.SetResourceVersion(turn.live.GetResourceVersion())
 	}

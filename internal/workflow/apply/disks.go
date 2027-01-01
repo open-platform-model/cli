@@ -26,12 +26,10 @@ func guardDisks(ctx context.Context, req Request, rec *inventory.Record, resourc
 		return slices.Contains(newNamespaces, o.GetNamespace())
 	})
 	err := kubernetes.CheckDisks(ctx, req.K8sClient, resources, kubernetes.DiskCheck{
-		Instance:        req.Result.Instance.Name,
-		SameRender:      rec.LastApplied(req.Result.RenderDigest),
-		AllowUnreadable: byController,
-		// Only a StatefulSet is judged, so the Platform is read only for one.
-		IgnoresUnmanaged: byController && slices.ContainsFunc(resources, isStatefulSet) &&
-			!inventory.ControllerLeavesFieldsAlone(ctx, req.K8sClient),
+		Instance:         req.Result.Instance.Name,
+		SameRender:       rec.LastApplied(req.Result.RenderDigest),
+		AllowUnreadable:  byController,
+		IgnoresUnmanaged: func() bool { return byController && !inventory.ControllerLeavesFieldsAlone(ctx, req.K8sClient) },
 	})
 	var refusal *kubernetes.DiskRefusalError
 	switch {
@@ -42,9 +40,4 @@ func guardDisks(ctx context.Context, req Request, rec *inventory.Record, resourc
 	default:
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
-}
-
-func isStatefulSet(obj *unstructured.Unstructured) bool {
-	gvk := obj.GroupVersionKind()
-	return gvk.Group == "apps" && gvk.Kind == "StatefulSet"
 }
