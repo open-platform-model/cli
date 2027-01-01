@@ -50,6 +50,28 @@ type ApplyOptions struct {
 	// needs gone, so that nothing can stop the apply in between. An error
 	// keeps the object from being applied.
 	Before func(ctx context.Context, obj *unstructured.Unstructured) error
+
+	// onStored, when set, gets the wrong keep annotations of each object that
+	// the API server accepted.
+	onStored func([]WrongMark)
+}
+
+// stored hands on the wrong keep annotations after the apply of rendered over
+// live, as the API server answered it, if somebody asked for them. module is
+// rendered before the apply left something out. live is nil when it was not
+// read.
+func (o ApplyOptions) stored(answer, module, rendered, live *unstructured.Unstructured) {
+	if o.onStored == nil || answer == nil {
+		return
+	}
+	if live == nil {
+		o.onStored(WrongMarks([]*unstructured.Unstructured{answer}))
+		return
+	}
+	if o.DryRun {
+		answer = answeredMark(answer, rendered, live)
+	}
+	o.onStored(append(WrongMarks([]*unstructured.Unstructured{answer}), leftOutMark(module, live)...))
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -97,6 +119,11 @@ type ApplyResult struct {
 	// Objects are the objects applied without error, in apply order: what a
 	// caller records when the apply did not finish.
 	Objects []*unstructured.Unstructured
+
+	// WrongMarks are the applied objects whose keep annotation has a value
+	// that is not allowed, as the API server answered: also a value that was
+	// set by hand.
+	WrongMarks []WrongMark
 }
 
 // OnlyUnanswered reports that every error is a dry run without an answer:
@@ -164,6 +191,7 @@ type stageOutcome struct {
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
 	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
+	opts.onStored = func(wrong []WrongMark) { result.WrongMarks = append(result.WrongMarks, wrong...) }
 	instanceLog := output.InstanceLogger(instanceName)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
@@ -255,6 +283,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		if reason := skips.reason(res); reason != "" {
 			instanceLog.Warn(reason)
 			result.Skipped++
+			result.addWrongMark(res)
 			continue
 		}
 
@@ -308,6 +337,11 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		applied = append(applied, stageOutcome{obj: res, absentBefore: absentBefore})
 	}
 	return applied, nil
+}
+
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *ApplyResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
 }
 
 // applyInTurn is applyOne that takes back what kubectl changed when the API
@@ -536,14 +570,22 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	// Check if resource already exists to determine status after apply.
 	var existingVersion string
 	var changed bool
+	var current *unstructured.Unstructured
+	module := obj
 	existing, getErr := client.ResourceClient(gvr, ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
 	if getErr == nil {
 		existingVersion = existing.GetResourceVersion()
-		obj = guardPVCResize(ctx, client, obj, existing)
-		changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
+		obj = guardPVCResize(ctx, client, withoutOverwrittenMark(obj, existing), existing)
+		current, changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
 		if err != nil {
 			return "", false, notes, err
 		}
+		if current != existing {
+			// Somebody may have set or taken off a mark since the first read.
+			obj = guardPVCResize(ctx, client, withoutOverwrittenMark(module, current), current)
+		}
+	} else {
+		obj = withoutUnreadMark(obj, getErr)
 	}
 	// If GET fails (NotFound or other), existingVersion stays empty -> "created"
 	absentBefore = apierrors.IsNotFound(getErr)
@@ -569,6 +611,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	if patchErr != nil {
 		return "", absentBefore, notes, patchErr
 	}
+	opts.stored(result, module, obj, current)
 
 	// Determine status from before/after comparison.
 	if existingVersion == "" {
