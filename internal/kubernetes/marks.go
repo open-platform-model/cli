@@ -40,6 +40,22 @@ func withoutOverwrittenMark(rendered, live *unstructured.Unstructured) *unstruct
 	return sent
 }
 
+// asSent is withoutOverwrittenMark for a caller that may not have read the
+// live object: it is read when live is nil and the answer depends on it. One
+// that cannot be read leaves rendered as it is.
+func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
+	if !SetsNoMark([]*unstructured.Unstructured{rendered}) {
+		return rendered
+	}
+	if live == nil {
+		var err error
+		if live, err = fetchLiveState(ctx, client, rendered); err != nil {
+			return rendered
+		}
+	}
+	return withoutOverwrittenMark(rendered, live)
+}
+
 // SetsNoMark reports whether one of objects carries the keep annotation with
 // a value that does not hold it.
 func SetsNoMark(objects []*unstructured.Unstructured) bool {
@@ -51,9 +67,17 @@ func SetsNoMark(objects []*unstructured.Unstructured) bool {
 
 // markAfterApply is the object to look at for the mark that rendered has after
 // an apply when no dry run says it: the render, and live for an annotation
-// that the render does not set.
+// that the render does not set and that somebody set by hand. One of an earlier
+// version of the module goes with the apply.
 func markAfterApply(rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
 	if _, set := rendered.GetAnnotations()[opmlabels.AnnotationKeep]; set {
+		return rendered
+	}
+	unmarked := rendered.DeepCopy()
+	if err := unstructured.SetNestedField(unmarked.Object, "false", "metadata", "annotations", opmlabels.AnnotationKeep); err != nil {
+		return live
+	}
+	if ownership.MarkedKeep(live.GetAnnotations()) && withoutOverwrittenMark(unmarked, live) == unmarked {
 		return rendered
 	}
 	return live

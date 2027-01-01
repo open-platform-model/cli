@@ -19,6 +19,16 @@ When a rendered object sets `opmodel.dev/keep` to `false` and the live object ca
 - **WHEN** an earlier version of the module set `true`, nobody else set it, and the new version sets `false`
 - **THEN** the annotation says `false` after the apply
 
+#### Scenario: The check before the first write
+
+- **WHEN** an admission policy denies an object that carries `false`, the module sets `false` and a person set `true`
+- **THEN** the check accepts the object and the apply goes through
+
+#### Scenario: Marked while the apply takes over the fields of the controller
+
+- **WHEN** a person sets `true` after the first read and the write of the apply conflicts with it
+- **THEN** the apply reads the object again and leaves the mark
+
 #### Scenario: Dry run
 
 - **WHEN** the apply runs with `--dry-run` on an object marked by hand that has no other change

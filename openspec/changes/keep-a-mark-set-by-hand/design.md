@@ -12,7 +12,7 @@ Considered: apply `true` in the name of the CLI. Then the mark would count as on
 
 ### One place for the apply and the diff
 
-The same function in `internal/kubernetes` cuts the object for the apply, its dry run, the diff, and the comparison without a dry run, and the check of definitions and claims before the first write. So none of them can promise what the others do not do.
+The same function in `internal/kubernetes` cuts the object for the apply, its dry run, the diff, and the comparison without a dry run, and the check before the first write. So none of them can promise what the others do not do.
 
 ### The diff for a controller that is older than the mark
 
@@ -24,4 +24,4 @@ A finished `Job` that a new version changes is deleted and created again, and ge
 
 ## Error handling
 
-No request is added, so there is no new error. A mark set between the read and the apply can be missed, as with every other check of an apply.
+The check before the first write reads an object when its module sets `false`. When that read fails, the object is asked about as rendered. When the apply has to read an object again, because somebody changed it while the apply took over the fields of the controller, it looks at the mark again too. A mark set after the last read and before the apply can be missed, as with every other check of an apply.

@@ -432,3 +432,20 @@ func TestExecuteInstanceDiff_ATakeoverLeavesAMarkSetByHand(t *testing.T) {
 		})
 	}
 }
+
+// The value that the module set goes with the next apply when the render no
+// longer has it, so the diff does not say that the object is kept.
+func TestExecuteInstanceDiff_ATakeoverDoesNotReportAValueThatTheModuleDrops(t *testing.T) {
+	live := liveService(byCLI, port{name: "http", number: 8080, by: byEdit})
+	live.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: "ture"})
+	managed := live.GetManagedFields()
+	managed[0].FieldsV1 = metav1.NewFieldsV1(
+		`{"f:metadata":{"f:annotations":{"f:opmodel.dev/keep":{}},"f:labels":{"f:module-instance.opmodel.dev/uuid":{}}}}`)
+	live.SetManagedFields(managed)
+	want := port{name: "http", number: 9090}
+
+	out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{live}, map[string]error{"services": doubledPorts(want)}, shopService(want))
+
+	assert.Contains(t, out, "the apply takes "+port{number: 8080}.field()+" back from "+byEdit)
+	assert.NotContains(t, out, anyWrongValue)
+}

@@ -562,10 +562,13 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	if getErr == nil {
 		existingVersion = existing.GetResourceVersion()
 		obj = guardPVCResize(ctx, client, withoutOverwrittenMark(obj, existing), existing)
-		changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
+		var current *unstructured.Unstructured
+		current, changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
 		if err != nil {
 			return "", false, notes, err
 		}
+		// Somebody may have marked the object since the first read.
+		obj = withoutOverwrittenMark(obj, current)
 	}
 	// If GET fails (NotFound or other), existingVersion stays empty -> "created"
 	absentBefore = apierrors.IsNotFound(getErr)
