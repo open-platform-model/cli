@@ -100,10 +100,10 @@ func TestRollback_AnotherModule(t *testing.T) {
 
 	require.Equal(t, 0, code, said)
 	require.Len(t, c.asked, 1)
-	path, version, _ := askedVersion(c.asked[0])
+	path, release, _ := askedVersion(c.asked[0])
 	assert.Equal(t, "opmodel.dev/modules/old_app@v1", path)
-	assert.Equal(t, "v1.0.3", version)
-	assert.Equal(t, object{"path": path, "version": version}, c.at("spec")["module"])
+	assert.Equal(t, "v1.0.3", release)
+	assert.Equal(t, object{"path": path, "version": release}, c.at("spec")["module"])
 	assert.Equal(t, c.at("spec")["module"], c.entry(3)["module"])
 }
 
@@ -350,6 +350,50 @@ func TestRollback_TheRecordChangesDuringTheBuild(t *testing.T) {
 		assert.Equal(t, 0, code, said)
 		c.requireNumbers(1, 2, 3)
 	})
+}
+
+func TestRollback_TheControllerTakesItDuringTheBuild(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		c := newVersionsCluster(t)
+		c.remembers(object{"port": 80}, object{"port": 8080})
+		before := ""
+		c.building = func() {
+			c.somebody("spec", object{"owner": inventory.OwnerController})
+			before = c.snapshot()
+		}
+		args := []string{"1"}
+		if dryRun {
+			args = append(args, "--dry-run")
+		}
+
+		code, said := c.rollback(args...)
+
+		assert.Equal(t, opmexit.ExitValidationError, code, said)
+		assert.Contains(t, said, "controller")
+		require.NotEmpty(t, before, "the version was built")
+		c.assertUntouched(before)
+	}
+}
+
+// The app runs, so the command says so and does not name a revision that there
+// is not.
+func TestRollback_TheListCannotBeWritten(t *testing.T) {
+	c := newVersionsCluster(t)
+	c.remembers(object{"port": 80}, object{"port": 8080})
+	c.before = func(w change) int {
+		if w.isList() {
+			return http.StatusForbidden
+		}
+		return 0
+	}
+
+	code, said := c.rollback("1")
+
+	assert.Equal(t, 0, code, said)
+	c.assertRuns(object{"port": 80})
+	c.requireNumbers(1, 2)
+	assert.Contains(t, said, "not remembered")
+	assert.NotContains(t, said, "revision 3")
 }
 
 func TestRollback_DryRun(t *testing.T) {

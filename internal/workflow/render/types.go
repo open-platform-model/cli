@@ -7,6 +7,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 	"github.com/open-platform-model/library/opm/kernel"
 	"github.com/open-platform-model/library/opm/module"
 
@@ -173,6 +174,10 @@ type ModuleOpts struct {
 	// sameAs is a build whose platform this one takes, in place of looking for
 	// one.
 	sameAs *Result
+
+	// catalogs, when there are any, are what the render falls back to instead
+	// of the pins of the module.
+	catalogs []revisions.Catalog
 
 	// PlatformFlag is the --platform platform module directory (enhancement 0006;
 	// highest platform-source precedence).

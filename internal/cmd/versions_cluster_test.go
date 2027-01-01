@@ -283,7 +283,7 @@ func (c *versionsCluster) revisions() []object {
 }
 
 func (c *versionsCluster) numbers() []int {
-	all := []int{}
+	all := make([]int, 0, len(c.revisions()))
 	for _, entry := range c.revisions() {
 		n, err := strconv.Atoi(fmt.Sprint(entry["revision"]))
 		assert.NoError(c.t, err)
@@ -467,12 +467,10 @@ func (c *versionsCluster) storeRecord(w change) (code int, message string) {
 		return http.StatusConflict, "the object has been modified"
 	}
 	// A write of the status changes nothing else, and the other way round.
-	other := "status"
 	if onStatus {
 		now["status"], next = next["status"], now
-		other = "spec"
-	} else if now[other] != nil {
-		next[other] = now[other]
+	} else if now["status"] != nil {
+		next["status"] = now["status"]
 	}
 	if !c.hasRevisions() {
 		delete(nested(next, "status"), "revisions")

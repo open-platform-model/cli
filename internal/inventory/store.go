@@ -472,6 +472,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 	rec.Suspended, _, _ = unstructured.NestedBool(obj.Object, "spec", "suspend") //nolint:errcheck // best-effort read; a wrong type reads as not suspended
 	rec.gitWriter = gitWriterOf(obj)
 	rec.Tasks = tasksFromUnstructured(obj)
+	rec.Revisions = revisionsFromUnstructured(obj)
 	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {
 		rec.SourceLocal = true

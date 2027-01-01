@@ -84,6 +84,9 @@ func FromRecord(ctx context.Context, opts RecordOpts) (*Result, error) {
 		fromRecord:      true,
 		sameAs:          opts.sameAs,
 		ClusterPlatform: opts.ClusterPlatform,
+		catalogs:        opts.Catalogs,
+		PlatformFlag:    opts.PlatformFlag,
+		SkipUnprovided:  opts.SkipUnprovided,
 		K8sConfig:       opts.K8sConfig,
 		Config:          opts.Config,
 	})

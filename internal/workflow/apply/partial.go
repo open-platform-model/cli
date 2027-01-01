@@ -72,7 +72,7 @@ func (p partialApply) record(ctx context.Context) recordState {
 		return recordMoved
 	}
 	if err != nil {
-		p.log.Error(notRecorded, "error", err)
+		p.log.Error(p.req.notRecorded(), "error", err)
 		return recordFailed
 	}
 	return recordWritten
@@ -115,7 +115,7 @@ func (p partialApply) outcome(state recordState) string {
 // refused ends an apply in which the cluster refused objects, of total sent.
 func (p partialApply) refused(ctx context.Context, total int) error {
 	state := p.record(ctx)
-	p.log.Error(fmt.Sprintf("apply failed: %d of %d resource(s) refused, %s", len(p.result.Errors), total, p.outcome(state)))
+	p.log.Error(fmt.Sprintf("apply failed: %d of %d resource(s) refused, %s%s", len(p.result.Errors), total, p.outcome(state), p.req.finish()))
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("%d resource(s) failed to apply", len(p.result.Errors)), Printed: true}
 }
 
@@ -129,7 +129,7 @@ func (p partialApply) notPruned(ctx context.Context, cause error) error {
 		return movedExit(err)
 	}
 	state := p.record(ctx)
-	err := fmt.Errorf("could not see who owns the instance, so the stale resources stay: %s; run apply again to finish: %w", p.outcome(state), cause)
+	err := fmt.Errorf("could not see who owns the instance, so the stale resources stay: %s; %s to finish: %w", p.outcome(state), p.req.again(), cause)
 	p.log.Error(err.Error())
 	return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(cause), Err: err, Printed: true}
 }
@@ -148,7 +148,7 @@ func (p partialApply) interrupted(ctx context.Context, total int, cause error) e
 		}
 	}
 	state := p.record(ctx)
-	err := fmt.Errorf("apply %s: of %d resource(s), %s; run apply again to finish", what, total, p.outcome(state))
+	err := fmt.Errorf("apply %s: of %d resource(s), %s; %s to finish", what, total, p.outcome(state), p.req.again())
 	if cause != nil && !errors.Is(cause, context.Canceled) {
 		err = fmt.Errorf("%w: %w", err, cause)
 	}

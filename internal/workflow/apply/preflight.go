@@ -82,6 +82,9 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	explainSelectors(ctx, req.K8sClient, refused, req.Log)
 	failure := fmt.Errorf("%s: the cluster would refuse %d of %d resource(s)", stoppedLine(nothingChanged), len(refused.Errors), sent)
 	req.Log.Error(failure.Error())
+	if req.Restore != nil {
+		req.Log.Error("where a line says to apply again, " + req.again())
+	}
 	return nil, nil, &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: failure, Printed: true}
 }
 

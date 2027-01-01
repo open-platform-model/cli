@@ -85,16 +85,10 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 
-	// Without --platform the render falls back to the module's own deps
-	// (after the cluster Platform, for module apply); the deps are read from
-	// the acquired source.
-	var deps *platform.ModuleDeps
-	if opts.PlatformFlag == "" || opts.DepsOnly {
-		deps, err = moduleDepsOf(mod.Source, src.moduleRoot)
-		if err != nil {
-			printValidationError(err)
-			return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
-		}
+	deps, err := opts.fallbackDeps(src)
+	if err != nil {
+		printValidationError(err)
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: err, Printed: true}
 	}
 
 	// Platform resolution + acquisition only after synthesis validated the
@@ -105,7 +99,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	}
 	env.skipUnprovided = opts.SkipUnprovided
 	env.runtimeName = opts.RuntimeName
-	env.keepDeps(deps, platform.DepsModule, func() (*platform.ModuleDeps, error) {
+	env.keepDeps(deps, opts.depsKind(), func() (*platform.ModuleDeps, error) {
 		return moduleDepsOf(mod.Source, src.moduleRoot)
 	})
 
@@ -175,18 +169,39 @@ func moduleValues(k *kernel.Kernel, src *acquiredModule, opts ModuleOpts) ([]ker
 	return values, nil
 }
 
+// fallbackDeps is what the render falls back to without --platform, after the
+// cluster Platform: the catalogs of an earlier version, else the module's own
+// deps, read from the acquired source. Nil with --platform.
+func (o ModuleOpts) fallbackDeps(src *acquiredModule) (*platform.ModuleDeps, error) {
+	switch {
+	case o.PlatformFlag != "" && !o.DepsOnly:
+		return nil, nil
+	case len(o.catalogs) > 0:
+		return platform.RevisionDeps(o.catalogs)
+	}
+	return moduleDepsOf(src.module.Source, src.moduleRoot)
+}
+
+// depsKind names whose catalogs the render falls back to.
+func (o ModuleOpts) depsKind() platform.DepsKind {
+	if len(o.catalogs) > 0 {
+		return platform.DepsRevision
+	}
+	return platform.DepsModule
+}
+
 // platformOptions is where the render's platform comes from: --platform,
 // then the cluster Platform, then deps. DepsOnly keeps only deps, so neither
 // the flag nor the cluster is consulted.
 func (o ModuleOpts) platformOptions(deps *platform.ModuleDeps) platform.ResolveOptions {
 	if o.DepsOnly {
-		return platform.ResolveOptions{Deps: deps, DepsKind: platform.DepsModule}
+		return platform.ResolveOptions{Deps: deps, DepsKind: o.depsKind()}
 	}
 	return platform.ResolveOptions{
 		PlatformFlag: o.PlatformFlag,
 		Cluster:      o.ClusterPlatform,
 		Deps:         deps,
-		DepsKind:     platform.DepsModule,
+		DepsKind:     o.depsKind(),
 	}
 }
 
