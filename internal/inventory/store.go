@@ -397,6 +397,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		LastAppliedSourceDigest: nestedString(obj.Object, "status", "lastAppliedSourceDigest"),
 		LastAppliedConfigDigest: nestedString(obj.Object, "status", "lastAppliedConfigDigest"),
 		LastAppliedAt:           nestedString(obj.Object, "status", "lastAppliedAt"),
+		LastHandledRequest:      nestedString(obj.Object, "status", "lastHandledReconcileAt"),
 		Generation:              obj.GetGeneration(),
 		Conditions:              conditionsFromUnstructured(obj),
 	}

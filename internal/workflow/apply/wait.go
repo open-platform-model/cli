@@ -2,13 +2,19 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/log"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -43,4 +49,54 @@ func waitForHealthy(ctx context.Context, req Request, resources []*unstructured.
 
 	output.Println(output.FormatCheckmark("Instance healthy"))
 	return nil
+}
+
+// waitForControllerHealth blocks until the controller reports the instance
+// healthy for the spec of generation, which is written when it runs.
+// unchanged says that the write left the spec as it was. A signal ends the
+// wait, not the process, so that the command can say how far it got.
+func waitForControllerHealth(ctx context.Context, req Request, generation int64, unchanged bool) error {
+	name, namespace := req.Result.Instance.Name, req.Result.Instance.Namespace
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	context.AfterFunc(ctx, stopSignals)
+
+	if !unchanged {
+		req.Log.Info("waiting for the controller to reconcile", "generation", generation)
+	}
+	err := inventory.WaitForHealthy(ctx, req.K8sClient, inventory.HealthyWait{
+		Name: name, Namespace: namespace, Generation: generation, Unchanged: unchanged,
+		Timeout: req.Options.Timeout,
+		Say:     func(msg string) { req.Log.Info(msg) },
+	})
+	var unhealthy *inventory.UnhealthyError
+	switch {
+	case err == nil:
+		output.Println(output.FormatCheckmark("Instance healthy"))
+		return nil
+	case canceled(ctx):
+		return interrupted(req.Log, "the change is written and the controller goes on with it; the wait for health was not finished")
+	case !errors.As(err, &unhealthy):
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+	}
+
+	code := opmexit.ExitGeneralError
+	if unhealthy.NeverRead {
+		code = cmdutil.ExitCodeFromK8sError(unhealthy.Err)
+	}
+	verdict := "is not healthy"
+	look := fmt.Sprintf("Look at it with:\n  opm instance status %s -n %s", name, namespace)
+	next := "The change is written and the controller goes on with it. " + look
+	switch unhealthy.End {
+	case inventory.WaitTimedOut:
+	case inventory.WaitNotReconciled:
+		next = fmt.Sprintf("The change is written and the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s", name, namespace)
+	case inventory.WaitGone:
+		next = fmt.Sprintf("Look at what is left with:\n  kubectl get moduleinstance %s -n %s", name, namespace)
+	case inventory.WaitChanged:
+		verdict, next = "the health of this version is not known", look
+	case inventory.WaitRequestRefused:
+		verdict, next = "its health is not known", "The spec is written. "+look
+	}
+	return &opmexit.ExitError{Code: code, Err: fmt.Errorf("instance %q was applied but %s: %w\n%s", name, verdict, unhealthy, next)}
 }

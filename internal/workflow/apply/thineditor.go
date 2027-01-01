@@ -80,6 +80,10 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		req.Log.Warn(warning)
 	}
 
+	if req.Options.Wait {
+		return waitForControllerHealth(ctx, req, generation, generation == rec.Generation)
+	}
+
 	req.Log.Info("waiting for the controller to reconcile", "generation", generation)
 	outcome, err := inventory.WaitForReconcile(ctx, req.K8sClient, name, namespace, generation, req.Options.Timeout)
 	if err != nil {

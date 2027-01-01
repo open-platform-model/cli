@@ -32,6 +32,7 @@ type UnhealthyError struct {
 	End     WaitEnd // WaitTimedOut, WaitNotReconciled, WaitChanged, WaitGone, WaitRequestRefused
 	Message string
 	Err     error // the failed read or request behind it, when there is one
+	NeverRead bool // no read of the instance worked; Err is the last failure
 }
 ```
 
@@ -55,7 +56,7 @@ The annotation is not part of the applied spec document, because the next apply 
 ```text
 $ opm instance apply shop -n shop --wait
 waiting for the controller to reconcile        generation=7
-waiting until the instance is healthy          timeout=5m0s
+waiting until the instance is healthy (timeout 5m0s)
 Error: instance "shop" was applied but is not healthy: timed out after 5m0s
   1/3 objects ready: Deployment shop/shop (NotReady)
 The change is written and the controller goes on with it. Look at it with:
