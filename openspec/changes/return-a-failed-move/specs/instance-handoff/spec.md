@@ -83,7 +83,12 @@ When the write that takes the instance back fails, the command SHALL try it agai
 
 ### Requirement: The move counts as done only when the controller can change the objects
 
-`Ready=True` SHALL NOT end the move as a success while the controller reports for that generation `Drifted=Unknown` with the reason `DriftCheckForbidden`: that is a failure at once. Nor SHALL it while an object of the instance that named the CLI in `app.kubernetes.io/managed-by` before still does, unless the object is a finished Job or could not be read: then the wait goes on.
+`Ready=True` SHALL NOT end the move as a success while the controller reports for that generation `Drifted=Unknown` with the reason `DriftCheckForbidden`: that is a failure at once. Nor SHALL it while an object of the instance that named the CLI in `app.kubernetes.io/managed-by` before still does, unless the object is a finished Job or could not be read: then the wait goes on. `Ready=False` with the reason `NotTakenOver` for that generation SHALL be a failure at once as well.
+
+#### Scenario: The cluster refuses the objects to the controller for good
+
+- **WHEN** the controller reports `Ready=False` with the reason `NotTakenOver` and no `Stalled`
+- **THEN** the instance goes back to the CLI at once, and the output has the message of the controller
 
 #### Scenario: An account that may only read
 

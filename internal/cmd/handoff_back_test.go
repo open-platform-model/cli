@@ -591,6 +591,25 @@ func TestHandoff_AnObjectNamesTheCLIUntilTheTimeIsUp(t *testing.T) {
 	assert.Contains(t, said, "shop-front", "the object that the controller did not take over")
 }
 
+// A controller says at once that the cluster refuses it the objects for good,
+// by a missing right or a policy. It tries again by itself, so it is not
+// stalled, and the command does not wait for that.
+func TestHandoff_NotTakenOverGoesBackAtOnce(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerCLI)
+	before := c.spec()
+	c.controller = then(c.progressing, func() {
+		c.hold()
+		c.report("Ready", "False", "NotTakenOver", "a policy does not accept Deployment/shop")
+	})
+	began := time.Now()
+
+	code, said := c.handoff("--to", "controller", "--timeout", "60s")
+
+	c.assertTakenBack(before, code, said)
+	assert.Contains(t, said, "a policy does not accept Deployment/shop")
+	assert.Less(t, time.Since(began), 30*time.Second)
+}
+
 // Only a refused drift check of this move says that the account may not
 // change the objects.
 func TestHandoff_OtherReportsOnDriftEndNoMove(t *testing.T) {

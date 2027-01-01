@@ -24,6 +24,9 @@ const (
 	conditionDrifted          = "Drifted"
 	reasonSuspended           = "Suspended"
 	reasonDriftCheckForbidden = "DriftCheckForbidden"
+	// reasonNotTakenOver: the cluster refuses the controller the objects for
+	// good. Controllers up to 1.6.1 do not say it.
+	reasonNotTakenOver = "NotTakenOver"
 )
 
 // notOursError is the end of a wait for an instance that is gone or that somebody
@@ -167,7 +170,7 @@ func judge(moved, now *inventory.Record) (applied bool, err error) {
 	if stalled := now.FindCondition(conditionStalled); stalled.IsTrue() && !now.Stale(stalled) {
 		return false, gaveUp(moved, stalled)
 	}
-	if ready != nil && ready.Status == inventory.ConditionFalse && ready.Reason == reasonSuspended {
+	if ready != nil && ready.Status == inventory.ConditionFalse && (ready.Reason == reasonSuspended || ready.Reason == reasonNotTakenOver) {
 		return false, gaveUp(moved, ready)
 	}
 	return false, nil

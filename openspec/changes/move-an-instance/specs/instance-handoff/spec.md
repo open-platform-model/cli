@@ -79,7 +79,7 @@ After the write the command SHALL wait, bounded by `--timeout` (default 5m), unt
 
 ### Requirement: The wait of a move ends early only when the controller does not go on by itself
 
-The wait SHALL end at once, as a failure, when the controller reports for the awaited generation `Stalled=True`, or `Ready=False` with the reason `Suspended`. Any other `Ready=False` SHALL NOT end it, because the controller tries again. It SHALL also end when the instance is gone, is being deleted or has another owner.
+The wait SHALL end at once, as a failure, when the controller reports for the awaited generation `Stalled=True`, or `Ready=False` with the reason `Suspended` or `NotTakenOver`. Any other `Ready=False` SHALL NOT end it, because the controller tries again. It SHALL also end when the instance is gone, is being deleted or has another owner.
 
 #### Scenario: A first try fails
 
