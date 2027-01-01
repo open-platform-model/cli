@@ -1,0 +1,203 @@
+package apply
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8stesting "k8s.io/client-go/testing"
+
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+)
+
+var (
+	jobGVR           = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
+	failedConditions = []any{map[string]any{"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"}}
+)
+
+const taskHasFailed = `instance "demo" was applied but is not healthy: Job/migrate in default has failed (JobFailed)
+The resources are in place. Inspect them with:
+  opm instance status demo -n default`
+
+// executeWaiting applies with --wait in a bubble with its own clock, and
+// returns what the command printed as its result and how long it took.
+func executeWaiting(t *testing.T, req Request) (stdout string, took time.Duration, err error) {
+	t.Helper()
+	req.Options.Wait, req.Options.Timeout = true, 5*time.Minute
+	start := time.Now()
+	stdout = captureStdout(t, func() { err = Execute(context.Background(), req) })
+	return stdout, time.Since(start), err
+}
+
+// changesAfterTheApply lets the live Job get the conditions at the second look
+// of the wait, which is the first thing that reads it after the record of the
+// apply is written.
+func changesAfterTheApply(t *testing.T, cluster *applyCluster, conditions []any) {
+	t.Helper()
+	recorded, looks := false, 0
+	cluster.dyn.PrependReactor("patch", "moduleinstances", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		recorded = recorded || action.GetSubresource() == "status"
+		return false, nil, nil
+	})
+	cluster.dyn.PrependReactor("get", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if recorded {
+			looks++
+		}
+		if looks == 2 {
+			require.NoError(t, cluster.dyn.Tracker().Update(jobGVR, migrationJob("v2", conditions), "default"))
+		}
+		return false, nil, nil
+	})
+}
+
+// acceptedJobCluster holds the Job and takes its apply, as the API server does
+// when nothing in it changed.
+func acceptedJobCluster(live *unstructured.Unstructured) *applyCluster {
+	cluster := newApplyCluster(cliOwnedInstance("demo", "default"), live)
+	cluster.dyn.PrependReactor("patch", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, live.DeepCopy(), nil
+	})
+	return cluster
+}
+
+func TestExecute_WaitEndsAtOnceWhenAnAppliedTaskFails(t *testing.T) {
+	withReleasedCLIVersion(t)
+	withItsOwnClock(t, func(t *testing.T) {
+		captureLog(t)
+		cluster := acceptedJobCluster(migrationJob("v2", nil))
+		changesAfterTheApply(t, cluster, failedConditions)
+
+		stdout, took, err := executeWaiting(t, jobRequest(cluster, Options{}))
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Equal(t, taskHasFailed, err.Error())
+		assert.Less(t, took, 10*time.Second, "it does not wait until the time is over")
+		assert.NotContains(t, stdout, "healthy")
+		assert.NotEmpty(t, cluster.writtenDocument(t, "status"), "the apply is recorded")
+	})
+}
+
+// One error names all that has failed, and what only takes its time is not
+// among it.
+func TestWaitForHealthy_NamesEachFailure(t *testing.T) {
+	withItsOwnClock(t, func(t *testing.T) {
+		captureLog(t)
+		stuck := waitDeployment("api", 2, 1, 1)
+		require.NoError(t, unstructured.SetNestedSlice(stuck.Object, []any{
+			map[string]any{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"},
+		}, "status", "conditions"))
+		objects := []*unstructured.Unstructured{waitDeployment("web", 2, 1, 1), stuck, migrationJob("v1", failedConditions)}
+		req := waitRequest(t, objects, objects, 5*time.Minute)
+		start := time.Now()
+
+		err := waitForHealthy(context.Background(), req, objects, req.Options.Timeout, req.Log)
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Less(t, time.Since(start), 10*time.Second)
+		for _, want := range []string{
+			`Deployment/api in demo.*ProgressDeadlineExceeded`, `Job/migrate in default.*JobFailed`, `opm instance status podinfo -n demo`,
+		} {
+			assert.Regexp(t, want, err.Error())
+		}
+		assert.NotContains(t, err.Error(), "Deployment/web")
+	})
+}
+
+// The apply leaves a task alone that did not change. It is an object of the
+// applied version all the same, so its end decides too.
+func TestExecute_WaitCoversATaskLeftUnchanged(t *testing.T) {
+	withReleasedCLIVersion(t)
+	tests := map[string]struct {
+		live, later []any
+		configMaps  []string
+		fails       bool
+	}{
+		"it has failed":                             {live: failedConditions, fails: true},
+		"it has failed, and the rest is healthy":    {live: failedConditions, configMaps: []string{"one"}, fails: true},
+		"it still runs, and fails then":             {later: failedConditions, fails: true},
+		"it has succeeded":                          {live: finishedConditions},
+		"it has succeeded, and the rest is healthy": {live: finishedConditions, configMaps: []string{"one"}},
+		"it still runs, and succeeds then":          {later: finishedConditions},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				captureLog(t)
+				cluster := jobCluster(t, migrationJob("mirrored/v2", tt.live))
+				recordingTasks(t, cluster, migrationJob("v2", nil))
+				if tt.later != nil {
+					changesAfterTheApply(t, cluster, tt.later)
+				}
+				req := jobRequest(cluster, Options{})
+				for _, cm := range tt.configMaps {
+					require.NoError(t, cluster.dyn.Tracker().Add(renderedConfigMap(cm)))
+					req.Result.Resources = append(req.Result.Resources, renderedConfigMap(cm))
+				}
+
+				stdout, took, err := executeWaiting(t, req)
+
+				assert.Less(t, took, 10*time.Second)
+				assert.NotContains(t, cluster.stored(), "patch jobs migrate", "the task is left alone")
+				assert.Empty(t, cluster.deletes())
+				if tt.fails {
+					requireExitCode(t, err, opmexit.ExitGeneralError)
+					assert.Equal(t, taskHasFailed, err.Error())
+					assert.NotContains(t, stdout, "Instance healthy")
+					return
+				}
+				require.NoError(t, err)
+				assert.Contains(t, stdout, "Instance healthy")
+			})
+		})
+	}
+}
+
+// A task that is gone because its time to live is over ran to its end. To wait
+// for it would report it as disappeared.
+func TestExecute_WaitLeavesOutATaskThatWasCleanedUp(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, configMaps := range map[string][]string{"nothing else": nil, "beside another object": {"one"}} {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				captureLog(t)
+				job := migrationJob("v2", nil)
+				require.NoError(t, unstructured.SetNestedField(job.Object, int64(100), "spec", "ttlSecondsAfterFinished"))
+				cluster := newApplyCluster(cliOwnedInstance("demo", "default"))
+				recordingTasks(t, cluster, job)
+				req := cluster.request(Options{}, configMaps...)
+				req.Result.Resources = append(req.Result.Resources, job)
+				for _, cm := range configMaps {
+					require.NoError(t, cluster.dyn.Tracker().Add(renderedConfigMap(cm)))
+				}
+
+				_, took, err := executeWaiting(t, req)
+
+				require.NoError(t, err)
+				assert.Zero(t, took)
+				assert.NotContains(t, cluster.stored(), "patch jobs migrate", "the task does not run again")
+			})
+		})
+	}
+}
+
+// Without --wait nobody asks for the health, and a dry run has none to wait for.
+func TestExecute_AFailedUnchangedTaskStopsNothingWithoutAWait(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, opts := range map[string]Options{
+		"without --wait": {Timeout: time.Second},
+		"dry run":        {Wait: true, DryRun: true, Timeout: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			captureLog(t)
+			cluster := jobCluster(t, migrationJob("mirrored/v2", failedConditions))
+			recordingTasks(t, cluster, migrationJob("v2", nil))
+
+			require.NoError(t, Execute(context.Background(), jobRequest(cluster, opts)))
+		})
+	}
+}

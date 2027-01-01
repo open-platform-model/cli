@@ -122,6 +122,15 @@ func (m *managedInstance) report(readyStatus, readyReason, healthyStatus, health
 	}, "status", "conditions"))
 }
 
+// failed is a report that an object has failed for good.
+func (m *managedInstance) failed(reason, message string) {
+	m.report("True", "ReconciliationSucceeded", "False", message)
+	conditions, _, err := unstructured.NestedSlice(m.obj.Object, "status", "conditions")
+	require.NoError(m.t, err)
+	conditions[1].(map[string]any)["reason"] = reason
+	require.NoError(m.t, unstructured.SetNestedSlice(m.obj.Object, conditions, "status", "conditions"))
+}
+
 func (m *managedInstance) healthy() {
 	m.report("True", "ReconciliationSucceeded", "True", "3/3 objects ready")
 }
@@ -311,6 +320,39 @@ func TestThinEditor_WaitFailsWithTheReason(t *testing.T) {
 				assert.Empty(t, stdout, "no success is printed")
 			})
 		})
+	}
+}
+
+func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
+	const taskFailed = "1/2 objects ready: Job demo/hello-migrate (NotReady)"
+	for reason, message := range map[string]string{"JobFailed": taskFailed, "ProgressDeadlineExceeded": notRolledOutMessage} {
+		for _, sameSpec := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, same spec %t", reason, sameSpec), func(t *testing.T) {
+				withItsOwnClock(t, func(t *testing.T) {
+					m := newManagedInstance(t)
+					m.sameSpec = sameSpec
+					m.written = m.unhealthy
+					m.onRequest = func() error { m.answered(); return nil }
+					m.onLook = func(look int) error {
+						if look == 3 {
+							m.failed(reason, message)
+						}
+						return nil
+					}
+					start := time.Now()
+
+					stdout, _, err := m.apply(Options{Wait: true, Timeout: 5 * time.Minute})
+
+					requireExitCode(t, err, opmexit.ExitGeneralError)
+					assert.Less(t, time.Since(start), 30*time.Second, "it does not wait until the time is over")
+					assert.Equal(t, 3, m.looks)
+					assert.Contains(t, err.Error(), `instance "hello" was applied but is not healthy: `+reason+": "+message+"\n")
+					assert.Contains(t, err.Error(), "opm instance status hello -n demo")
+					assert.NotContains(t, err.Error(), "timed out")
+					assert.Empty(t, stdout, "no success is printed")
+				})
+			})
+		}
 	}
 }
 

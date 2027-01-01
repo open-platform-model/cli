@@ -19,6 +19,7 @@ import (
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/open-platform-model/cli/internal/output"
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 )
 
 // deleteRecordedWaiting runs DeleteRecorded with Wait set and a short budget.
@@ -188,4 +189,35 @@ func TestDeleteRecorded_WaitReportsProgress(t *testing.T) {
 
 	require.Len(t, result.Terminating, 1)
 	assert.Contains(t, logBuf.String(), "1 of 2 deleted resource(s) still terminating")
+}
+
+// A delete waits for a failed task as for any other object: it is gone when it
+// reads NotFound, and not when Kubernetes calls it failed.
+func TestDeleteRecorded_WaitGoesOnForAFailedTask(t *testing.T) {
+	captureLog(t)
+	job := migrationJob("v1", failedConditions)
+	job.SetNamespace("apps")
+	job.SetUID("uid-migrate")
+	dyn, rec, _ := planCluster(nil)
+	require.NoError(t, dyn.Tracker().Create(jobGVR, job.DeepCopy(), "apps"))
+	rec.Inventory.Entries = []k8sinventory.Entry{k8sinventory.NewEntry(job)}
+	dyn.PrependReactor("delete", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, nil // accepted; the Job stays for now
+	})
+	reads := 0
+	dyn.PrependReactor("get", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		reads++
+		if reads == 4 { // the read for the verdict, two polls, then it goes
+			require.NoError(t, dyn.Tracker().Delete(jobGVR, "apps", "migrate"))
+		}
+		return false, nil, nil
+	})
+
+	result := deleteRecordedWaiting(t, dyn, rec, []*unstructured.Unstructured{job})
+
+	assert.Equal(t, 1, result.Deleted)
+	assert.Empty(t, result.Errors)
+	assert.Empty(t, result.Terminating)
+	assert.Equal(t, 4, reads)
+	assert.False(t, recordExists(dyn))
 }

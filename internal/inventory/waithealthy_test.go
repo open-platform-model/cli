@@ -28,6 +28,7 @@ import (
 const (
 	requestAnnotation = "opmodel.dev/reconcile-requested-at"
 	notRolledOut      = "1/3 objects ready: Deployment shop/shop (NotReady)"
+	taskFailed        = "1/2 objects ready: Job shop/shop-migrate (NotReady)"
 	writtenGeneration = int64(2)
 )
 
@@ -263,6 +264,16 @@ func TestWaitForHealthy_GoesOnUntilTheWrittenVersionIsReported(t *testing.T) {
 		"an earlier version failed": func(s *instanceSim) {
 			s.report(about(earlier, ready(ConditionFalse, "ApplyFailed")), about(earlier, healthy(ConditionTrue, "RolledOut", "all")))
 		},
+		"a task of an earlier version failed": func(s *instanceSim) {
+			s.report(ready(ConditionTrue, reconciled), about(earlier, healthy(ConditionFalse, "JobFailed", taskFailed)))
+		},
+		"an earlier version was stuck": func(s *instanceSim) {
+			s.report(ready(ConditionTrue, reconciled), about(earlier, healthy(ConditionFalse, "ProgressDeadlineExceeded", notRolledOut)))
+		},
+		"a failure states no generation, and the status is about an earlier version": func(s *instanceSim) {
+			s.setStatus("observedGeneration", earlier)
+			s.report(about(0, ready(ConditionTrue, reconciled)), about(0, healthy(ConditionFalse, "JobFailed", taskFailed)))
+		},
 		"the reconcile waits for its turn": func(s *instanceSim) {
 			s.report(ready(ConditionUnknown, "Progressing"), healthy(ConditionTrue, "RolledOut", "all"))
 		},
@@ -296,6 +307,50 @@ func TestWaitForHealthy_GoesOnUntilTheWrittenVersionIsReported(t *testing.T) {
 				assert.Equal(t, 4, s.looks, "the wait ends at the report that counts")
 			})
 		})
+	}
+}
+
+// The controller says so only of what Kubernetes calls failed: a Job that ended
+// in failure, or a Deployment past its deadline.
+func TestWaitForHealthy_EndsAtOnceAtAReportedFailure(t *testing.T) {
+	reasons := map[string]string{"JobFailed": taskFailed, "ProgressDeadlineExceeded": notRolledOut}
+	for reason, message := range reasons {
+		reported := healthy(ConditionFalse, reason, message)
+		tests := map[string]struct {
+			unchanged bool
+			change    func(s *instanceSim)
+		}{
+			"after a changed spec": {
+				change: func(s *instanceSim) { s.report(ready(ConditionTrue, "ReconciliationSucceeded"), reported) },
+			},
+			"in the answer to the request": {
+				unchanged: true,
+				change:    func(s *instanceSim) { s.answer(ready(ConditionTrue, "ReconciliationSucceeded"), reported) },
+			},
+			"while a later reconcile fails": {
+				change: func(s *instanceSim) { s.report(ready(ConditionFalse, "ApplyFailed"), reported) },
+			},
+		}
+		for name, tt := range tests {
+			t.Run(reason+" "+name, func(t *testing.T) {
+				inBubble(t, func(t *testing.T, s *instanceSim) {
+					s.onLook = func(look int) error {
+						if look == 3 {
+							tt.change(s)
+						}
+						return nil
+					}
+
+					took, err := s.wait(t.Context(), tt.unchanged, 5*time.Minute)
+
+					unhealthy := requireUnhealthy(t, err, WaitFailed)
+					assert.Equal(t, reason+": "+message, unhealthy.Message)
+					assert.NoError(t, unhealthy.Err, "no read and no request failed")
+					assert.Equal(t, 3, s.looks)
+					assert.Less(t, took, 30*time.Second)
+				})
+			})
+		}
 	}
 }
 
@@ -346,7 +401,11 @@ func TestWaitForHealthy_TheTimeIsOver(t *testing.T) {
 		lasts   time.Duration
 		want    string
 	}{
-		"not healthy":                     {stuck(), 2 * time.Minute, 2 * time.Minute, notRolledOut},
+		"not healthy": {stuck(), 2 * time.Minute, 2 * time.Minute, notRolledOut},
+		"a task failed, and the controller does not know the reason": {
+			[]Condition{ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "NotRolledOut", taskFailed)},
+			2 * time.Minute, 2 * time.Minute, taskFailed,
+		},
 		"not healthy, in the default":     {stuck(), 0, DefaultReconcileTimeout, notRolledOut},
 		"never reconciled: says the last": {[]Condition{ready(ConditionUnknown, "RenderQueued")}, time.Minute, time.Minute, "RenderQueued"},
 	}
@@ -527,6 +586,12 @@ func TestWaitForHealthy_UnchangedCountsOnlyTheAnswer(t *testing.T) {
 	old := map[string][]Condition{
 		"healthy": rolledOut(),
 		"failed":  {ready(ConditionFalse, "ApplyFailed")},
+		"a task failed": {
+			ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "JobFailed", taskFailed),
+		},
+		"stuck": {
+			ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "ProgressDeadlineExceeded", notRolledOut),
+		},
 	}
 	for name, before := range old {
 		t.Run("the old report says "+name, func(t *testing.T) {
