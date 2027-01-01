@@ -70,9 +70,18 @@ Pruning also keeps an object with the annotation opmodel.dev/keep=true, a
 PersistentVolumeClaim also with --delete-data. It is listed with the status
 "kept" and leaves the inventory, unless --no-prune is set.
 
-On a controller-managed instance with spec.prune, apply also refuses --no-prune
-(exit code 2), and values that render nothing need --force. The dry run lists
-what the controller would remove. --platform changes only the local render
+The annotations of the namespace change nothing for an instance that the CLI
+applies. Apply warns when opmodel.dev/suspend suspends the namespace, and before
+it removes resources that opmodel.dev/prune protects. For a controller-managed
+instance in a suspended namespace apply writes the change and warns: the
+controller applies nothing until the annotation is gone, so the wait for it ends
+with exit code 1. A user who may not read the namespace gets no warning.
+
+On a controller-managed instance whose controller prunes (status.prune, or
+spec.prune when the controller does not report it), apply also refuses --no-prune
+(exit code 2), and values that render nothing need --force. The same holds while
+it is not known yet whether the controller prunes, as right after its upgrade.
+The dry run lists what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
 
 Apply is also refused with exit code 2, before anything is written, when a

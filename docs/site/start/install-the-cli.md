@@ -208,6 +208,21 @@ kubectl annotate deployment shop-web -n shop opmodel.dev/unmanaged-fields=.spec.
 
 **`opm instance status` and `--wait` judge some objects in another way.** A custom resource whose status is about an earlier version of its spec is `NotReady` now, until its program has seen the change. And an object of another project that shares its kind with one of Kubernetes, such as the `Service` of Knative, is judged by its own `Ready` condition. Both can show `NotReady` where the status looked fine before.
 
+### 1.8.0
+
+**`opm` knows the two annotations of a namespace.** With controller 1.8.0, `opmodel.dev/suspend` holds all apps of a namespace, and `opmodel.dev/prune` decides whether their objects are deleted. See [Suspend or protect a namespace](/docs/operating/suspend-or-protect-a-namespace/). Use `opm` 1.8.0 for every person and every script before somebody sets `opmodel.dev/prune: "true"` or gives the controller `--default-prune`: before a delete, `opm` 1.7.0 and older say that the objects stay, and the controller deletes them.
+
+**A command warns and goes on.** For an app that `opm` applies itself, `apply` and `delete` name an annotation that speaks against them, and do what they did before. The warnings go to standard error, and the exit codes and the JSON and YAML output are the same. A user who may not read the namespace gets no warning.
+
+**For an app of the controller, `opm` says what the controller says.** `opm instance delete`, `opm instance diff` and `apply` read `status.prune` and name what decided. With an older controller they read `spec.prune`, as before. Check your scripts for four things:
+
+- `apply --no-prune` exits 2 when the annotation or the default of the controller says to delete, and not only when `spec.prune` is true. It is accepted when the annotation keeps the objects. Right after you upgrade the controller, it also exits 2 until the controller has looked at the app, unless `spec.prune` is `false`, or `spec.prune` is not set and the annotation says `false`.
+- An `apply` that renders nothing needs `--force` in the same cases.
+- `opm instance delete` exits 2 and deletes nothing when the objects were to stay and that changed while the command ran, for example because somebody changed the annotation. Run it again.
+- The messages of a delete changed. They name the annotation or the default, and `spec.prune: false` is now called "false" and not "not set".
+
+An `apply` to an app of the controller in a suspended namespace writes the change, waits, and exits 1, as it does for `spec.suspend: true`. It now says why before it waits.
+
 ### 1.7.0
 
 **You can mark an object to stay.** With the annotation `opmodel.dev/keep=true`, OPM does not delete an object when you delete its instance or when a new version no longer has it. Read [Mark an object to stay](/docs/diagnostics/kept-volume-claims/#mark-an-object-to-stay). Upgrade the controller too: an older controller, and an older `opm`, deletes a marked object without a word. If you go back to an older `opm`, the mark protects nothing there.

@@ -43,7 +43,7 @@ type deleteNotes struct {
 func (v deleteView) notes(ctx context.Context, client *kubernetes.Client) deleteNotes {
 	var lines []string
 	byController := inventory.ResolveOwnership(v.inv) == inventory.ModeControllerOwned
-	if (byController && !v.inv.Prune) || len(v.live)+len(v.unreadable) == 0 {
+	if (byController && !v.inv.MayPrune()) || len(v.live)+len(v.unreadable) == 0 {
 		return deleteNotes{}
 	}
 	support := inventory.KeepSupportOf(ctx, client, v.inv)

@@ -65,6 +65,31 @@ func waitForTakeover(ctx context.Context, k8sClient *kubernetes.Client, inv *inv
 	}
 }
 
+// stillKept reads the record again right before a delete that is to leave the
+// resources running, because the question can stay open for a long time. When
+// the controller may delete them now, the delete is refused: the user has
+// agreed to something else. A record that is gone is left to the delete.
+func stillKept(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) (*inventory.Record, error) {
+	if inv.MayPrune() {
+		return inv, nil
+	}
+	now, err := inventory.GetRecord(ctx, k8sClient, inv.Name, inv.Namespace)
+	if err != nil {
+		return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nnothing was deleted", err)}
+	}
+	if now == nil {
+		return inv, nil
+	}
+	now.PruneReportDue = inv.PruneReportDue
+	now.ComparePrune(inventory.ReadNamespaceMarks(ctx, k8sClient, inv.Namespace))
+	if now.MayPrune() {
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"the resources of ModuleInstance %s/%s were to stay, but its spec, its namespace or the default of the controller changed meanwhile, and the controller may delete them now\n"+
+				"Nothing was deleted. Run the command again to see what the controller does now", inv.Namespace, inv.Name)}
+	}
+	return now, nil
+}
+
 // leftAfterPrune is what a read finds of the tracked resources after the
 // controller's cleanup.
 type leftAfterPrune struct {
