@@ -187,7 +187,7 @@ func unionStrings(a, b []string) []string {
 // logSkippedByNoPrune reports the stale objects --no-prune leaves in the
 // cluster and in the record.
 func logSkippedByNoPrune(skipped []k8sinventory.Entry, instanceLog *log.Logger) {
-	instanceLog.Info(fmt.Sprintf("--no-prune leaves %d stale resource(s) in the cluster; they stay recorded, so a later apply without the flag prunes them", len(skipped)))
+	instanceLog.Info(fmt.Sprintf("--no-prune leaves %d stale resource(s) in the cluster; they stay recorded, so a later apply without the flag prunes those that nothing keeps", len(skipped)))
 }
 
 // closingLine is the success line of a real apply.

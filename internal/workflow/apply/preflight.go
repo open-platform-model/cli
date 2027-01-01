@@ -100,15 +100,17 @@ func takeOver(ctx context.Context, client *kubernetes.Client, refused *kubernete
 }
 
 // previewTakeOver says in a dry run what the preflight of the apply takes over,
-// and counts the objects it does that for as applied.
-func previewTakeOver(ctx context.Context, client *kubernetes.Client, result *kubernetes.ApplyResult, instanceLog *log.Logger) {
+// counts the objects it does that for as applied, and reports their wrong keep
+// annotations.
+func previewTakeOver(ctx context.Context, client *kubernetes.Client, result *kubernetes.ApplyResult, support inventory.KeepSupport, instanceLog *log.Logger) {
 	plan, ok := kubernetes.PlanTakeOver(ctx, client, result, opmlabels.ManagedByCLI)
-	if !ok {
+	if !ok || len(plan) == 0 {
 		return
 	}
 	for _, t := range plan {
 		logLines(instanceLog.Info, t.WouldTakeLines())
 	}
+	warnWrongMarks(kubernetes.WrongMarksAfterTakeOver(ctx, client, result), support, instanceLog)
 	result.Applied += len(plan)
 	result.Errors = nil
 }

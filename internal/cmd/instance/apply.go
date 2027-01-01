@@ -67,13 +67,30 @@ that has spec.dataPolicy keeps PersistentVolumeClaims unless that field of the
 instance is Delete, an older controller prunes them, and --delete-data does not
 change either.
 
+Pruning also keeps an object with the annotation opmodel.dev/keep=true, a
+PersistentVolumeClaim also with --delete-data. It is listed with the status
+"kept" and leaves the inventory, unless --no-prune is set.
+
+The annotations of the namespace change nothing for an instance that the CLI
+applies. Apply warns when opmodel.dev/suspend suspends the namespace, and before
+it removes resources that opmodel.dev/prune protects. For a controller-managed
+instance in a suspended namespace apply writes the change and warns: the
+controller applies nothing until the annotation is gone, so the wait for it ends
+with exit code 1. A user who may not read the namespace gets no warning.
+
 The controller applies the module and its values. Apply warns of each field
 that only the files of a controller-managed instance set beside the values,
-such as a memory limit, because the controller will not apply it.
+such as a memory limit, because the controller will not apply it. It applies
+nothing and exits 2, also with --force and on a dry run, when such a field is the
+annotation opmodel.dev/keep=true of an object that nobody marked by hand: a
+delete would remove that object. Set the mark in the module or with
+'kubectl annotate'.
 
-On a controller-managed instance with spec.prune, apply also refuses --no-prune
-(exit code 2), and values that render nothing need --force. The dry run lists
-what the controller would remove. --platform changes only the local render
+On a controller-managed instance whose controller prunes (status.prune, or
+spec.prune when the controller does not report it), apply also refuses --no-prune
+(exit code 2), and values that render nothing need --force. The same holds while
+it is not known yet whether the controller prunes, as right after its upgrade.
+The dry run lists what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
 
 Apply stops with exit code 2, before anything is written, when the files still

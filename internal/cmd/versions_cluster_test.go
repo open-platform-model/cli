@@ -37,7 +37,7 @@ import (
 const (
 	shopModule = "opmodel.dev/modules/web_app@v1"
 	shopExtra  = "/api/v1/namespaces/shop/configmaps/shop-extra"
-	shopData   = "/api/v1/namespaces/shop/persistentvolumeclaims/shop-data"
+	shopClaim  = "/api/v1/namespaces/shop/persistentvolumeclaims/shop-data"
 
 	// answerLost is an answer that never comes, of a write that was stored.
 	answerLost = -2
@@ -161,7 +161,7 @@ func (c *versionsCluster) version(path, version string, values object) *render.R
 	if values["extras"] == true {
 		extra := rendered(shopExtra, "v1", "ConfigMap")
 		extra["data"] = object{"a": "b"}
-		claim := rendered(shopData, "v1", "PersistentVolumeClaim")
+		claim := rendered(shopClaim, "v1", "PersistentVolumeClaim")
 		claim["spec"] = object{"accessModes": []any{"ReadWriteOnce"}, "resources": object{"requests": object{"storage": "1Gi"}}}
 		objects = append(objects, extra, claim)
 	}

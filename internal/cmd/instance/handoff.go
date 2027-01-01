@@ -57,10 +57,13 @@ stops the move: each field is shown with its value before and after, and
 --force accepts them, so that the controller sets them back. Nothing else can be
 accepted. The move is refused when no controller runs, when the module is not in
 the registry, when the instance is suspended or its last apply did not finish,
+when its namespace has the annotation opmodel.dev/suspend, which holds only the
+way to the controller,
 when the app would start on another disk than the one with its data, and when
 the files of the instance set something beside the settings of the module, such
 as a memory limit: the ModuleInstance does not hold it, so the controller would
-drop it. --to cli is refused while Flux or Argo CD writes the ModuleInstance,
+drop it. A mark opmodel.dev/keep that was set with kubectl stays, and an object
+with one stays also when the module no longer has it. --to cli is refused while Flux or Argo CD writes the ModuleInstance,
 and for an instance that registers a provider. --dry-run runs the checks and
 changes nothing. The value of a Secret is never printed.
 
@@ -80,9 +83,10 @@ command never does. A right that the controller does not use for the app yet
 only warns. When you may not ask what the account may do, the command warns and
 goes on, and a move that then fails is taken back.
 
-When the instance says nothing about spec.prune, it
-is set to true, so that a later delete still removes the objects as it does
-while the CLI is the owner; a false stays. From then on 'opm instance apply'
+When neither the instance says something about spec.prune nor its namespace with
+the annotation opmodel.dev/prune, spec.prune is set to true, so that a later
+delete still removes the objects as it does while the CLI is the owner; a false
+stays. At its end the command says what a delete will do and what decides it. From then on 'opm instance apply'
 changes the ModuleInstance, and the controller applies it.
 
 --to cli takes the instance back. The command waits until the controller has let
@@ -271,8 +275,11 @@ func warnUnreadable(changes handoff.Changes, instanceLog *log.Logger) {
 }
 
 func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done *handoff.Outcome, instanceLog *log.Logger) {
-	rec := done.Record
+	rec := withPruneAnswer(ctx, k8sClient, done.Record)
 	warnUnreadable(done.Changes, instanceLog)
+	if message := rec.PruneMessage(); message != "" {
+		instanceLog.Warn(message)
+	}
 	lead := fmt.Sprintf("The controller looks after %s now.", rec.Name)
 	if done.Already {
 		lead = fmt.Sprintf("The controller looks after %s already and has applied it.", rec.Name)
@@ -280,9 +287,31 @@ func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done 
 	output.Details(strings.Join([]string{
 		lead,
 		describeChanges(done.Changes),
-		describeDelete(rec, controllerClaimsOf(rec, inventory.ReadModuleInstanceCRD(ctx, k8sClient))),
+		describeDelete(ctx, k8sClient, rec),
 		fmt.Sprintf("Back: opm instance handoff %s -n %s --to %s", rec.Name, rec.Namespace, inventory.OwnerCLI),
 	}, "\n"))
+}
+
+// pruneAnswerWait bounds the wait for what the controller says about a delete.
+// It writes that in a request of its own, a moment after its success.
+const pruneAnswerWait = 3 * time.Second
+
+// withPruneAnswer is rec, or a later read of it, with the answer whether a
+// delete removes the objects. The answer can still be open when the wait ends.
+func withPruneAnswer(ctx context.Context, k8sClient *kubernetes.Client, rec *inventory.Record) *inventory.Record {
+	deadline := time.Now().Add(pruneAnswerWait)
+	for {
+		rec.JudgePrune(ctx, k8sClient, inventory.ReadNamespaceMarks(ctx, k8sClient, rec.Namespace))
+		if !rec.PruneUnsettled() || time.Now().After(deadline) {
+			return rec
+		}
+		time.Sleep(pruneAnswerWait / 10)
+		now, err := inventory.GetRecord(ctx, k8sClient, rec.Name, rec.Namespace)
+		if err != nil || now == nil || now.UID != rec.UID || inventory.ResolveOwnership(now) != inventory.ModeControllerOwned {
+			return rec
+		}
+		rec = now
+	}
 }
 
 // describeChanges says what the move did to the objects.
@@ -309,9 +338,29 @@ func describeChanges(c handoff.Changes) string {
 
 // describeDelete says what a delete of the instance does while the controller
 // has it.
-func describeDelete(rec *inventory.Record, claims controllerClaims) string {
-	if !rec.Prune {
-		return "A delete of the instance leaves its objects running, because spec.prune does not say true."
+func describeDelete(ctx context.Context, k8sClient *kubernetes.Client, rec *inventory.Record) string {
+	if !rec.MayPrune() {
+		return "A delete of the instance leaves its objects running, because " + rec.PruneReason() + "."
 	}
-	return "A delete of the instance removes its objects" + claims.outcome() + "."
+	marked := marksAtDelete(ctx, k8sClient, rec)
+	claims := controllerClaimsOf(rec, inventory.ReadModuleInstanceCRD(ctx, k8sClient)).outcome() + "."
+	if rec.PruneUnsettled() {
+		return "A delete of the instance may remove its objects" + marked + ", because the controller has not looked at the last change of the instance or its namespace yet" + claims
+	}
+	return "A delete of the instance removes its objects" + marked + ", because " + rec.PruneReason() + claims
+}
+
+// marksAtDelete says how many objects a delete leaves for their keep
+// annotation, as the question of a delete does.
+func marksAtDelete(ctx context.Context, k8sClient *kubernetes.Client, rec *inventory.Record) string {
+	live, _, _, err := inventory.DiscoverResourcesFromInventory(ctx, k8sClient, rec)
+	if err != nil {
+		return ""
+	}
+	marked := len(kubernetes.JudgeDelete(live, rec.InstanceUUID, rec.PreviousInstanceUUID, true).Marked)
+	support := inventory.KeepSupportOf(ctx, k8sClient, rec)
+	if support.Known && !support.Knows {
+		return ""
+	}
+	return exceptMarked(marked, support)
 }

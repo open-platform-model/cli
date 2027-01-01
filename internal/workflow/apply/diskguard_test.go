@@ -200,6 +200,54 @@ func TestExecute_DiskGuardLetsThrough(t *testing.T) {
 	}
 }
 
+// Somebody moved the volume of the running StatefulSet to a claim of their own.
+// The apply is refused only when the module brings its own claim and the other
+// claim exists. The upgrade notes of 1.6.1 say so.
+func TestExecute_DiskGuardAndAVolumeMovedByHand(t *testing.T) {
+	const byHand = "by-hand"
+	withVolume := func(source map[string]any) *unstructured.Unstructured {
+		set := diskSet(false)
+		source["name"] = "data"
+		require.NoError(t, unstructured.SetNestedSlice(set.Object, []any{source}, "spec", "template", "spec", "volumes"))
+		return set
+	}
+	moved := func() *unstructured.Unstructured {
+		return withVolume(map[string]any{"persistentVolumeClaim": map[string]any{"claimName": byHand}})
+	}
+	emptyDir := []*unstructured.Unstructured{withVolume(map[string]any{"emptyDir": map[string]any{}})}
+	for name, tc := range map[string]struct {
+		live, module []*unstructured.Unstructured
+		refused      bool
+	}{
+		"the module brings its claim":                  {[]*unstructured.Unstructured{moved(), diskClaim(namedClaim), releasedDisk(byHand)}, diskRender(false), true},
+		"the claim set by hand has the instance label": {[]*unstructured.Unstructured{moved(), diskClaim(namedClaim), diskClaim(byHand)}, diskRender(false), true},
+		"the claim set by hand does not exist":         {[]*unstructured.Unstructured{moved(), diskClaim(namedClaim)}, diskRender(false), false},
+		"the module names a claim it does not bring":   {[]*unstructured.Unstructured{moved(), releasedDisk(namedClaim), releasedDisk(byHand)}, diskRender(false)[1:], false},
+		"the module has an emptyDir":                   {[]*unstructured.Unstructured{moved(), releasedDisk(byHand)}, emptyDir, false},
+	} {
+		for flags, opts := range map[string]Options{"apply": {}, "dry run": {DryRun: true}} {
+			t.Run(name+", "+flags, func(t *testing.T) {
+				withReleasedCLIVersion(t)
+				captureLog(t)
+				cluster := diskCluster(append([]*unstructured.Unstructured{cliOwnedInstance("demo", "default")}, tc.live...)...)
+				req := cluster.request(opts)
+				req.Result.Resources = tc.module
+
+				err := Execute(context.Background(), req)
+
+				if !tc.refused {
+					require.NoError(t, err)
+					assert.NotEmpty(t, cluster.writes())
+					return
+				}
+				requireExitCode(t, err, opmexit.ExitValidationError)
+				assert.ErrorContains(t, err, byHand)
+				assert.Empty(t, cluster.writes())
+			})
+		}
+	}
+}
+
 // A claim the caller may not read refuses only what the running StatefulSet
 // shows, and names the right.
 func TestExecute_DiskGuardAndAForbiddenClaim(t *testing.T) {

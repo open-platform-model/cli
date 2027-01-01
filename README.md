@@ -135,7 +135,8 @@ the controller's own manifests) or one that `opm instance handoff` moved.
 controller, and `--to cli` takes it back. The move is checked first: an app that
 somebody changed by hand, or whose files set more than the settings of the
 module, does not move. `--force` accepts changes by hand, and `--dry-run` only
-runs the checks. The command also asks the cluster whether the account that the
+runs the checks. In a namespace with the annotation `opmodel.dev/suspend` no
+instance moves to the controller, and each one can move to the CLI. The command also asks the cluster whether the account that the
 controller uses has the rights for the app. When it lacks some, the move stops,
 and the YAML that gives them goes to standard output, for `kubectl apply`.
 When the controller cannot apply the instance, or you press
@@ -145,16 +146,20 @@ with code 1, and another apply gives its version to the new owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
-| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Warns of each field that only the files set beside the values, because the controller will not apply it. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
-| `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune` — see below. |
+| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Warns of each field that only the files set beside the values, because the controller will not apply it, and refuses such a field when it is the mark `opmodel.dev/keep` of an object that nobody marked by hand. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
+| `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune`, the namespace and the controller — see below. |
 
-> **`spec.prune` decides whether a controller-owned delete removes anything.**
-> The field has no default. `opm instance handoff --to controller` sets it to
-> `true` when the instance does not have it, and no other command writes it.
-> Without it the controller removes the `ModuleInstance` and deliberately
-> **leaves the workloads running**. `opm instance delete` reports
-> which of the two happened rather than assuming. To have the controller remove
-> workloads on delete, set it first:
+> **Three settings decide whether a controller-owned delete removes anything:**
+> `spec.prune` of the instance, the annotation `opmodel.dev/prune` on its
+> namespace, and the default of the controller (`--default-prune`). A "false" on
+> the instance or the namespace wins. When none of them says that the workloads
+> are deleted, the controller removes the `ModuleInstance` and deliberately
+> **leaves the workloads running**. Of the CLI only
+> `opm instance handoff --to controller` writes `spec.prune`: it sets `true` when
+> neither the instance nor its namespace says something.
+> `opm instance delete` says before the delete what the controller will do, and
+> what decided it. To have the controller remove workloads on delete, set the
+> field first:
 >
 > ```bash
 > kubectl patch moduleinstance <name> -n <ns> --type=merge -p '{"spec":{"prune":true}}'

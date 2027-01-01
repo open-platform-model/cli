@@ -263,7 +263,7 @@ func TestDiff_AnObjectThatOnlyTheFilesHave(t *testing.T) {
 		require.True(t, found, printed)
 		assert.Equal(t, 1, strings.Count(list, "ConfigMap/shop-notes-motd"), printed)
 	})
-	for prune, fate := range map[bool]string{true: "the controller removes it", false: "kept: spec.prune of the instance is not set"} {
+	for prune, fate := range map[bool]string{true: "the controller removes it: spec.prune of the instance is set", false: "kept: spec.prune of the instance is false"} {
 		t.Run("it runs, and "+fate, func(t *testing.T) {
 			c := newFilesCluster(t, inventory.OwnerController, map[string]string{"extra.cue": configMapFile})
 			c.runObject(frontConfigMap)

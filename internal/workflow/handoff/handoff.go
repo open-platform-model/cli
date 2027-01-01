@@ -81,9 +81,10 @@ func ToController(ctx context.Context, req Request) (*Outcome, error) {
 			rec.Name, accountOf(rec), req.ServiceAccount, rec.Name, rec.Namespace, req.ServiceAccount))
 	}
 	var registers []string
+	var marks inventory.NamespaceMarks
 	if !already {
 		var err error
-		if registers, err = checkToController(ctx, req); err != nil {
+		if registers, marks, err = checkToController(ctx, req); err != nil {
 			return nil, err
 		}
 	}
@@ -94,7 +95,7 @@ func ToController(ctx context.Context, req Request) (*Outcome, error) {
 		to := inventory.Handover{
 			Owner:          inventory.OwnerController,
 			ServiceAccount: req.ServiceAccount,
-			TurnPruneOn:    rec.SpecPrune == nil,
+			TurnPruneOn:    rec.SpecPrune == nil && !marks.Prune.Set,
 		}
 		var err error
 		rec, err = write(ctx, req, to)

@@ -3,10 +3,12 @@ package instance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -63,6 +65,31 @@ func waitForTakeover(ctx context.Context, k8sClient *kubernetes.Client, inv *inv
 	}
 }
 
+// stillKept reads the record again right before a delete that is to leave the
+// resources running, because the question can stay open for a long time. When
+// the controller may delete them now, the delete is refused: the user has
+// agreed to something else. A record that is gone is left to the delete.
+func stillKept(ctx context.Context, k8sClient *kubernetes.Client, inv *inventory.Record) (*inventory.Record, error) {
+	if inv.MayPrune() {
+		return inv, nil
+	}
+	now, err := inventory.GetRecord(ctx, k8sClient, inv.Name, inv.Namespace)
+	if err != nil {
+		return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nnothing was deleted", err)}
+	}
+	if now == nil {
+		return inv, nil
+	}
+	now.PruneReportDue = inv.PruneReportDue
+	now.ComparePrune(inventory.ReadNamespaceMarks(ctx, k8sClient, inv.Namespace))
+	if now.MayPrune() {
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"the resources of ModuleInstance %s/%s were to stay, but its spec, its namespace or the default of the controller changed meanwhile, and the controller may delete them now\n"+
+				"Nothing was deleted. Run the command again to see what the controller does now", inv.Namespace, inv.Name)}
+	}
+	return now, nil
+}
+
 // leftAfterPrune is what a read finds of the tracked resources after the
 // controller's cleanup.
 type leftAfterPrune struct {
@@ -71,6 +98,8 @@ type leftAfterPrune struct {
 	ending     []k8sinventory.Entry
 	unreadable []inventory.UnreadableEntry
 	protected  []k8sinventory.Entry
+	// marked are kept by their keep annotation.
+	marked []kubernetes.LeftBehindResource
 }
 
 // readLeftAfterPrune reads every tracked resource: only one the read does not
@@ -88,9 +117,20 @@ func readLeftAfterPrune(ctx context.Context, k8sClient *kubernetes.Client, inv *
 	left.unreadable = unreadable
 	keptClaims := claims.fate() == claimsKept || claims.fate() == claimsUndecided
 	for _, obj := range live {
+		if kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
+			left.marked = append(left.marked, kubernetes.Marked(ctx, k8sClient, obj))
+			continue
+		}
 		left.add(obj, keptClaims)
 	}
 	return left
+}
+
+// keepsForMark reports whether e is still there because it is marked.
+func (l *leftAfterPrune) keepsForMark(e k8sinventory.Entry) bool {
+	return slices.ContainsFunc(l.marked, func(m kubernetes.LeftBehindResource) bool {
+		return m.Kind == e.Kind && m.Namespace == e.Namespace && m.Name == e.Name
+	})
 }
 
 func (l *leftAfterPrune) add(obj *unstructured.Unstructured, keptClaims bool) {
@@ -110,6 +150,10 @@ func (l *leftAfterPrune) add(obj *unstructured.Unstructured, keptClaims bool) {
 func (l *leftAfterPrune) log(instanceLog *log.Logger) {
 	for _, e := range l.protected {
 		instanceLog.Warn(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusLeftBehind), "reason", kubernetes.ProtectedKindReason)
+	}
+	for i := range l.marked {
+		m := &l.marked[i]
+		instanceLog.Info(output.FormatResourceLine(m.Kind, m.Namespace, m.Name, output.StatusKept))
 	}
 	for _, e := range l.ending {
 		instanceLog.Warn(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusTerminating))

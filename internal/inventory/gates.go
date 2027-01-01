@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"golang.org/x/mod/semver"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -168,6 +169,94 @@ func GateControllerVersionCeiling(ctx context.Context, client *kubernetes.Client
 		)
 	}
 	return nil
+}
+
+// KeepMarkSince is the first controller version that keeps an object with the
+// keep annotation.
+const KeepMarkSince = "1.7.0"
+
+// KeepSupport is what the Platform says about the controller and the keep
+// annotation. Known is false when its version could not be read.
+type KeepSupport struct {
+	Known   bool
+	Knows   bool
+	Version string
+	// Unread reports that a controller applies the objects and that its version
+	// was not asked for, because it deletes none of them.
+	Unread bool
+}
+
+// ControllerKnowsKeep compares the version of the running controller with
+// KeepMarkSince, by MAJOR.MINOR. A Platform that is absent, cannot be read or
+// reports no version says nothing about the controller.
+func ControllerKnowsKeep(ctx context.Context, client *kubernetes.Client) KeepSupport {
+	plat, err := client.Dynamic.Resource(PlatformGVR).Get(ctx, PlatformSingletonName, metav1.GetOptions{})
+	if err != nil {
+		output.Debug("cannot read which controller runs", "error", err)
+		return KeepSupport{}
+	}
+	//nolint:errcheck // best-effort read; wrong-typed status.controllerVersion treated as absent
+	version, _, _ := unstructured.NestedString(plat.Object, "status", "controllerVersion")
+	if !semver.IsValid(ensureVPrefix(version)) {
+		return KeepSupport{}
+	}
+	knows := semver.Compare(semver.MajorMinor(ensureVPrefix(version)), semver.MajorMinor(ensureVPrefix(KeepMarkSince))) >= 0
+	return KeepSupport{Known: true, Knows: knows, Version: version}
+}
+
+// NamespaceMarksSince is the first controller version that follows the
+// annotations of a namespace.
+const NamespaceMarksSince = "1.8.0"
+
+// KnowsNamespaceMarks reports whether the controller follows the annotations of
+// a namespace. A version that is not known says no.
+func (s KeepSupport) KnowsNamespaceMarks() bool {
+	return s.Known && semver.Compare(semver.MajorMinor(ensureVPrefix(s.Version)), semver.MajorMinor(ensureVPrefix(NamespaceMarksSince))) >= 0
+}
+
+// UnknownMark says that the controller deletes marked objects.
+func (s KeepSupport) UnknownMark() string {
+	return fmt.Sprintf("The controller in this cluster (%s) does not know the mark %s and deletes marked objects too.", s.Version, opmlabels.AnnotationKeep)
+}
+
+// DescribeWrongMark names the object of m, its value and the allowed ones, and
+// says what happens to the object.
+func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
+	object := m.Kind + "/" + m.Name
+	if m.Namespace != "" {
+		object = m.Kind + "/" + m.Namespace + "/" + m.Name
+	}
+	if m.InModule {
+		fate := "The mark set by hand stays"
+		if !s.Known || s.Unread {
+			fate = fmt.Sprintf("A controller from %s on leaves the mark set by hand, an older one writes this value over it", KeepMarkSince)
+			if m.Kind == "Job" {
+				fate += ". A Job that is replaced has this value"
+			}
+		} else if m.Kind == "Job" {
+			fate += ", unless the Job is replaced"
+		}
+		return fmt.Sprintf(`%s: the annotation %s has the value %q in the module; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)
+	}
+	fate := "The object is kept until it is corrected"
+	switch {
+	case !s.Known:
+		fate = fmt.Sprintf("A controller from %s on keeps the object until it is corrected, an older one deletes it", KeepMarkSince)
+	case !s.Knows:
+		fate = fmt.Sprintf("The controller in this cluster (%s) does not know the annotation and deletes the object all the same", s.Version)
+	}
+	return fmt.Sprintf(`%s: the annotation %s has the value %q; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)
+}
+
+// KeepSupportOf is who deletes the objects of rec, and whether that knows the
+// keep annotation: the CLI does, and where nothing is deleted a mark holds as
+// well. It reads the Platform for an instance that the controller prunes.
+func KeepSupportOf(ctx context.Context, client *kubernetes.Client, rec *Record) KeepSupport {
+	byController := rec != nil && ResolveOwnership(rec) == ModeControllerOwned
+	if !byController || !rec.MayPrune() {
+		return KeepSupport{Known: true, Knows: true, Unread: byController}
+	}
+	return ControllerKnowsKeep(ctx, client)
 }
 
 // GateStatusRBAC issues a SelfSubjectAccessReview for patching

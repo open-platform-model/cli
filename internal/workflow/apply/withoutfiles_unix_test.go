@@ -26,7 +26,7 @@ func TestExecute_InterruptedDuringTheSecondBuild(t *testing.T) {
 				caught := make(chan os.Signal, 2)
 				signal.Notify(caught, sig)
 				t.Cleanup(func() { signal.Stop(caught) })
-				a := newFilesApply(t, controllerCluster(false), objects(web(limitMemory)), objects(web(nil)))
+				a := newFilesApply(t, movedCluster(false), objects(web(limitMemory)), objects(web(nil)))
 				a.during = func(ctx context.Context) {
 					assert.NoError(t, syscall.Kill(os.Getpid(), sig))
 					select {
