@@ -1,0 +1,129 @@
+# inventory-ownership
+
+## ADDED Requirements
+
+### Requirement: With --wait an apply of a controller-owned instance waits until the controller reports it healthy
+
+With `--wait`, `opm instance apply` and `opm module apply` against a controller-owned instance SHALL, after the spec is written, succeed only when the instance reports, for the generation that was written, `Ready` with status `True` and `Healthy` with status `True`. Any other report SHALL keep the wait going until `--timeout` is over, which covers the reconcile and the health together.
+
+#### Scenario: The app gets healthy
+
+- **WHEN** the controller reports `Ready=True` and `Healthy=False` with reason `NotRolledOut` for the written generation, and later `Healthy=True`
+- **THEN** the command waits until then, says that the instance is healthy and exits 0
+
+#### Scenario: A healthy report about an earlier version
+
+- **WHEN** `Healthy=True` is reported for a generation before the written one
+- **THEN** the command goes on waiting
+
+#### Scenario: The app does not get healthy
+
+- **WHEN** `--timeout` is over and `Healthy` is `False`
+- **THEN** the command exits 1, and the error holds the message of `Healthy`, which names the objects, and a next command
+
+#### Scenario: The reconcile waits for its turn
+
+- **WHEN** `Ready` is `Unknown` for the written generation, because the controller waits for a render
+- **THEN** the command goes on waiting
+
+### Requirement: A ready instance that tracks no object counts as healthy
+
+In the wait of `--wait`, a controller-owned instance that is `Ready` and tracks no object, for which the controller reports `Healthy` as `Unknown`, SHALL count as healthy.
+
+#### Scenario: An instance without objects
+
+- **WHEN** the instance is `Ready`, tracks no object, and `Healthy` is `Unknown`
+- **THEN** the command exits 0
+
+### Requirement: The wait reads the instance only, and nothing changes without --wait
+
+The wait of `--wait` against a controller-owned instance SHALL read the `ModuleInstance` only, never the objects of the instance. Without `--wait`, the output, the exit code and the requests of the command SHALL be as before.
+
+#### Scenario: Without the flag
+
+- **WHEN** the same apply runs without `--wait` and the controller reports `Ready=True` and `Healthy=False`
+- **THEN** the command exits 0 as soon as `Ready` is reported, and sends no request that it did not send before
+
+### Requirement: The wait for a controller-owned instance ends when no answer can come any more
+
+The wait of `--wait` against a controller-owned instance SHALL end at once with exit code 1 and the reason when `Ready` is `False` for the written generation before it was `True`, when the instance is gone or is being deleted, and when its spec changed after the write, because the report would then be about another version.
+
+#### Scenario: The reconcile fails
+
+- **WHEN** the controller reports `Ready=False` with reason `ApplyFailed` for the written generation
+- **THEN** the command exits 1 at once with that reason
+
+#### Scenario: Somebody else changes the instance during the wait
+
+- **WHEN** the generation of the instance becomes higher than the written one
+- **THEN** the command exits 1, says that the instance was changed while it waited, and does not report the health of the newer version
+
+#### Scenario: The instance is deleted during the wait
+
+- **WHEN** the instance is gone, or carries a deletion timestamp
+- **THEN** the command exits 1 and says so
+
+### Requirement: A failed read does not decide the wait for a controller-owned instance
+
+A failed read of the instance SHALL NOT end the wait and SHALL NOT count as an instance that is gone: the next look decides. When the time is over and the last read had failed, the error SHALL hold that failure. When the instance could not be read even once, the exit code SHALL be the one of that failure.
+
+#### Scenario: A read fails once
+
+- **WHEN** one read of the instance fails and the next one shows `Healthy=True`
+- **THEN** the command exits 0
+
+#### Scenario: The right to read is taken away
+
+- **WHEN** every read after the first one is forbidden until the time is over
+- **THEN** the command exits 1, and the error holds the refusal
+
+### Requirement: An apply that changes nothing asks the controller to look again
+
+When an apply with `--wait` leaves the generation of a controller-owned instance as it was, the command SHALL set the annotation `opmodel.dev/reconcile-requested-at` of the instance to a new value, SHALL say that it asked the controller to look again, and SHALL count only conditions that the instance reports after `status.lastHandledReconcileAt` changed.
+
+#### Scenario: An app that broke since the last look
+
+- **WHEN** an apply changes nothing, `Healthy=True` stands from an earlier look, and the look that answers the request reports `Healthy=False`
+- **THEN** the command does not end well on the earlier report
+
+#### Scenario: The apply changed the spec
+
+- **WHEN** the generation is higher after the write
+- **THEN** no request is sent at the start of the wait
+
+#### Scenario: Two commands ask at the same time
+
+- **WHEN** another command replaces the annotation before the controller answers
+- **THEN** the answer to that request counts too
+
+### Requirement: A request to look again that is not answered never ends well
+
+When the response to the request to look again is lost, the command SHALL send it again. When the cluster refuses the request, the command SHALL exit 1 and SHALL NOT report the instance as healthy. When the controller does not answer it within `--timeout`, the error SHALL say so and name controller 1.1.0 as the first version that does.
+
+#### Scenario: The request is refused
+
+- **WHEN** the cluster denies the change of the annotation
+- **THEN** the command exits 1, and says that the spec is written and the health is not known
+
+#### Scenario: The controller does not know the request
+
+- **WHEN** `Healthy=True` stands from an earlier look and `status.lastHandledReconcileAt` never changes
+- **THEN** the command exits 1 when the time is over, and names controller 1.1.0
+
+### Requirement: The wait asks for a last look before its time is over
+
+While a controller-owned instance is not healthy, the command SHALL ask the controller once, in the same way, when 30 seconds of `--timeout` are left, or a quarter of it when that is less. A failure of this request SHALL change nothing in the outcome.
+
+#### Scenario: Healthy since the last look of the controller
+
+- **WHEN** the app got healthy after the last look of the controller, and the next one would come after `--timeout`
+- **THEN** the controller looks because of the request, and the command exits 0
+
+### Requirement: An interrupt during the wait for a controller-owned instance is said
+
+After SIGINT or SIGTERM during the wait of `--wait` against a controller-owned instance, the command SHALL say that the change is written and that the controller goes on, and SHALL exit 1. Without `--wait` a signal SHALL end the command as before.
+
+#### Scenario: Ctrl-C during the wait
+
+- **WHEN** the command gets SIGINT while it waits for the health
+- **THEN** it exits 1 and says that the spec is written and the controller goes on with it
