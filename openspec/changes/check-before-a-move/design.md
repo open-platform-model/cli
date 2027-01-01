@@ -27,11 +27,11 @@
 
 ### What is no difference
 
-An object that the instance tracks and the build does not have counts as one, because the controller removes it. Three do not count: a PersistentVolumeClaim, unless `spec.dataPolicy` is `Delete`, and a Namespace or CustomResourceDefinition, which the controller leaves. A `TransformerRegistration` is missing before each move, because the CLI never registers a provider: the command says that the controller will. A finished task that did not change, and one that the cluster cleaned up, are none either.
+An object that the instance tracks and the build does not have counts as one, because the controller removes it. Three do not count: a PersistentVolumeClaim, unless `spec.dataPolicy` is `Delete`, and a Namespace or CustomResourceDefinition, which the controller leaves. With `spec.prune: false` it removes nothing at all, so none counts. A `TransformerRegistration` is missing before each move, because the CLI never registers a provider: the command says that the controller will. A finished task that did not change, and one that the cluster cleaned up, are none either.
 
 ### What nobody can tell
 
-**Decision**: a check that gets no answer stops the move with the exit code of the failed request, and is never taken as passed. Two things only warn, because a person with rights in one namespace could else move nothing: the Deployment of the controller may not be read, and a dry run may not be sent. The comparison then uses only the fields that the build has.
+**Decision**: a check that gets no answer stops the move with the exit code of the failed request, and is never taken as passed. Two things only warn, because a person with rights in one namespace could else move nothing: the Deployment of the controller may not be read, and a dry run may not be sent. The comparison then uses only the fields that the build has. Without the right to read the Platform the build takes the catalogs that the module names, and the command warns that the controller may have others.
 
 ### How a record shows that Git writes it
 

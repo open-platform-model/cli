@@ -90,6 +90,12 @@ type Record struct {
 	// which the controller applies the instance.
 	ServiceAccountName string
 
+	// Suspended is the CR's spec.suspend: the controller applies nothing.
+	Suspended bool
+
+	// gitWriter is what GitWriter returns.
+	gitWriter string
+
 	// Inventory is the CR's status.inventory block.
 	Inventory Inventory
 

@@ -109,9 +109,11 @@ controller-managed instance is one created outside the CLI (kubectl, GitOps,
 the controller's own manifests) or one that `opm instance handoff` moved.
 
 `opm instance handoff <name> --to controller` gives a running instance to the
-controller, and `--to cli` takes it back. Neither replaces an object or restarts
-a pod. When the controller cannot apply the instance, or you press Ctrl-C, the
-command takes the instance back. No other command changes the owner.
+controller, and `--to cli` takes it back. The move is checked first: an app that
+somebody changed by hand, or whose files set more than the settings of the
+module, does not move. `--force` accepts changes by hand, and `--dry-run` only
+runs the checks. When the controller cannot apply the instance, or you press
+Ctrl-C, the command takes the instance back. No other command changes the owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
