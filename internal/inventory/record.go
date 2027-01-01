@@ -104,6 +104,16 @@ type Record struct {
 	// identity before InstanceUUID, while objects may still carry it.
 	PreviousInstanceUUID string
 
+	// ServiceAccountName is the CR's spec.serviceAccountName: the account as
+	// which the controller applies the instance.
+	ServiceAccountName string
+
+	// Suspended is the CR's spec.suspend: the controller applies nothing.
+	Suspended bool
+
+	// gitWriter is what GitWriter returns.
+	gitWriter string
+
 	// Inventory is the CR's status.inventory block.
 	Inventory Inventory
 

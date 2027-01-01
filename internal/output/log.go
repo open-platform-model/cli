@@ -133,6 +133,11 @@ func Details(msg string) {
 	fmt.Fprintln(os.Stderr, msg)
 }
 
+// DetailLine prints one line of supplementary content to stderr.
+func DetailLine(msg string) {
+	fmt.Fprintln(os.Stderr, msg)
+}
+
 // Prompt prints an interactive prompt to stderr (no newline).
 // Use for user input prompts like confirmation dialogs.
 func Prompt(msg string) {

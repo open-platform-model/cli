@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 
@@ -17,6 +18,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
@@ -127,6 +130,10 @@ type SpecInput struct {
 // provenance and skipped-contracts annotations) and returns the resulting metadata.generation.
 // Create-or-update is handled by the apply semantics.
 //
+// It writes only while the instance has the owner of in, and never over a
+// record that changed since that was read. The error is ErrOwnerChanged when
+// the instance has another owner; nothing was written then.
+//
 // This is the single writer for the CLI-owned spec. Targeted single-field
 // variants are not possible with this field manager — see SpecInput.
 func ApplySpec(ctx context.Context, client *kubernetes.Client, in SpecInput) (int64, error) {
@@ -178,7 +185,36 @@ func ApplySpecRecord(ctx context.Context, client *kubernetes.Client, in SpecInpu
 		obj.SetAnnotations(annotations)
 	}
 
-	applied, err := ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace)
+	var applied *unstructured.Unstructured
+	err := retry.OnError(recordBackoff, func(err error) bool { return apierrors.IsConflict(err) && ctx.Err() == nil }, func() error {
+		current, err := ownedBy(ctx, client, in.Name, in.Namespace, in.Owner)
+		if err != nil {
+			return err
+		}
+		obj.SetResourceVersion("")
+		if current != nil {
+			obj.SetResourceVersion(current.ResourceVersion)
+			if in.Owner == "" && current.Owner != "" {
+				spec["owner"] = current.Owner // leaving it out would remove it
+			}
+		}
+		applied, err = applySpecDocument(ctx, client, obj, values)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	output.Debug("applied ModuleInstance spec", "name", in.Name, "namespace", in.Namespace, "owner", in.Owner)
+	return recordFromUnstructured(applied), nil
+}
+
+// recordBackoff spaces the attempts to write a spec while others change the
+// record at the same moment.
+var recordBackoff = wait.Backoff{Steps: 10, Duration: 10 * time.Millisecond, Factor: 1.5, Jitter: 1}
+
+// applySpecDocument sends the document obj, whose spec.values are values.
+func applySpecDocument(ctx context.Context, client *kubernetes.Client, obj *unstructured.Unstructured, values map[string]any) (*unstructured.Unstructured, error) {
+	applied, err := ssaApplyReturning(ctx, client, obj, obj.GetName(), obj.GetNamespace())
 	if err != nil {
 		return nil, err
 	}
@@ -187,13 +223,11 @@ func ApplySpecRecord(ctx context.Context, client *kubernetes.Client, in SpecInpu
 	if holdsEmptyMap(values) {
 		stored, _, _ := unstructured.NestedFieldNoCopy(applied.Object, "spec", "values") //nolint:errcheck // a missing field differs below
 		if !reflect.DeepEqual(stored, any(values)) {
-			if applied, err = ssaApplyReturning(ctx, client, obj, in.Name, in.Namespace); err != nil {
-				return nil, err
-			}
+			obj.SetResourceVersion(applied.GetResourceVersion())
+			return ssaApplyReturning(ctx, client, obj, obj.GetName(), obj.GetNamespace())
 		}
 	}
-	output.Debug("applied ModuleInstance spec", "name", in.Name, "namespace", in.Namespace, "owner", in.Owner)
-	return recordFromUnstructured(applied), nil
+	return applied, nil
 }
 
 // holdsEmptyMap reports whether a map nested in v, at any depth of maps, has
@@ -391,6 +425,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		Owner:                   nestedString(obj.Object, "spec", "owner"),
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),
 		ModuleVersion:           nestedString(obj.Object, "spec", "module", "version"),
+		ServiceAccountName:      nestedString(obj.Object, "spec", "serviceAccountName"),
 		InstanceUUID:            nestedString(obj.Object, "status", "instanceUUID"),
 		PreviousInstanceUUID:    nestedString(obj.Object, "status", "previousInstanceUUID"),
 		LastAppliedRenderDigest: nestedString(obj.Object, "status", "lastAppliedRenderDigest"),
@@ -435,6 +470,8 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Inventory = Inventory{Entries: []k8sinventory.Entry{}}
 	}
 
+	rec.Suspended, _, _ = unstructured.NestedBool(obj.Object, "spec", "suspend") //nolint:errcheck // best-effort read; a wrong type reads as not suspended
+	rec.gitWriter = gitWriterOf(obj)
 	rec.Tasks = tasksFromUnstructured(obj)
 	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {

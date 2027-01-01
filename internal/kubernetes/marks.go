@@ -111,14 +111,29 @@ func markAfterApply(rendered, live *unstructured.Unstructured) *unstructured.Uns
 	if _, set := rendered.GetAnnotations()[opmlabels.AnnotationKeep]; set {
 		return rendered
 	}
-	unmarked := rendered.DeepCopy()
-	if err := unstructured.SetNestedField(unmarked.Object, "false", "metadata", "annotations", opmlabels.AnnotationKeep); err != nil {
-		return live
-	}
-	if ownership.MarkedKeep(live.GetAnnotations()) && withoutOverwrittenMark(unmarked, live) == unmarked {
+	if ownership.MarkedKeep(live.GetAnnotations()) && !MarkedByHand(live) {
 		return rendered
 	}
 	return live
+}
+
+// MarkedByHand reports that the keep annotation holds live, and that an apply
+// without it leaves it there, because not only the OPM runtimes set it.
+func MarkedByHand(live *unstructured.Unstructured) bool {
+	unmarked := live.DeepCopy()
+	annotations := unmarked.GetAnnotations()
+	if annotations == nil {
+		return false
+	}
+	annotations[opmlabels.AnnotationKeep] = "false"
+	unmarked.SetAnnotations(annotations)
+	return withoutOverwrittenMark(unmarked, live) != unmarked
+}
+
+// ReadLive reads the object that rendered describes. An object of a kind that
+// the cluster does not serve is not found.
+func ReadLive(ctx context.Context, client *Client, rendered *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	return fetchLiveState(ctx, client, rendered)
 }
 
 // answeredMark is the object to look at for the mark that rendered has after an

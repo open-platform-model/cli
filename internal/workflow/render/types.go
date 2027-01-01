@@ -163,6 +163,17 @@ type ModuleOpts struct {
 	// "<module.metadata.name>-debug".
 	Name string
 
+	// RuntimeName, when set, is the managed-by value of the objects instead
+	// of the package's RuntimeName.
+	RuntimeName string
+
+	// fromRecord says that the instance exists, so it is not called synthetic.
+	fromRecord bool
+
+	// sameAs is a build whose platform this one takes, in place of looking for
+	// one.
+	sameAs *Result
+
 	// PlatformFlag is the --platform platform module directory (enhancement 0006;
 	// highest platform-source precedence).
 	PlatformFlag string

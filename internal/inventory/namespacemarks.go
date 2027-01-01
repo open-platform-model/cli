@@ -30,16 +30,25 @@ func ReadNamespaceMarks(ctx context.Context, client *kubernetes.Client, namespac
 	if client == nil || namespace == "" {
 		return NamespaceMarks{}
 	}
-	ns, err := client.Dynamic.Resource(namespaceGVR).Get(ctx, namespace, metav1.GetOptions{})
+	marks, err := GetNamespaceMarks(ctx, client, namespace)
 	if err != nil {
 		output.Debug("the annotations of the namespace are not known", "namespace", namespace, "error", err)
-		return NamespaceMarks{}
+	}
+	return marks
+}
+
+// GetNamespaceMarks is ReadNamespaceMarks for a caller that does not go on
+// without them: it returns the failure of the read.
+func GetNamespaceMarks(ctx context.Context, client *kubernetes.Client, namespace string) (NamespaceMarks, error) {
+	ns, err := client.Dynamic.Resource(namespaceGVR).Get(ctx, namespace, metav1.GetOptions{})
+	if err != nil {
+		return NamespaceMarks{}, fmt.Errorf("reading namespace %s: %w", namespace, err)
 	}
 	return NamespaceMarks{
 		Namespace: namespace,
 		Suspend:   opmlabels.SuspendMark(ns.GetAnnotations()),
 		Prune:     opmlabels.PruneMark(ns.GetAnnotations()),
-	}
+	}, nil
 }
 
 // Suspends reports whether the apps of the namespace are suspended.

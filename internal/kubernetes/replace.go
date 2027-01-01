@@ -74,6 +74,12 @@ func JudgeReplacement(ctx context.Context, client *Client, rendered *unstructure
 	return ReplaceFinished, live, nil
 }
 
+// JobFinished reports whether obj is a Job that is complete or failed for good,
+// so that nothing applies it again.
+func JobFinished(obj *unstructured.Unstructured) bool {
+	return IsJob(obj) && finished(obj)
+}
+
 // finished reports a Job that is complete or failed for good. A suspended Job
 // is not finished.
 func finished(job *unstructured.Unstructured) bool {

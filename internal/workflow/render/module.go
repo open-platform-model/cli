@@ -69,8 +69,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
 
-	output.Info(fmt.Sprintf("Building synthetic instance %q for module %q", synthName, modName))
-	output.Debug("synthesizing the instance", "namespace", synthNamespace)
+	announce(opts, synthName, modName, synthNamespace)
 
 	inst, err := k.SynthesizeInstance(ctx, kernel.InstanceInput{
 		Module:    mod,
@@ -100,11 +99,12 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	// Platform resolution + acquisition only after synthesis validated the
 	// values: cheap failures never hit the cluster or registry.
-	env, err := resolvePlatformEnv(ctx, k, opts.Config, opts.platformOptions(deps))
+	env, err := opts.platformEnv(ctx, k, deps)
 	if err != nil {
 		return nil, err
 	}
 	env.skipUnprovided = opts.SkipUnprovided
+	env.runtimeName = opts.RuntimeName
 	env.keepDeps(deps, platform.DepsModule, func() (*platform.ModuleDeps, error) {
 		return moduleDepsOf(mod.Source, src.moduleRoot)
 	})
@@ -115,6 +115,15 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	// after the render. A published module's bytes come from the registry: no
 	// local provenance, no module context.
 	return renderInstance(ctx, env, inst, opts.K8sConfig, src.moduleRoot, src.local)
+}
+
+// announce says which instance is made up for the build. One that exists is
+// not made up.
+func announce(opts ModuleOpts, name, modName, namespace string) {
+	if !opts.fromRecord {
+		output.Info(fmt.Sprintf("Building synthetic instance %q for module %q", name, modName))
+	}
+	output.Debug("synthesizing the instance", "namespace", namespace)
 }
 
 // checkModuleInput checks a local module directory before anything is loaded.
@@ -179,6 +188,15 @@ func (o ModuleOpts) platformOptions(deps *platform.ModuleDeps) platform.ResolveO
 		Deps:         deps,
 		DepsKind:     platform.DepsModule,
 	}
+}
+
+// platformEnv is the platform of the build that this one has to match, else the
+// one that platformOptions finds.
+func (o ModuleOpts) platformEnv(ctx context.Context, k *kernel.Kernel, deps *platform.ModuleDeps) (*renderEnv, error) {
+	if o.sameAs != nil {
+		return acquirePlatformEnv(ctx, k, o.Config, o.sameAs.Platform)
+	}
+	return resolvePlatformEnv(ctx, k, o.Config, o.platformOptions(deps))
 }
 
 // moduleLabel names the module for logs: the directory, or

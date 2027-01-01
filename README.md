@@ -80,10 +80,11 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance vet` | Validate an instance file without generating manifests |
 | `instance build` | Render an instance file or instance package directory to manifests (a module directory is refused: use `module build`) |
 | `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until every resource is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
-| `instance diff` | Compare an instance file with live cluster state; a controller-owned instance renders as the controller, so its managed-by label is not a change |
+| `instance diff` | Compare an instance file with live cluster state; a controller-owned instance renders as the controller, from its module and values, and what only the files set is listed apart |
 | `instance status` | Show resource status for a deployed instance |
 | `instance tree` | Show instance resource hierarchy |
 | `instance delete` | Delete instance resources from a cluster (for a CLI-managed instance, PersistentVolumeClaims are kept unless `--delete-data`; `--wait` returns only when the deleted resources are gone) |
+| `instance handoff` | Move an instance between the CLI and the controller (`--to controller` or `--to cli`) |
 | `instance list` | List deployed instances |
 | `instance events` | Show events for an instance |
 
@@ -104,13 +105,25 @@ names the resources still pending.
 
 **Controller-managed** (`spec.owner: controller`): the controller reconciles the
 instance, and the CLI edits its spec rather than the cluster. A
-controller-managed instance is one created outside the CLI — kubectl, GitOps,
-the controller's own manifests. The CLI offers no command that moves an instance
-between the two.
+controller-managed instance is one created outside the CLI (kubectl, GitOps,
+the controller's own manifests) or one that `opm instance handoff` moved.
+
+`opm instance handoff <name> --to controller` gives a running instance to the
+controller, and `--to cli` takes it back. The move is checked first: an app that
+somebody changed by hand, or whose files set more than the settings of the
+module, does not move. `--force` accepts changes by hand, and `--dry-run` only
+runs the checks. In a namespace with the annotation `opmodel.dev/suspend` no
+instance moves to the controller, and each one can move to the CLI. The command also asks the cluster whether the account that the
+controller uses has the rights for the app. When it lacks some, the move stops,
+and the YAML that gives them goes to standard output, for `kubectl apply`.
+When the controller cannot apply the instance, or you press
+Ctrl-C, the command takes the instance back. No other command changes the owner.
+An `opm instance apply` that is running during a move does not undo it: it exits
+with code 1, and another apply gives its version to the new owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
-| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
+| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Warns of each field that only the files set beside the values, because the controller will not apply it, and refuses such a field when it is the mark `opmodel.dev/keep` of an object that nobody marked by hand. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune`, the namespace and the controller — see below. |
 
 > **Three settings decide whether a controller-owned delete removes anything:**
@@ -118,7 +131,9 @@ between the two.
 > namespace, and the default of the controller (`--default-prune`). A "false" on
 > the instance or the namespace wins. When none of them says that the workloads
 > are deleted, the controller removes the `ModuleInstance` and deliberately
-> **leaves the workloads running**. The CLI does not write `spec.prune`.
+> **leaves the workloads running**. Of the CLI only
+> `opm instance handoff --to controller` writes `spec.prune`: it sets `true` when
+> neither the instance nor its namespace says something.
 > `opm instance delete` says before the delete what the controller will do, and
 > what decided it. To have the controller remove workloads on delete, set the
 > field first:

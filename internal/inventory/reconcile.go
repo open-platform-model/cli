@@ -76,8 +76,8 @@ func (o *ReconcileOutcome) Describe() string {
 }
 
 // WaitForReconcile polls the ModuleInstance CR until the controller has observed
-// the given generation and reported a Ready condition for it, or timeout
-// elapses. It never returns an error for a not-yet-reconciled or absent CR —
+// the given generation and reported in the Ready condition how it went, or
+// timeout elapses. It goes on while the controller is at work. It never returns an error for a not-yet-reconciled or absent CR —
 // those are ordinary intermediate states that resolve into the returned
 // outcome. An error is returned only when the CR cannot be read at all and the
 // wait has nothing left to observe.
@@ -106,7 +106,7 @@ func waitForReconcile(ctx context.Context, client *kubernetes.Client, name, name
 			lastReadErr = nil
 			outcome.Record = rec
 			outcome.Ready = rec.ReadyFor(generation)
-			if outcome.Ready != nil {
+			if settled(outcome.Ready) {
 				return outcome, nil
 			}
 		}
@@ -121,6 +121,13 @@ func waitForReconcile(ctx context.Context, client *kubernetes.Client, name, name
 		case <-ticker.C:
 		}
 	}
+}
+
+// settled reports that the controller has answered: not while it is still at
+// work, which it reports as Ready=Unknown, but when the instance is not its to
+// apply, which it reports as Unknown too.
+func settled(ready *Condition) bool {
+	return ready != nil && (ready.Status != ConditionUnknown || ready.Reason == reasonManagedExternally)
 }
 
 // WaitForAbsence polls until the ModuleInstance CR no longer exists — the
