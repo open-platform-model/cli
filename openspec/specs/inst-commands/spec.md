@@ -323,7 +323,7 @@ When the read of the ModuleInstance fails with an error other than NotFound, `op
 
 ### Requirement: Diff says of each orphan what apply does with it
 
-`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes it, keeps it or leaves it behind, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, which change the answer as they change apply. For a controller-managed instance the answer SHALL follow `spec.prune` and `spec.dataPolicy`.
+`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes it, keeps it or leaves it behind, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, which change the answer as they change apply. For a CLI-owned instance a mark `opmodel.dev/keep` SHALL be named. For a controller-managed instance the answer SHALL follow `spec.prune` and `spec.dataPolicy`.
 
 #### Scenario: Kept volume claim
 
@@ -334,6 +334,11 @@ When the read of the ModuleInstance fails with an error other than NotFound, `op
 
 - **WHEN** the module renders nothing and the instance tracks resources
 - **THEN** each SHALL be listed as orphaned
+
+#### Scenario: Marked resource
+
+- **WHEN** a tracked resource is no longer rendered and is marked to stay
+- **THEN** it SHALL be listed as `kept: marked with opmodel.dev/keep`, with and without `--delete-data`
 
 ### Requirement: A path identifier whose package is not a valid instance is refused as broken input
 A path whose package is not a valid instance (wrong kind, no concrete `metadata.name` or `metadata.namespace`, build failure) SHALL be refused with exit code 2 and an error naming the path, and a path that does not exist SHALL exit 5. (Requirement: Instance cluster-query commands take one instance identifier, detected as a path, a UUID or a name from its shape)
@@ -457,3 +462,70 @@ For a resource whose apply the API server refuses because of entries that the ap
 
 - **WHEN** a Service can be repaired and the cluster gives no answer about another object of the instance
 - **THEN** the diff does not say that something is taken back
+
+### Requirement: Diff names a marked orphan of a controller-managed instance by the version of the controller
+
+For an orphan of a controller-managed instance with `spec.prune` set that carries a keeping `opmodel.dev/keep` annotation, `opm instance diff` SHALL say that the mark keeps it when the controller knows the mark, that the controller removes it when the controller is older, and from which version a controller keeps it when the version cannot be read.
+
+#### Scenario: The controller knows the mark
+
+- **WHEN** a tracked, marked Secret is no longer rendered and the `Platform` reports a controller that knows the mark
+- **THEN** its line says `kept: marked with opmodel.dev/keep`
+
+#### Scenario: The controller is older
+
+- **WHEN** the `Platform` reports the controller `1.6.0`
+- **THEN** its line says that the controller removes it, and that controller `1.6.0` does not know the mark
+
+#### Scenario: The version cannot be read
+
+- **WHEN** the user may not read the `Platform`
+- **THEN** its line names the version from which a controller keeps it, and says that an older controller removes it
+
+### Requirement: Diff reports a keep annotation with a value that is not allowed
+
+`opm instance diff` SHALL warn once for each rendered or orphaned object of the instance whose `opmodel.dev/keep` annotation has, after an apply, a value other than `true` and `false`. The warning SHALL NOT count as a difference and SHALL NOT change the exit code. For a controller-managed instance it SHALL say what the controller in the cluster does with such an object.
+
+#### Scenario: The live object carries a wrong value
+
+- **WHEN** a rendered object exists with `opmodel.dev/keep=ture` set by hand
+- **THEN** the diff warns, and still says that there are no differences when there is none
+
+#### Scenario: The next apply corrects the value
+
+- **WHEN** the live object carries `ture` and the render sets `true`
+- **THEN** the diff does not warn
+
+#### Scenario: A new object and an orphan
+
+- **WHEN** a rendered object that does not exist yet and an orphan of the instance carry a wrong value
+- **THEN** the diff warns once for each
+
+### Requirement: Diff shows no change for a keep mark that was set by hand
+
+`opm instance diff` SHALL compare an object whose render sets `opmodel.dev/keep` to another value than the mark that was set by hand without that annotation, because an apply leaves it. This SHALL hold with and without the right to send a dry run.
+
+#### Scenario: Only the mark differs
+
+- **WHEN** the module sets `false`, a person set `true`, and nothing else differs
+- **THEN** the diff says that there are no differences
+
+#### Scenario: No right to send a dry run
+
+- **WHEN** the same diff runs for a user who may only read
+- **THEN** it does not name the annotation
+
+#### Scenario: A controller that is older than the mark
+
+- **WHEN** the instance is managed by a controller that does not know the mark, which writes `false`
+- **THEN** the diff shows the change to `false`
+
+#### Scenario: The version of the controller cannot be read
+
+- **WHEN** a controller manages the instance and the user may not read the `Platform`
+- **THEN** the diff does not name the annotation
+
+#### Scenario: The mark of an earlier version of the module
+
+- **WHEN** only the CLI set the live value `true` and the render sets `false`
+- **THEN** the diff shows the change to `false`
