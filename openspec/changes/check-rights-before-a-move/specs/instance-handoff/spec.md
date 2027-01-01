@@ -55,12 +55,26 @@ A missing `list` or `watch` SHALL only warn, and so SHALL a missing `delete` whi
 
 ### Requirement: The account must hold the rights that the roles of the app grant
 
-For each Role and ClusterRole that the app brings, the account SHALL hold each right in it, in the namespace of the Role or in the whole cluster, or the verb `escalate` on that role. For each RoleBinding and ClusterRoleBinding to a role that the app does not bring, it SHALL hold the verb `bind` on that role, or each right in it when the caller may read the role. A missing right SHALL refuse the move, and the output SHALL name the role.
+For each Role and ClusterRole that the app brings, the account SHALL hold each right in it, in the namespace of the Role or in the whole cluster, or the verb `escalate` on that role. A missing right SHALL refuse the move, and the output SHALL name the role.
 
 #### Scenario: A role of the app
 
 - **WHEN** the app brings a Role that grants `get` on `secrets`, and the account may change Roles and may not `get` Secrets
 - **THEN** the command exits 2 and names the Role
+
+#### Scenario: A role that takes its rights from others
+
+- **WHEN** the app brings a ClusterRole with an `aggregationRule`, and the account may not `escalate` it
+- **THEN** the command exits 2, and the YAML lets the account `escalate` it
+
+### Requirement: The account may bind the roles that the app binds
+
+For each RoleBinding and ClusterRoleBinding of the app, the account SHALL hold the verb `bind` on the role, or each right in it when the caller may read the role. Else the command SHALL refuse the move and name the role. A role of the app whose rights the account holds SHALL need no `bind`.
+
+#### Scenario: A role that the account may only escalate
+
+- **WHEN** the app brings a Role and a RoleBinding to it, and the account may `escalate` that Role, and neither may `bind` it nor holds its rights
+- **THEN** the command exits 2, and the YAML lets the account `bind` it
 
 #### Scenario: A binding to a role of the cluster
 

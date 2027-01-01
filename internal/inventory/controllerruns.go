@@ -15,6 +15,10 @@ type ControllerRun struct {
 	// Unseen says that the caller may not read a Deployment, and that none of
 	// the others runs.
 	Unseen bool
+	// Account is the ServiceAccount of its pods, and DefaultAccount the one
+	// that it uses in the namespace of an instance that names none, empty when
+	// it then works as itself. Both are empty when no Deployment was read.
+	Account, DefaultAccount string
 }
 
 // ReadControllerRun looks at the Deployments of the controller. A read that
@@ -26,6 +30,7 @@ func ReadControllerRun(ctx context.Context, client *kubernetes.Client) (Controll
 	}
 	return ControllerRun{
 		Runs: found.runs == runsOne, Ready: found.ready, Namespace: found.namespace, Name: found.name,
-		Unseen: found.runs == runsUnseen || found.unseen,
+		Unseen:  found.runs == runsUnseen || found.unseen,
+		Account: found.account, DefaultAccount: found.defaultAccount,
 	}, nil
 }

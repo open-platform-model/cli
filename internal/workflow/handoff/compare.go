@@ -68,6 +68,7 @@ func (c *checks) compare(ctx context.Context, result *render.Result) (registers 
 	}
 	for _, live := range besides {
 		if d.fromFiles[keyOfObject(live)] == nil && controllerDeletes(rec, live) {
+			c.deletes = append(c.deletes, live)
 			d.differences = append(d.differences, d.named(live)+"  the controller would delete it")
 		}
 	}

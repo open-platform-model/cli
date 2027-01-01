@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -45,6 +47,10 @@ type checks struct {
 	refused, differs bool
 	// code is the exit code of the first check that got no answer, 0 for none.
 	code int
+	// controller is what runs in the cluster.
+	controller inventory.ControllerRun
+	// deletes are the objects that the controller would delete.
+	deletes []*unstructured.Unstructured
 }
 
 func (c *checks) say(state CheckState, text string, lines ...string) {
@@ -105,6 +111,7 @@ func checkToController(ctx context.Context, req Request) (registers []string, er
 	if ctx.Err() == nil {
 		if result := c.build(ctx); result != nil {
 			registers = c.compare(ctx, result)
+			c.rights(ctx, result)
 		}
 	}
 	return registers, c.verdict(ctx)
@@ -112,6 +119,7 @@ func checkToController(ctx context.Context, req Request) (registers []string, er
 
 func (c *checks) controllerRuns(ctx context.Context) {
 	run, err := inventory.ReadControllerRun(ctx, c.req.Client)
+	c.controller = run
 	switch {
 	case ctx.Err() != nil:
 	case err != nil:

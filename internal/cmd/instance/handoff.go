@@ -66,10 +66,21 @@ changes nothing. The value of a Secret is never printed.
 
 --to controller gives the instance to the controller and returns when the
 controller has applied it. The controller works as the ServiceAccount that
---service-account names, which must exist in the namespace of the instance and
-have the rights for its objects. Without the flag the account of the
-ModuleInstance stays, and without one there the controller uses its default
-account or its own rights. When the instance says nothing about spec.prune, it
+--service-account names. Without the flag the account of the ModuleInstance
+stays, and without one there the controller uses its default account or its own
+rights; an account of its own is safer for each app.
+
+The command asks the cluster whether that account exists and may get, list,
+watch, create, patch and delete each kind of object of the app, and whether it
+holds the rights that the roles of the app grant, which Kubernetes demands. A
+missing right stops the move. YAML that gives what is missing goes to standard
+output, and nothing else does: it binds the ClusterRole edit and adds what that
+role lacks for the app. Whoever may grant rights applies it with kubectl; the
+command never does. A right that the controller does not use for the app yet
+only warns. When you may not ask what the account may do, the command warns and
+goes on, and a move that then fails is taken back.
+
+When the instance says nothing about spec.prune, it
 is set to true, so that a later delete still removes the objects as it does
 while the CLI is the owner; a false stays. From then on 'opm instance apply'
 changes the ModuleInstance, and the controller applies it.
@@ -98,6 +109,9 @@ changed; 3, 4 and 5 as listed in 'opm --help'.
 Examples:
   # See whether the move can go ahead
   opm instance handoff shop -n shop --to controller --dry-run
+
+  # Write the rights that the account lacks into a file
+  opm instance handoff shop -n shop --to controller --service-account shop-applier --dry-run > rights.yaml
 
   # Give an instance to the controller
   opm instance handoff shop -n shop --to controller --service-account shop-applier
@@ -164,7 +178,7 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 		ServiceAccount: flags.serviceAccount, Timeout: flags.timeout,
 		Force: flags.force, DryRun: flags.dryRun,
 		Say:     func(msg string) { instanceLog.Info(msg) },
-		Checked: printCheck,
+		Checked: printCheck, Rights: output.Print,
 		Build: func(ctx context.Context) (*render.Result, error) {
 			return handoff.BuildRecord(ctx, render.RecordOpts{
 				Record: rec, ClusterPlatform: platform.ClusterPlatformGetterFor(k8sClient.Dynamic), K8sConfig: target.K8sConfig, Config: cfg,
