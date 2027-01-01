@@ -2,7 +2,7 @@
 
 ### Requirement: Diff says of each orphan what apply does with it
 
-`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes it, keeps it or leaves it behind, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, with their effect on apply. A mark `opmodel.dev/keep` SHALL be named. For a controller-managed instance the answer SHALL follow the capability `namespace-annotations` and `spec.dataPolicy`, and name what decided.
+`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes, keeps or leaves it, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, with their effect on apply. For a CLI-owned instance a mark `opmodel.dev/keep` SHALL be named. For a controller-managed instance it SHALL follow `namespace-annotations` and `spec.dataPolicy`, and name what decided.
 
 #### Scenario: Kept volume claim
 
