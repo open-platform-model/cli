@@ -54,6 +54,10 @@ type shopCluster struct {
 	requests int
 	writes   []clusterWrite
 
+	// app is what the module gives for the instance, and what a dry run of
+	// an apply says about it.
+	app appBuild
+
 	// controller is what the controller does, one step for each read of the
 	// instance once it has something to do: after a write of the spec, or
 	// from the start with controllerBusy.
@@ -67,7 +71,8 @@ type shopCluster struct {
 	beforePatch []func()
 	// loseAnswers is how many accepted patches get no answer.
 	loseAnswers int
-	// answer replaces the answer to a request when it is not 0.
+	// answer replaces the answer to a request when it is not 0. The method of
+	// a dry run is dryRunPatch.
 	answer func(method, path string) int
 }
 
@@ -88,6 +93,7 @@ func (w *clusterWrite) landed() bool { return w.status == http.StatusOK }
 func newShopCluster(t *testing.T, owner string) *shopCluster {
 	t.Helper()
 	c := &shopCluster{t: t, objects: map[string]object{}, version: 100}
+	c.app = appBuild{digest: "sha256:a", objects: map[string]object{}}
 	c.objects[shopPath] = object{
 		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
 		"metadata": object{
@@ -133,6 +139,7 @@ func newShopCluster(t *testing.T, owner string) *shopCluster {
 		c.report("Ready", "True", "ReconciliationSucceeded", "applied")
 	}
 
+	c.replaceBuild()
 	srv := httptest.NewServer(c)
 	t.Cleanup(srv.Close)
 	c.url = srv.URL
@@ -143,25 +150,32 @@ func podTemplate(image string) object {
 	return object{"spec": object{"containers": []any{object{"name": "web", "image": image}}}}
 }
 
-// add puts an object of the instance into the cluster and its inventory.
+// add puts an object of the instance into the cluster, as the CLI applied it,
+// into its inventory, and into what the module gives.
 func (c *shopCluster) add(path, apiVersion, kind string, spec object) {
-	parts := strings.Split(path, "/")
-	name := parts[len(parts)-1]
-	c.objects[path] = object{
-		"apiVersion": apiVersion, "kind": kind,
-		"metadata": object{
-			"name": name, "namespace": "shop", "uid": "uid-" + kind + "-" + name,
-			"labels": object{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: shopUUID},
-		},
-		"spec": spec,
+	rendered := rendered(path, apiVersion, kind)
+	if spec != nil {
+		rendered["spec"] = spec
 	}
-	group, version, grouped := strings.Cut(apiVersion, "/")
+	c.addObject(path, rendered)
+}
+
+func (c *shopCluster) addObject(path string, rendered object) {
+	c.app.give(path, rendered)
+	live := c.applyAs(path, rendered, opmlabels.ManagedByCLI)
+	meta, ok := live["metadata"].(object)
+	assert.True(c.t, ok)
+	meta["uid"] = fmt.Sprintf("uid-%s-%s", rendered["kind"], meta["name"])
+	c.objects[path] = live
+	group, version, grouped := strings.Cut(fmt.Sprint(rendered["apiVersion"]), "/")
 	if !grouped {
-		group, version = "", apiVersion
+		group, version = "", group
 	}
-	c.recordEntries(append(c.entries(), object{
-		"group": group, "v": version, "kind": kind, "namespace": "shop", "name": name, "component": "web",
-	})...)
+	entry := object{"group": group, "v": version, "kind": rendered["kind"], "name": meta["name"], "component": "web"}
+	if meta["namespace"] != nil {
+		entry["namespace"] = meta["namespace"]
+	}
+	c.recordEntries(append(c.entries(), entry)...)
 }
 
 func (c *shopCluster) at(path ...string) object {
@@ -308,14 +322,27 @@ func (c *shopCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.mu.Unlock()
 	c.requests++
 
+	method := r.Method
+	if method == http.MethodPatch && r.URL.Query().Get("dryRun") == "All" {
+		method = dryRunPatch
+	}
 	status := 0
 	if c.answer != nil {
-		status = c.answer(r.Method, r.URL.Path)
+		status = c.answer(method, r.URL.Path)
 	}
-	if r.Method != http.MethodGet {
+	switch {
+	case method == dryRunPatch:
+		c.dryRun(w, r, status)
+	case method == http.MethodPost && r.URL.Path == accessReviewPath:
+		c.reviewAccess(w)
+	case method != http.MethodGet:
 		c.write(w, r, status)
-		return
+	default:
+		c.read(w, r, status)
 	}
+}
+
+func (c *shopCluster) read(w http.ResponseWriter, r *http.Request, status int) {
 	switch {
 	case status == cutOff:
 		hangUp(w)
@@ -331,6 +358,8 @@ func (c *shopCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == strings.TrimSuffix(shopPath, "/shop"):
 		answerJSON(w, http.StatusOK, object{"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstanceList",
 			"metadata": object{}, "items": []any{c.objects[shopPath]}})
+	case r.URL.Path == shopClaims:
+		c.listClaims(w, r)
 	case servedKinds[r.URL.Path] != nil:
 		answerJSON(w, http.StatusOK, servedKinds[r.URL.Path])
 	default:
@@ -432,7 +461,7 @@ func answerJSON(w http.ResponseWriter, status int, body any) {
 
 func refuse(w http.ResponseWriter, status int, message string) {
 	reasons := map[int]string{403: "Forbidden", 404: "NotFound", 405: "MethodNotAllowed", 409: "Conflict",
-		415: "UnsupportedMediaType", 500: "InternalError"}
+		415: "UnsupportedMediaType", 422: "Invalid", 500: "InternalError"}
 	answerJSON(w, status, object{"kind": "Status", "apiVersion": "v1", "status": "Failure",
 		"message": message, "reason": reasons[status], "code": status})
 }
@@ -448,15 +477,21 @@ func hangUp(w http.ResponseWriter) {
 func kinds(groupVersion string, resources map[string]string) object {
 	list := make([]any, 0, len(resources))
 	for resource, kind := range resources {
-		list = append(list, object{"name": resource, "kind": kind, "namespaced": true, "verbs": []any{"get"}})
+		list = append(list, object{"name": resource, "kind": kind, "namespaced": !clusterScoped[kind], "verbs": []any{"get"}})
 	}
 	return object{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": list}
 }
 
+var clusterScoped = map[string]bool{"Namespace": true, "CustomResourceDefinition": true, "TransformerRegistration": true}
+
 var servedKinds = map[string]object{
-	"/api/v1":        kinds("v1", map[string]string{"configmaps": "ConfigMap", "persistentvolumeclaims": "PersistentVolumeClaim", "services": "Service"}),
-	"/apis/apps/v1":  kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
-	"/apis/batch/v1": kinds("batch/v1", map[string]string{"jobs": "Job"}),
+	"/api/v1": kinds("v1", map[string]string{"configmaps": "ConfigMap", "namespaces": "Namespace",
+		"persistentvolumeclaims": "PersistentVolumeClaim", "secrets": "Secret", "services": "Service"}),
+	"/apis/apps/v1":                 kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
+	"/apis/batch/v1":                kinds("batch/v1", map[string]string{"jobs": "Job"}),
+	"/apis/autoscaling/v2":          kinds("autoscaling/v2", map[string]string{"horizontalpodautoscalers": "HorizontalPodAutoscaler"}),
+	"/apis/apiextensions.k8s.io/v1": kinds("apiextensions.k8s.io/v1", map[string]string{"customresourcedefinitions": "CustomResourceDefinition"}),
+	"/apis/opmodel.dev/v1alpha1":    kinds("opmodel.dev/v1alpha1", map[string]string{"transformerregistrations": "TransformerRegistration"}),
 }
 
 // handoff runs `opm instance handoff shop -n shop` with args. Whatever it

@@ -58,6 +58,26 @@ func TestHandoff_InterruptedOnTheWayToTheController(t *testing.T) {
 	}
 }
 
+// Nothing is written yet, so there is nothing to take back.
+func TestHandoff_InterruptedDuringTheChecks(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerCLI)
+	c.controller = then(c.applied)
+	interrupt := interrupts(t, syscall.SIGINT)
+	c.answer = func(method, path string) int {
+		if method == dryRunPatch && path == shopDeployment {
+			interrupt()
+		}
+		return 0
+	}
+
+	code, said := c.handoff(toController...)
+
+	assert.Equal(t, opmexit.ExitGeneralError, code, said)
+	c.assertNothingWritten(said)
+	assert.Contains(t, said, "interrupted")
+	assert.NotContains(t, said, "context canceled")
+}
+
 // An interrupt ends the wait for the controller, and nothing after it.
 func TestHandoff_InterruptedWhileAFailedMoveIsTakenBack(t *testing.T) {
 	c := newShopCluster(t, inventory.OwnerCLI)

@@ -16,6 +16,7 @@ import (
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/version"
+	"github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 // writeTimeout bounds a write with its tries, which an interrupt does not cut
@@ -36,6 +37,14 @@ type Request struct {
 	Timeout time.Duration
 	// Say gets what the move waits for, for the user.
 	Say func(msg string)
+	// Build builds the app from the record alone.
+	Build func(context.Context) (*render.Result, error)
+	// Force accepts what was changed by hand in the running app.
+	Force bool
+	// DryRun ends the move after its checks.
+	DryRun bool
+	// Checked is called once for each check.
+	Checked func(Check)
 }
 
 // Outcome is a move that ended well, or one that failed and was taken back.

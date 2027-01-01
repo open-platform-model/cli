@@ -33,7 +33,7 @@ func then(steps ...func()) []func() { return steps }
 
 func TestHandoff_Flags(t *testing.T) {
 	flags := findCommand(t, "instance handoff").Flags()
-	for name, value := range map[string]string{"to": "", "service-account": "", "timeout": "5m0s", "namespace": "", "kubeconfig": "", "context": ""} {
+	for name, value := range map[string]string{"to": "", "service-account": "", "timeout": "5m0s", "namespace": "", "kubeconfig": "", "context": "", "force": "false", "dry-run": "false"} {
 		f := flags.Lookup(name)
 		require.NotNil(t, f, "--%s", name)
 		assert.Equal(t, value, f.DefValue, "--%s", name)
@@ -390,7 +390,7 @@ func TestHandoff_CountsWhatHappenedToTheObjects(t *testing.T) {
 		c.applied()
 	})
 
-	code, said := c.handoff(toController...)
+	code, said := c.handoff(append([]string{"--force"}, toController...)...) // one is missing before
 
 	require.Equal(t, 0, code, said)
 	for _, s := range []string{"5 objects", "1 created", "1 deleted", "1 replaced", "2 restarted"} {
@@ -398,24 +398,20 @@ func TestHandoff_CountsWhatHappenedToTheObjects(t *testing.T) {
 	}
 }
 
-// An object that cannot be read is named. It is not called deleted or
-// created, and the move is done.
+// An object that cannot be read after the move is named. It is not called
+// deleted or created, and the move is done.
 func TestHandoff_AnObjectThatCannotBeRead(t *testing.T) {
-	for name, tc := range map[string]struct {
-		failure   int
-		afterOnly bool
-	}{
-		"no right to read it":        {http.StatusForbidden, false},
-		"the read fails after it":    {http.StatusInternalServerError, true},
-		"the connection is lost":     {cutOff, true},
-		"the right is gone after it": {http.StatusForbidden, true},
+	for name, failure := range map[string]int{
+		"the read fails":         http.StatusInternalServerError,
+		"the connection is lost": cutOff,
+		"the right is gone":      http.StatusForbidden,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newShopCluster(t, inventory.OwnerCLI)
 			c.controller = then(c.applied)
 			c.answer = func(_, path string) int {
-				if path == shopService && (!tc.afterOnly || len(c.writes) > 0) {
-					return tc.failure
+				if path == shopService && len(c.writes) > 0 {
+					return failure
 				}
 				return 0
 			}

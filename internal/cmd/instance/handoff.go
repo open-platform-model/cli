@@ -27,6 +27,7 @@ import (
 type handoffFlags struct {
 	to, serviceAccount string
 	timeout            time.Duration
+	force, dryRun      bool
 }
 
 // NewInstanceHandoffCmd creates the instance handoff command.
@@ -99,6 +100,8 @@ Examples:
 	c.Flags().StringVar(&flags.serviceAccount, "service-account", "",
 		"ServiceAccount that the controller uses for this instance (only with --to controller)")
 	c.Flags().DurationVar(&flags.timeout, "timeout", inventory.DefaultReconcileTimeout, "How long to wait for the controller")
+	c.Flags().BoolVar(&flags.force, "force", false, "Accept what was changed by hand in the running app")
+	c.Flags().BoolVar(&flags.dryRun, "dry-run", false, "Run the checks and change nothing")
 
 	return c
 }
@@ -140,6 +143,7 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 	req := handoff.Request{
 		Client: k8sClient, Record: rec, Before: handoff.NewObjects(rec, live, unreadable),
 		ServiceAccount: flags.serviceAccount, Timeout: flags.timeout,
+		Force: flags.force, DryRun: flags.dryRun,
 		Say: func(msg string) { instanceLog.Info(msg) },
 	}
 	if flags.to == inventory.OwnerCLI {

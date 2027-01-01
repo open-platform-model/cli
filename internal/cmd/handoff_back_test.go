@@ -569,7 +569,9 @@ func TestHandoff_WaitsUntilTheObjectsNameTheController(t *testing.T) {
 				c.controller = append(c.controller, c.silent, c.applied)
 			}
 
-			code, said := c.handoff(toController...)
+			// Another name in the label is a change by hand, which is not the
+			// point here.
+			code, said := c.handoff(append([]string{"--force"}, toController...)...)
 
 			assert.Equal(t, 0, code, said)
 			assert.Empty(t, c.controller, "the command waited for the last report")
