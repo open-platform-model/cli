@@ -4,7 +4,7 @@
 
 ### Requirement: The wait for the applied resources ends at once at a failure
 
-With `--wait`, `opm instance apply` and `opm module apply` of a CLI-managed instance SHALL exit 1 as soon as a resource has failed by the library's `health.Failed`: a Job that ended in failure, or a Deployment past its progress deadline. The error SHALL name every resource that has failed by then, each with its reason (`JobFailed` or `ProgressDeadlineExceeded`). Any other resource that is not healthy SHALL keep the wait going. No other wait of the CLI, such as the one for a CustomResourceDefinition or for a deleted resource, SHALL end because of this.
+With `--wait`, `opm instance apply` and `opm module apply` of a CLI-managed instance SHALL exit 1 as soon as a resource has failed by the library's `health.Failed`: a Job that ended in failure, or a Deployment past its progress deadline. The error SHALL name every resource that has failed by then, each with its reason (`JobFailed` or `ProgressDeadlineExceeded`).
 
 #### Scenario: A task fails
 
@@ -15,6 +15,10 @@ With `--wait`, `opm instance apply` and `opm module apply` of a CLI-managed inst
 
 - **WHEN** an applied Deployment that observed its generation reports `Progressing=False` with reason `ProgressDeadlineExceeded`
 - **THEN** the command exits 1 at the next look and names the Deployment and `ProgressDeadlineExceeded`
+
+### Requirement: Only a failure ends the wait early
+
+With `--wait`, a resource that is not healthy and has not failed by `health.Failed` SHALL keep the wait going. No other wait of the CLI, such as the one for a CustomResourceDefinition or for a deleted resource, SHALL end because a resource has failed.
 
 #### Scenario: The report is about the version before
 
