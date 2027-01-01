@@ -128,6 +128,29 @@ func leaveUnmanaged(rendered, live *unstructured.Unstructured) (*unstructured.Un
 	return kept.Apply, left
 }
 
+// keptFieldError is the refusal of an object that keeps fields that differ
+// from the module, which can be what makes it invalid.
+type keptFieldError struct {
+	err    error
+	fields []string
+}
+
+func (e *keptFieldError) Error() string {
+	return fmt.Sprintf("%v (the object keeps %s, named in %s: look there first)",
+		e.err, strings.Join(e.fields, ", "), opmlabels.AnnotationUnmanagedFields)
+}
+
+func (e *keptFieldError) Unwrap() error { return e.err }
+
+// pointToKept adds the fields that the apply kept to an error that says that
+// the object is not valid.
+func (l LeftAlone) pointToKept(err error) error {
+	if len(l.Fields) == 0 || !apierrors.IsInvalid(err) {
+		return err
+	}
+	return &keptFieldError{err: err, fields: l.Fields}
+}
+
 // rereadWaits are the pauses before the reads that follow one without an
 // answer, and rereadBudget is how long all objects of one apply may wait so.
 var rereadWaits = []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
