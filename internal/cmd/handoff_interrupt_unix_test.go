@@ -5,6 +5,7 @@ package cmd
 import (
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -65,6 +66,26 @@ func TestHandoff_InterruptedDuringTheChecks(t *testing.T) {
 	interrupt := interrupts(t, syscall.SIGINT)
 	c.answer = func(method, path string) int {
 		if method == dryRunPatch && path == shopDeployment {
+			interrupt()
+		}
+		return 0
+	}
+
+	code, said := c.handoff(toController...)
+
+	assert.Equal(t, opmexit.ExitGeneralError, code, said)
+	c.assertNothingWritten(said)
+	assert.Contains(t, said, "interrupted")
+	assert.NotContains(t, said, "context canceled")
+}
+
+// What the account may do is not known then, so no YAML claims to give it what
+// it lacks.
+func TestHandoff_InterruptedWhileItAsksForRights(t *testing.T) {
+	c := newRightsCluster(t)
+	interrupt := interrupts(t, syscall.SIGINT)
+	c.answer = func(_, path string) int {
+		if strings.HasSuffix(path, namespaceReviews) {
 			interrupt()
 		}
 		return 0

@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/output"
@@ -53,6 +55,8 @@ type shopCluster struct {
 	version  int
 	requests int
 	writes   []clusterWrite
+	// reviews are the answered questions about what an account may do.
+	reviews []authorizationv1.SubjectAccessReviewSpec
 
 	// app is what the module gives for the instance, and what a dry run of
 	// an apply says about it.
@@ -89,7 +93,7 @@ type clusterWrite struct {
 func (w *clusterWrite) landed() bool { return w.status == http.StatusOK }
 
 // newShopCluster holds a healthy instance of owner that the CLI applied, a
-// Deployment and a Service.
+// Deployment and a Service. Each account in it may do everything.
 func newShopCluster(t *testing.T, owner string) *shopCluster {
 	t.Helper()
 	c := &shopCluster{t: t, objects: map[string]object{}, version: 100}
@@ -115,7 +119,14 @@ func newShopCluster(t *testing.T, owner string) *shopCluster {
 	c.objects[controllerPath] = object{
 		"apiVersion": "apps/v1", "kind": "Deployment",
 		"metadata": object{"name": "opm-controller-manager", "namespace": "opm-system"},
-		"spec":     object{"replicas": 1}, "status": object{"readyReplicas": 1},
+		"spec": object{"replicas": 1, "template": object{"spec": object{"serviceAccountName": controllerAccount.Name,
+			"containers": []any{object{"name": "manager", "args": []any{"--leader-elect"}}}}}},
+		"status": object{"readyReplicas": 1},
+	}
+	c.withRoles()
+	for _, who := range []rbacv1.Subject{shopApplier, account("shop", "old"), account("shop", "old-applier"), controllerAccount} {
+		c.withAccount(who)
+		c.allow(who, "", everything()...)
 	}
 	c.objects[platformPath] = object{
 		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform", "metadata": object{"name": "cluster"},
@@ -335,6 +346,8 @@ func (c *shopCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.dryRun(w, r, status)
 	case method == http.MethodPost && r.URL.Path == accessReviewPath:
 		c.reviewAccess(w)
+	case method == http.MethodPost && (r.URL.Path == subjectReviews || strings.HasSuffix(r.URL.Path, namespaceReviews)):
+		c.reviewSubject(w, r, status)
 	case method != http.MethodGet:
 		c.write(w, r, status)
 	default:
@@ -482,11 +495,14 @@ func kinds(groupVersion string, resources map[string]string) object {
 	return object{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": list}
 }
 
-var clusterScoped = map[string]bool{"Namespace": true, "CustomResourceDefinition": true, "TransformerRegistration": true}
+var clusterScoped = map[string]bool{"Namespace": true, "CustomResourceDefinition": true, "TransformerRegistration": true,
+	"ClusterRole": true, "ClusterRoleBinding": true}
 
 var servedKinds = map[string]object{
 	"/api/v1": kinds("v1", map[string]string{"configmaps": "ConfigMap", "namespaces": "Namespace",
-		"persistentvolumeclaims": "PersistentVolumeClaim", "secrets": "Secret", "services": "Service"}),
+		"persistentvolumeclaims": "PersistentVolumeClaim", "secrets": "Secret", "services": "Service", "serviceaccounts": "ServiceAccount"}),
+	"/apis/rbac.authorization.k8s.io/v1": kinds("rbac.authorization.k8s.io/v1", map[string]string{"roles": "Role",
+		"rolebindings": "RoleBinding", "clusterroles": "ClusterRole", "clusterrolebindings": "ClusterRoleBinding"}),
 	"/apis/apps/v1":                 kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
 	"/apis/batch/v1":                kinds("batch/v1", map[string]string{"jobs": "Job"}),
 	"/apis/autoscaling/v2":          kinds("autoscaling/v2", map[string]string{"horizontalpodautoscalers": "HorizontalPodAutoscaler"}),
@@ -494,14 +510,23 @@ var servedKinds = map[string]object{
 	"/apis/opmodel.dev/v1alpha1":    kinds("opmodel.dev/v1alpha1", map[string]string{"transformerregistrations": "TransformerRegistration"}),
 }
 
-// handoff runs `opm instance handoff shop -n shop` with args. Whatever it
-// does, standard output stays empty.
+// handoff runs `opm instance handoff shop -n shop` with args, where no right is
+// missing: standard output stays empty.
 func (c *shopCluster) handoff(args ...string) (code int, said string) {
 	c.t.Helper()
 	return c.opm(append([]string{"instance", "handoff", "shop", "-n", "shop"}, args...)...)
 }
 
 func (c *shopCluster) opm(args ...string) (code int, said string) {
+	c.t.Helper()
+	code, printed, said := c.run(args...)
+	assert.Empty(c.t, printed, "nothing goes to standard output")
+	return code, said
+}
+
+// run runs opm with args. printed is what it wrote to standard output, and
+// said the rest.
+func (c *shopCluster) run(args ...string) (code int, printed, said string) {
 	t := c.t
 	t.Helper()
 	isolate(t, "")
@@ -522,12 +547,11 @@ func (c *shopCluster) opm(args ...string) (code int, said string) {
 	}()
 	require.NoError(t, outFile.Close())
 	require.NoError(t, errFile.Close())
-	printed, err := os.ReadFile(outFile.Name())
+	out, err := os.ReadFile(outFile.Name())
 	require.NoError(t, err)
-	assert.Empty(t, string(printed), "nothing goes to standard output")
 	data, err := os.ReadFile(errFile.Name())
 	require.NoError(t, err)
-	return code, string(data)
+	return code, string(out), string(data)
 }
 
 // failReadsAfterTheWrite lets the next reads of the instance after the first
