@@ -73,6 +73,11 @@ After a move to the controller the command SHALL read the objects of the instanc
 - **WHEN** the CRD has `status.prune` and the instance has none, as right after an upgrade of the controller
 - **THEN** the output says that a delete may remove the objects, because the controller has not looked at the last change yet
 
+#### Scenario: The controller says it a moment after its success
+
+- **WHEN** `status.observedGeneration` or `status.prune` follows within 3 seconds after `Ready=True`
+- **THEN** the output says what the controller answered
+
 #### Scenario: The annotation changed during the move
 
 - **WHEN** the annotation that the namespace has at the end is not the one that the controller reported
@@ -83,14 +88,19 @@ After a move to the controller the command SHALL read the objects of the instanc
 - **WHEN** the CRD has no `status.prune`, the annotation says `"true"` and `spec.prune` is absent
 - **THEN** the output says that a delete leaves the objects running, because `spec.prune` is not set
 
+#### Scenario: The annotation has a value that is not allowed
+
+- **WHEN** `status.prune.message` says so
+- **THEN** the output has that message, and says that a delete leaves the objects running
+
 #### Scenario: A marked object
 
-- **WHEN** a delete removes the objects and one of them carries `opmodel.dev/keep=true`
+- **WHEN** a delete removes the objects, one of them carries `opmodel.dev/keep=true` and the controller knows the mark
 - **THEN** the output says that the marked one stays
 
 ### Requirement: A right that the controller does not use yet only warns
 
-A missing `list` or `watch` SHALL only warn, and so SHALL a missing `delete` while `spec.prune` is `false` or the annotation `opmodel.dev/prune` of the namespace says no. An account that holds `get`, `patch` or `delete` only for the objects by their names SHALL count as holding it.
+A missing `list` or `watch` SHALL only warn, and so SHALL a missing `delete` while `spec.prune` is `false` or the annotation `opmodel.dev/prune` of the namespace keeps the objects. An account that holds `get`, `patch` or `delete` only for the objects by their names SHALL count as holding it.
 
 #### Scenario: Only list and watch are missing
 
@@ -164,9 +174,14 @@ When the namespace of the instance has an annotation `opmodel.dev/suspend` that 
 
 ### Requirement: The checks know what the namespace says about deleting
 
-An object that the instance tracks and its module no longer has SHALL be a difference only when the controller would delete it: not while the annotation `opmodel.dev/prune` of the namespace says no or has a value that is not allowed.
+An object that the instance tracks and its module no longer has SHALL be a difference only when the controller would delete it: not while the annotation `opmodel.dev/prune` of the namespace says no or has a value that is not allowed, unless `spec.prune` is `true` and the controller is older than 1.8.0 or does not say its version, because that one follows `spec.prune` alone. The check of the right to `delete` SHALL judge by the same answer.
 
 #### Scenario: A protected namespace
 
 - **WHEN** the instance tracks a ConfigMap that the build does not have, and the namespace has `opmodel.dev/prune: "false"`
 - **THEN** it is no difference, and the move goes on
+
+#### Scenario: A protected namespace and a controller that does not know it
+
+- **WHEN** the controller is older than 1.8.0 and `spec.prune` is `true`
+- **THEN** the ConfigMap is shown as one that the controller would delete, and the command exits 2 without `--force`

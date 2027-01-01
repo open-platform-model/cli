@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -53,6 +55,8 @@ type checks struct {
 	deletes []*unstructured.Unstructured
 	// marks is whether the controller knows the keep annotation.
 	marks inventory.KeepSupport
+	// namespace is what the annotations of the namespace say.
+	namespace inventory.NamespaceMarks
 }
 
 func (c *checks) say(state CheckState, text string, lines ...string) {
@@ -93,8 +97,9 @@ func (c *checks) verdict(ctx context.Context) error {
 }
 
 // checkToController runs the checks of a move to the controller. registers are
-// the providers that the controller will register.
-func checkToController(ctx context.Context, req Request) (registers []string, err error) {
+// the providers that the controller will register, and marks what the
+// annotations of the namespace say.
+func checkToController(ctx context.Context, req Request) (registers []string, marks inventory.NamespaceMarks, err error) {
 	c := &checks{req: req}
 	c.controllerRuns(ctx)
 	c.marks = inventory.ControllerKnowsKeep(ctx, req.Client)
@@ -103,13 +108,14 @@ func checkToController(ctx context.Context, req Request) (registers []string, er
 		c.refuse("the instance is suspended", "spec.suspend is true, and the controller applies nothing until it is false:",
 			fmt.Sprintf(`  kubectl patch moduleinstance %s -n %s --type=merge -p '{"spec":{"suspend":false}}'`, rec.Name, rec.Namespace))
 	}
+	c.readNamespace(ctx)
 	if rec.ApplyUnfinished() {
 		c.refuse("the last apply did not finish", "Run 'opm instance apply' until it ends well, then move the instance")
 	}
 	if rec.SourceLocal {
 		c.refuse("the module came from local files", "The controller reads modules from the registry only. "+
 			"Publish the module, run 'opm instance apply' with the published version, then move the instance")
-		return nil, c.verdict(ctx)
+		return nil, c.namespace, c.verdict(ctx)
 	}
 	if ctx.Err() == nil {
 		if result := c.build(ctx); result != nil {
@@ -117,7 +123,40 @@ func checkToController(ctx context.Context, req Request) (registers []string, er
 			c.rights(ctx, result)
 		}
 	}
-	return registers, c.verdict(ctx)
+	return registers, c.namespace, c.verdict(ctx)
+}
+
+// readNamespace refuses a suspended namespace, whatever the version of the
+// controller is: the next one would suspend the app.
+func (c *checks) readNamespace(ctx context.Context) {
+	rec := c.req.Record
+	marks, err := inventory.GetNamespaceMarks(ctx, c.req.Client, rec.Namespace)
+	c.namespace = marks
+	switch {
+	case ctx.Err() != nil:
+	case apierrors.IsForbidden(err):
+		c.warn("could not see whether the namespace is suspended, because you may not read it")
+	case err != nil:
+		c.noAnswer(cmdutil.ExitCodeFromK8sError(err), "could not find out whether the namespace is suspended", err.Error())
+	case marks.Suspends():
+		c.refuse("the namespace is suspended", marks.SuspendNotice(),
+			"The controller applies nothing there until the annotation is gone. To take it off, which starts every app of the controller there again:",
+			fmt.Sprintf("  kubectl annotate namespace %s %s-", rec.Namespace, opmlabels.AnnotationSuspend))
+	}
+}
+
+// deletesObjects reports whether the controller deletes what the module no
+// longer has, and the objects of a deleted instance, once the move is written.
+func (c *checks) deletesObjects() bool {
+	spec := c.req.Record.SpecPrune
+	switch {
+	case spec != nil && !*spec:
+		return false
+	case c.namespace.Protects():
+		// An older controller follows spec.prune alone.
+		return spec != nil && !c.marks.KnowsNamespaceMarks()
+	}
+	return true
 }
 
 func (c *checks) controllerRuns(ctx context.Context) {

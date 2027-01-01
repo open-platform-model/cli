@@ -112,7 +112,8 @@ the controller's own manifests) or one that `opm instance handoff` moved.
 controller, and `--to cli` takes it back. The move is checked first: an app that
 somebody changed by hand, or whose files set more than the settings of the
 module, does not move. `--force` accepts changes by hand, and `--dry-run` only
-runs the checks. The command also asks the cluster whether the account that the
+runs the checks. In a namespace with the annotation `opmodel.dev/suspend` no
+instance moves to the controller, and each one can move to the CLI. The command also asks the cluster whether the account that the
 controller uses has the rights for the app. When it lacks some, the move stops,
 and the YAML that gives them goes to standard output, for `kubectl apply`.
 When the controller cannot apply the instance, or you press
