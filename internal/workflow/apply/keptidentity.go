@@ -76,7 +76,7 @@ func relabelOne(ctx context.Context, client *kubernetes.Client, e k8sinventory.E
 			Live:         judged,
 			InstanceUUID: current,
 		})
-		if !verdict.Proceed() {
+		if !verdict.Owned() {
 			return id, nil
 		}
 		patch, err := json.Marshal(map[string]any{"metadata": map[string]any{

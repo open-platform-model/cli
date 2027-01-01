@@ -446,11 +446,12 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.SpecValues = values
 	}
 
-	//nolint:errcheck // best-effort read; absent or wrong-typed spec.prune reads as false, matching the controller's own default
+	//nolint:errcheck // best-effort read; a wrong-typed spec.prune reads as not set
 	if prune, ok, _ := unstructured.NestedBool(obj.Object, "spec", "prune"); ok {
-		rec.Prune = prune
 		rec.SpecPrune = &prune
 	}
+	rec.PruneReport = pruneReportFrom(obj)
+	rec.Prune, _ = rec.decidePrune()
 
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {
@@ -569,4 +570,18 @@ func splitList(value string) []string {
 		return nil
 	}
 	return strings.Split(value, ",")
+}
+
+// pruneReportFrom reads status.prune, nil when the controller reports none.
+func pruneReportFrom(obj *unstructured.Unstructured) *PruneReport {
+	//nolint:errcheck // best-effort read; a wrong-typed value reads as no report
+	value, ok, _ := unstructured.NestedBool(obj.Object, "status", "prune", "value")
+	if !ok {
+		return nil
+	}
+	return &PruneReport{
+		Value:   value,
+		From:    nestedString(obj.Object, "status", "prune", "from"),
+		Message: nestedString(obj.Object, "status", "prune", "message"),
+	}
 }

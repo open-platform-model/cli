@@ -208,6 +208,10 @@ type UninstallResult struct {
 	// identity.
 	LeftBehind int
 
+	// Kept is the number of recorded objects that their opmodel.dev/keep
+	// annotation holds. LeftBehind does not count them.
+	Kept int
+
 	// Errors contains per-resource delete errors. Uninstall is fire-and-report:
 	// one resource failing to delete does not stop the rest, and the record is
 	// then kept so a re-run retries.
@@ -288,7 +292,7 @@ func Uninstall(ctx context.Context, client *kubernetes.Client, opts UninstallOpt
 	if err != nil {
 		return nil, err
 	}
-	result := &UninstallResult{Deleted: stopped + deleted.Deleted, LeftBehind: len(deleted.LeftBehind)}
+	result := &UninstallResult{Deleted: stopped + deleted.Deleted, LeftBehind: len(deleted.LeftBehind), Kept: len(deleted.Marked)}
 	for i := range deleted.Errors {
 		result.Errors = append(result.Errors, &deleted.Errors[i])
 	}

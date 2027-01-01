@@ -245,6 +245,8 @@ type LeftClaim struct {
 	// NotOwned is the delete verdict's reason for a claim that is not the
 	// instance's.
 	NotOwned string
+	// Marked says that the keep annotation holds the claim.
+	Marked bool
 	// Users are instances that use the provider, found when the finalizer was
 	// about to be removed.
 	Users []string
@@ -252,11 +254,26 @@ type LeftClaim struct {
 	Unchecked bool
 }
 
+// JudgeClaim is why the delete of rec leaves claim alone, or nil when it
+// deletes claim. It sends no request.
+func JudgeClaim(rec *inventory.Record, claim *unstructured.Unstructured) *LeftClaim {
+	verdict := kubernetes.JudgeLive(claim, rec.InstanceUUID, rec.PreviousInstanceUUID)
+	switch {
+	case verdict.Proceed():
+		return nil
+	case verdict.Skip == ownership.SkipMarkedKeep:
+		return &LeftClaim{Name: claim.GetName(), Marked: true}
+	default:
+		return &LeftClaim{Name: claim.GetName(), NotOwned: verdict.Message}
+	}
+}
+
 // ReleaseClaims deletes the claims of a provider instance the CLI applies, so
 // that nothing stays of the registration and the instance can be installed
 // again. Without force it reads the users again before the first delete and
 // returns a *UsersAppearedError, having deleted nothing, when there is one.
-// Each claim is judged by the delete verdict first. The controller's
+// Each claim is read again and judged by the delete verdict first: somebody may
+// have marked it while the question waited. The controller's
 // finalizer, which holds a claim while instances use it, is removed with force,
 // or when a read of the instances made at that moment is complete and finds
 // no user. It returns the names it removed and the claims that stay.
@@ -276,17 +293,16 @@ func ReleaseClaims(ctx context.Context, client *kubernetes.Client, rec *inventor
 	}
 	for _, claim := range claims {
 		name := claim.GetName()
-		gvk := claim.GroupVersionKind()
-		// A copy, because the finalizer removal below needs the claim as read.
-		judged := claim.DeepCopy()
-		kubernetes.AsOwnedBy(judged, rec.PreviousInstanceUUID, rec.InstanceUUID)
-		verdict := ownership.CanDelete(ownership.DeleteInput{
-			Object:       ownership.Object{Group: gvk.Group, Kind: gvk.Kind, Name: name},
-			Live:         judged,
-			InstanceUUID: rec.InstanceUUID,
-		})
-		if !verdict.Proceed() {
-			left = append(left, LeftClaim{Name: name, NotOwned: verdict.Message})
+		claim, err := client.ResourceClient(inventory.TransformerRegistrationGVR, "").Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			removed = append(removed, name)
+			continue
+		}
+		if err != nil {
+			return removed, left, fmt.Errorf("reading TransformerRegistration %q again: %w", name, err)
+		}
+		if stays := JudgeClaim(rec, claim); stays != nil {
+			left = append(left, *stays)
 			continue
 		}
 		stays, err := releaseClaim(ctx, client, rec, claim, force)

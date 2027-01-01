@@ -50,6 +50,9 @@ type GuardResult struct {
 	// management and is not in Previous, in entry order: the apply takes
 	// them into the inventory although no record listed them.
 	Managed []k8sinventory.Entry
+	// Marked are the entries that would be in Managed, but whose object
+	// carries a keep annotation that keeps it.
+	Marked []k8sinventory.Entry
 	// LetGo are the entries refused as adopted by another instance, when
 	// RefuseLetGo is not set.
 	LetGo []LetGo
@@ -125,7 +128,11 @@ func Guard(ctx context.Context, client *kubernetes.Client, in GuardInput) (Guard
 		switch {
 		case verdict.Allowed():
 			if !inInventory && opmlabels.IsOPMManagedBy(live.GetLabels()[opmlabels.ManagedBy]) {
-				result.Managed = append(result.Managed, entry)
+				if ownership.MarkedKeep(live.GetAnnotations()) {
+					result.Marked = append(result.Marked, entry)
+				} else {
+					result.Managed = append(result.Managed, entry)
+				}
 			}
 		case verdict.Refuse == ownership.RefuseAdoptedElsewhere && !in.RefuseLetGo:
 			result.LetGo = append(result.LetGo, LetGo{Entry: entry, Message: verdict.Message})
