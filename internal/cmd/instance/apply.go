@@ -30,6 +30,7 @@ func NewInstanceApplyCmd(cfg *config.GlobalConfig) *cobra.Command {
 		noPruneFlag    bool
 		deleteDataFlag bool
 		forceFlag      bool
+		rolledBackFlag bool
 		waitFlag       bool
 		timeoutFlag    time.Duration
 	)
@@ -108,6 +109,7 @@ Examples:
 				NoPrune:    noPruneFlag,
 				DeleteData: deleteDataFlag,
 				Force:      forceFlag,
+				RolledBack: rolledBackFlag,
 				Wait:       waitFlag,
 				Timeout:    timeoutFlag,
 			})
@@ -123,6 +125,7 @@ Examples:
 	c.Flags().BoolVar(&deleteDataFlag, "delete-data", false, cmdutil.DeleteDataPruneFlagHelp)
 	c.MarkFlagsMutuallyExclusive("no-prune", "delete-data")
 	c.Flags().BoolVar(&forceFlag, "force", false, "Allow empty render to prune all previously tracked resources")
+	c.Flags().BoolVar(&rolledBackFlag, "allow-rolled-back", false, "Apply a version again that somebody went back from")
 	c.Flags().BoolVar(&waitFlag, "wait", false,
 		"Wait until every applied resource is healthy before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
@@ -139,6 +142,8 @@ type applyFlags struct {
 	// DeleteData is --delete-data: prune stale PersistentVolumeClaims too.
 	DeleteData bool
 	Force      bool
+	// RolledBack is --allow-rolled-back.
+	RolledBack bool
 	Wait       bool
 	Timeout    time.Duration
 }
@@ -201,6 +206,7 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 			NoPrune:                flags.NoPrune,
 			DeleteData:             flags.DeleteData,
 			Force:                  flags.Force,
+			AllowRolledBack:        flags.RolledBack,
 			Wait:                   flags.Wait,
 			Timeout:                flags.Timeout,
 			SkipUnprovided:         rff.SkipUnprovided,

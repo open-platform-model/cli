@@ -94,6 +94,10 @@ type Options struct {
 	// apply leaves that object out and goes on. Only `opm controller install`
 	// sets it: it needs every object it renders.
 	RefuseLetGo bool
+
+	// AllowRolledBack is the command's --allow-rolled-back: apply a version
+	// that somebody went back from.
+	AllowRolledBack bool
 }
 
 type Request struct {

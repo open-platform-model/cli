@@ -35,6 +35,7 @@ func NewModuleApplyCmd(cfg *config.GlobalConfig) *cobra.Command {
 		noPruneFlag    bool
 		deleteDataFlag bool
 		forceFlag      bool
+		rolledBackFlag bool
 		waitFlag       bool
 		timeoutFlag    time.Duration
 	)
@@ -134,8 +135,8 @@ Examples:
 			return runModuleApply(args, cfg, &rf, &kf, applyOpts{
 				version: versionFlag,
 				dryRun:  dryRunFlag, createNS: createNSFlag, noPrune: noPruneFlag, force: forceFlag,
-				deleteData: deleteDataFlag,
-				wait:       waitFlag, timeout: timeoutFlag,
+				deleteData: deleteDataFlag, rolledBack: rolledBackFlag,
+				wait: waitFlag, timeout: timeoutFlag,
 			})
 		},
 	}
@@ -150,6 +151,7 @@ Examples:
 	c.Flags().BoolVar(&deleteDataFlag, "delete-data", false, cmdutil.DeleteDataPruneFlagHelp)
 	c.MarkFlagsMutuallyExclusive("no-prune", "delete-data")
 	c.Flags().BoolVar(&forceFlag, "force", false, "Allow empty render to prune all previously tracked resources")
+	c.Flags().BoolVar(&rolledBackFlag, "allow-rolled-back", false, "Apply a version again that somebody went back from")
 	c.Flags().BoolVar(&waitFlag, "wait", false,
 		"Wait until every applied resource is healthy before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
@@ -165,6 +167,8 @@ type applyOpts struct {
 	dryRun, createNS, noPrune, force bool
 	// deleteData is --delete-data: prune stale PersistentVolumeClaims too.
 	deleteData bool
+	// rolledBack is --allow-rolled-back.
+	rolledBack bool
 	wait       bool
 	timeout    time.Duration
 }
@@ -242,6 +246,7 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 			NoPrune:                opts.noPrune,
 			DeleteData:             opts.deleteData,
 			Force:                  opts.force,
+			AllowRolledBack:        opts.rolledBack,
 			Wait:                   opts.wait,
 			Timeout:                opts.timeout,
 			SkipUnprovided:         rf.SkipUnprovided,
