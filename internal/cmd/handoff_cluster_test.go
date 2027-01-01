@@ -59,6 +59,9 @@ type shopCluster struct {
 	// from the start with controllerBusy.
 	controller     []func()
 	controllerBusy bool
+	// onReturn takes the place of controller when a patch gives the instance
+	// back to the CLI, unless it is nil.
+	onReturn []func()
 	// beforePatch is what somebody else does in the moment before a patch of
 	// the instance arrives, one for each patch; nil is nothing.
 	beforePatch []func()
@@ -106,7 +109,7 @@ func newShopCluster(t *testing.T, owner string) *shopCluster {
 	c.objects[controllerPath] = object{
 		"apiVersion": "apps/v1", "kind": "Deployment",
 		"metadata": object{"name": "opm-controller-manager", "namespace": "opm-system"},
-		"spec":     object{"replicas": 1},
+		"spec":     object{"replicas": 1}, "status": object{"readyReplicas": 1},
 	}
 	c.objects[platformPath] = object{
 		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform", "metadata": object{"name": "cluster"},
@@ -123,7 +126,9 @@ func newShopCluster(t *testing.T, owner string) *shopCluster {
 			}}},
 		}}},
 	}
-	if owner != inventory.OwnerCLI {
+	if owner == inventory.OwnerCLI {
+		c.onReturn = then(c.letGo)
+	} else {
 		c.edit("metadata", object{"finalizers": []any{"example.com/keep-me", inventory.CleanupFinalizer}})
 		c.report("Ready", "True", "ReconciliationSucceeded", "applied")
 	}
@@ -212,9 +217,22 @@ func (c *shopCluster) report(kind, status, reason, message string) {
 	})})
 }
 
-func (c *shopCluster) progressing() { c.report("Ready", "Unknown", "Progressing", "reconciling") }
-func (c *shopCluster) letGo()       { c.report("Ready", "Unknown", "ManagedExternally", "not mine") }
-func (c *shopCluster) silent()      {}
+func (c *shopCluster) letGo()  { c.report("Ready", "Unknown", "ManagedExternally", "not mine") }
+func (c *shopCluster) silent() {}
+
+func (c *shopCluster) progressing() {
+	c.hold()
+	c.report("Ready", "Unknown", "Progressing", "reconciling")
+}
+
+// hold is the finalizer that the controller sets on an instance of its own
+// before it does anything else.
+func (c *shopCluster) hold() {
+	finalizers, _ := c.at("metadata")["finalizers"].([]any)
+	if c.at("spec")["owner"] != inventory.OwnerCLI && !slices.Contains(finalizers, any(inventory.CleanupFinalizer)) {
+		c.edit("metadata", object{"finalizers": append(finalizers, inventory.CleanupFinalizer)})
+	}
+}
 
 func (c *shopCluster) retrying() {
 	c.report("Ready", "False", "ApplyFailed", "services is forbidden")
@@ -227,19 +245,27 @@ func (c *shopCluster) stalled() {
 
 // applied is the end of an apply of the controller that changed nothing but
 // who manages the objects.
-func (c *shopCluster) applied() {
+func (c *shopCluster) applied() { c.appliedBut() }
+
+// appliedBut is an apply that reports success and leaves the label of the
+// objects at paths as it is.
+func (c *shopCluster) appliedBut(paths ...string) {
 	for path, obj := range c.objects {
 		meta, _ := obj["metadata"].(object)
 		labels, _ := meta["labels"].(object)
-		if path != shopPath && labels != nil {
+		if path != shopPath && labels != nil && !slices.Contains(paths, path) {
 			labels[opmlabels.ManagedBy] = opmlabels.ManagedByController
 		}
 	}
-	finalizers, _ := c.at("metadata")["finalizers"].([]any)
-	if !slices.Contains(finalizers, any(inventory.CleanupFinalizer)) {
-		c.edit("metadata", object{"finalizers": append(finalizers, inventory.CleanupFinalizer)})
-	}
+	c.hold()
 	c.report("Ready", "True", "ReconciliationSucceeded", "applied")
+}
+
+// mayOnlyRead is what the controller reports with an account that may not
+// change the objects, when there was nothing to change.
+func (c *shopCluster) mayOnlyRead() {
+	c.report("Drifted", "Unknown", "DriftCheckForbidden", "deployments.apps shop is forbidden")
+	c.appliedBut(shopDeployment, shopService)
 }
 
 func (c *shopCluster) spec() object {
@@ -334,6 +360,8 @@ func (c *shopCluster) write(w http.ResponseWriter, r *http.Request, status int) 
 	got.status = status
 	c.writes = append(c.writes, got)
 	switch {
+	case status == cutOff:
+		hangUp(w)
 	case status == http.StatusOK && c.loseAnswers > 0:
 		c.loseAnswers--
 		hangUp(w)
@@ -374,6 +402,9 @@ func (c *shopCluster) patchShop(got *clusterWrite) (status int, message string) 
 	if !reflect.DeepEqual(before, clone(c.t, c.at("spec"))) {
 		c.edit("spec", nil)
 		c.controllerBusy = true
+		if c.onReturn != nil && before["owner"] != inventory.OwnerCLI && c.at("spec")["owner"] == inventory.OwnerCLI {
+			c.controller = c.onReturn
+		}
 	}
 	return http.StatusOK, ""
 }
@@ -423,8 +454,9 @@ func kinds(groupVersion string, resources map[string]string) object {
 }
 
 var servedKinds = map[string]object{
-	"/api/v1":       kinds("v1", map[string]string{"configmaps": "ConfigMap", "persistentvolumeclaims": "PersistentVolumeClaim", "services": "Service"}),
-	"/apis/apps/v1": kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
+	"/api/v1":        kinds("v1", map[string]string{"configmaps": "ConfigMap", "persistentvolumeclaims": "PersistentVolumeClaim", "services": "Service"}),
+	"/apis/apps/v1":  kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
+	"/apis/batch/v1": kinds("batch/v1", map[string]string{"jobs": "Job"}),
 }
 
 // handoff runs `opm instance handoff shop -n shop` with args. Whatever it

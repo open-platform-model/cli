@@ -15,47 +15,100 @@ import (
 	"github.com/open-platform-model/cli/internal/inventory"
 )
 
-// Ctrl-C while the command waits for the controller ends it in words. The
-// instance has one owner, and the same command finishes the move.
-func TestHandoff_InterruptedDuringTheWait(t *testing.T) {
+// interrupts returns a step in which somebody presses Ctrl-C, or sends sig.
+func interrupts(t *testing.T, sig syscall.Signal) func() {
+	t.Helper()
 	// The signal reaches this process, which must outlive a command that
 	// does not handle it.
 	caught := make(chan os.Signal, 2)
-	signal.Notify(caught, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(caught, sig)
 	t.Cleanup(func() { signal.Stop(caught) })
+	return func() {
+		assert.NoError(t, syscall.Kill(os.Getpid(), sig))
+		time.Sleep(200 * time.Millisecond) // signal delivery is asynchronous
+	}
+}
 
+// Ctrl-C takes the instance back before the command ends, whenever it comes.
+func TestHandoff_InterruptedOnTheWayToTheController(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-		for _, direction := range []struct{ to, owner string }{
-			{"controller", inventory.OwnerCLI}, {"cli", inventory.OwnerController},
+		for name, prepare := range map[string]func(c *shopCluster, interrupt func()){
+			"during the write": func(c *shopCluster, interrupt func()) { c.beforePatch = then(interrupt) },
+			"during the wait":  func(c *shopCluster, interrupt func()) { c.controller = then(c.progressing, interrupt) },
 		} {
-			t.Run(sig.String()+" to "+direction.to, func(t *testing.T) {
-				c := newShopCluster(t, direction.owner)
-				c.controller = then(c.progressing, func() {
-					assert.NoError(t, syscall.Kill(os.Getpid(), sig))
-					time.Sleep(200 * time.Millisecond) // signal delivery is asynchronous
-				})
+			t.Run(sig.String()+" "+name, func(t *testing.T) {
+				c := newShopCluster(t, inventory.OwnerCLI)
+				before := c.spec()
+				prepare(c, interrupts(t, sig))
 
 				start := time.Now()
-				code, said := c.handoff("--to", direction.to, "--timeout", "30s")
+				code, said := c.handoff(toController...)
 
-				assert.Equal(t, opmexit.ExitGeneralError, code, said)
+				c.assertTakenBack(before, code, said)
 				assert.Contains(t, said, "interrupted")
 				assert.NotContains(t, said, "context canceled")
-				assert.Less(t, time.Since(start), 20*time.Second)
-				assert.Contains(t, []any{"cli", "controller"}, c.spec()["owner"])
-				if direction.to == "cli" {
-					assert.Equal(t, "cli", c.spec()["owner"])
-					assert.Contains(t, c.finalizers(), inventory.CleanupFinalizer, "the controller has not let go")
-				}
+				assert.Less(t, time.Since(start), soon)
 
-				c.controller = then(c.applied)
-				if direction.to == "cli" {
-					c.controller = then(c.letGo)
-				}
-				code, said = c.handoff("--to", direction.to, "--timeout", "30s")
+				c.controller = then(c.progressing, c.applied)
+				code, said = c.handoff(toController...)
 				assert.Equal(t, 0, code, said)
-				assert.Equal(t, direction.to, c.spec()["owner"])
+				assert.Equal(t, movedSpec(), c.spec())
 			})
 		}
+	}
+}
+
+// An interrupt ends the wait for the controller, and nothing after it.
+func TestHandoff_InterruptedWhileAFailedMoveIsTakenBack(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerCLI)
+	before := c.spec()
+	c.controller = then(c.progressing, c.stalled)
+	c.onReturn = then(c.silent, interrupts(t, syscall.SIGINT), c.silent, c.letGo)
+
+	code, said := c.handoff(toController...)
+
+	c.assertTakenBack(before, code, said)
+	assert.Empty(t, c.controller, "the controller has let go")
+	assert.Contains(t, said, "ResolutionFailed")
+	assert.NotContains(t, said, "context canceled")
+}
+
+// The controller had it before this run.
+func TestHandoff_InterruptedSecondRun(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerController)
+	c.edit("spec", nil) // the controller has not seen this generation
+	c.controller = then(c.progressing, interrupts(t, syscall.SIGINT))
+	c.controllerBusy = true
+
+	code, said := c.handoff("--to", "controller", "--timeout", "30s")
+
+	assert.Equal(t, opmexit.ExitGeneralError, code, said)
+	assert.Contains(t, said, "interrupted")
+	assert.Contains(t, said, wayBack)
+	assert.Empty(t, c.writes)
+}
+
+// The CLI has the instance then, and the same command finishes it.
+func TestHandoff_InterruptedOnTheWayToTheCLI(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			c := newShopCluster(t, inventory.OwnerController)
+			c.controller = then(c.progressing, interrupts(t, sig))
+
+			start := time.Now()
+			code, said := c.handoff("--to", "cli", "--timeout", "30s")
+
+			assert.Equal(t, opmexit.ExitGeneralError, code, said)
+			assert.Contains(t, said, "interrupted")
+			assert.NotContains(t, said, "context canceled")
+			assert.Less(t, time.Since(start), soon)
+			assert.Equal(t, "cli", c.spec()["owner"])
+			assert.Contains(t, c.finalizers(), inventory.CleanupFinalizer, "the controller has not let go")
+
+			c.controller = then(c.letGo)
+			code, said = c.handoff("--to", "cli", "--timeout", "30s")
+			assert.Equal(t, 0, code, said)
+			assert.Equal(t, "cli", c.spec()["owner"])
+		})
 	}
 }
