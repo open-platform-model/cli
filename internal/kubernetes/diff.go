@@ -74,6 +74,9 @@ type DiffResult struct {
 	Partial []*DiffError
 	// NoDryRun reports that the caller may not send a dry run.
 	NoDryRun bool
+	// LeftAlone lists what the apply leaves alone, an entry for each resource
+	// with something to name, also for one that counts as unchanged.
+	LeftAlone []LeftAlone
 }
 
 // DiffError is a rendered resource Diff could not read or compare.
@@ -373,6 +376,10 @@ type DiffOptions struct {
 	// would store, so that added and removed fields show and server defaults
 	// do not. Empty compares only the fields the render holds.
 	FieldManager string
+
+	// IgnoresUnmanaged is set when the apply does not know the annotation
+	// opmodel.dev/unmanaged-fields: that of an older controller.
+	IgnoresUnmanaged bool
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
