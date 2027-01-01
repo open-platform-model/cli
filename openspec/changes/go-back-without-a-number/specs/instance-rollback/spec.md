@@ -38,14 +38,24 @@ When no version can be chosen, the command SHALL change nothing and exit 2. The 
 - **WHEN** the same instance gets the number of a version that was never seen healthy
 - **THEN** the command goes there
 
-### Requirement: An interrupted way back is finished by the same command
+### Requirement: The same command again finishes a way back and goes no further
 
-When the newest revision is a way back and its apply did not finish, the command without a number SHALL apply that revision again.
+When the newest revision is a way back that was never seen healthy, the command without a number SHALL apply that revision again and wait for it, and SHALL NOT choose an earlier one. When it is not healthy in time, the message SHALL say that going further back needs a number.
 
 #### Scenario: Interrupted and run again
 
 - **WHEN** a way back from 3 to 2 stopped after its first object and is revision 4, and the command runs again without a number
 - **THEN** the version of 2 is applied in full, no revision is added, and the command does not go to 1
+
+#### Scenario: Interrupted while it waits
+
+- **WHEN** the command was interrupted after everything was applied and before the app was healthy, and runs again without a number
+- **THEN** it waits for that same revision, and does not go to 1
+
+#### Scenario: Not healthy in time
+
+- **WHEN** a way back to 2 was not healthy in time
+- **THEN** the message names a revision as the way to go further back, the command without a number applies the version of 2 again, and the command with the number 1 goes to 1
 
 ### Requirement: After an apply of an earlier release that did not finish the newest version can come back
 

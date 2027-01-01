@@ -207,23 +207,39 @@ func (c *versionsCluster) assertFinishedWithoutANumber() {
 	assert.Contains(c.t, c.entry(4), "healthyAt")
 }
 
-// That one was applied in full, so the next try goes one further.
+// Nobody asked for an even earlier version, so that one needs its number.
 func TestRollback_AfterAWayBackThatIsNotHealthy(t *testing.T) {
+	c := newVersionsCluster(t)
+	c.remembers(web(1), web(2), web(3))
+	c.neverHealthy(3)
+	c.down[shopDeployment] = true
+	for range 2 {
+		code, said := c.rollback("--timeout", "1s")
+		require.Equal(t, opmexit.ExitGeneralError, code, said)
+		assert.Contains(t, said, "To go further back, name a revision")
+		c.assertRuns(web(2))
+		c.requireNumbers(1, 2, 3, 4)
+	}
+	delete(c.down, shopDeployment)
+
+	code, said := c.rollback("1")
+
+	require.Equal(t, 0, code, said)
+	c.assertRuns(web(1))
+	c.assertRestored(5, 1)
+}
+
+// The command was stopped while it waited: everything was applied by then.
+func TestRollback_StoppedWhileItWaitedWithoutANumber(t *testing.T) {
 	c := newVersionsCluster(t)
 	c.remembers(web(1), web(2), web(3))
 	c.neverHealthy(3)
 	c.down[shopDeployment] = true
 	code, said := c.rollback("--timeout", "1s")
 	require.Equal(t, opmexit.ExitGeneralError, code, said)
-	c.assertRuns(web(2))
-	c.requireNumbers(1, 2, 3, 4)
 	delete(c.down, shopDeployment)
 
-	code, said = c.rollback()
-
-	require.Equal(t, 0, code, said)
-	c.assertRuns(web(1))
-	c.assertRestored(5, 1)
+	c.assertFinishedWithoutANumber()
 }
 
 func TestRollback_TheValuesWereTooLarge(t *testing.T) {

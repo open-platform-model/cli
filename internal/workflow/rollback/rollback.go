@@ -41,7 +41,8 @@ type Target struct {
 }
 
 // Plan chooses the revision of rec with the number to, or the last healthy
-// version when to is 0. It refuses an instance of the controller, a number that
+// version when to is 0. Then a way back that was never seen healthy comes first:
+// it is applied again. It refuses an instance of the controller, a number that
 // the record does not have, and a version without its values.
 func Plan(rec *inventory.Record, to int64) (*Target, error) {
 	if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
@@ -53,8 +54,7 @@ func Plan(rec *inventory.Record, to int64) (*Target, error) {
 		return nil, noList(rec)
 	}
 	way := &Target{From: all[len(all)-1]}
-	halfway := rec.ApplyUnfinished()
-	if halfway && !rec.Holds(way.From) {
+	if rec.ApplyUnfinished() && !rec.Holds(way.From) {
 		running, err := rec.RunningVersion()
 		if err != nil {
 			return nil, err
@@ -69,8 +69,9 @@ func Plan(rec *inventory.Record, to int64) (*Target, error) {
 			return nil, err
 		}
 		way.To = *found
-	case halfway && way.From.RestoredFrom != 0:
-		// The same command again finishes a way back, and goes no further.
+	case way.From.RestoredFrom != 0 && way.From.HealthyAt.IsZero():
+		// A way back that was cut short, also while it waited. The same command
+		// again finishes it. Nobody asked for an even earlier version.
 		way.To = way.From
 	default:
 		var ok bool

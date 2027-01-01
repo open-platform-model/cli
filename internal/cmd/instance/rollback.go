@@ -43,6 +43,10 @@ values. Without a revision it is the last version that was healthy: not the one
 that runs now, and none that somebody went back from. The command names it and
 those that it passes over. 'opm instance history' shows all that there are.
 
+While a version that came back was never seen healthy, the command without a
+revision applies that one again and waits for it. It never goes further back by
+itself.
+
 An app can look healthy and still not work, for example when it listens on
 another port than before. Name the revision when you know a better one.
 
@@ -147,7 +151,8 @@ func runInstanceRollback(ctx context.Context, identifier string, number int64, c
 	}
 	if err != nil {
 		if done != nil && done.Revision != 0 {
-			output.DetailLine(fmt.Sprintf("%s is revision %d now.", rec.Name, done.Revision))
+			output.DetailLine(fmt.Sprintf("%s is revision %d now. The same command waits for it again. To go further back, name a revision of 'opm instance history %s -n %s'.",
+				rec.Name, done.Revision, rec.Name, rec.Namespace))
 		}
 		return err
 	}
