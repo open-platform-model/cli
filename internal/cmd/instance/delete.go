@@ -77,12 +77,12 @@ PersistentVolumeClaim also with --delete-data. Set it in the module or with
 
 A PersistentVolumeClaim can still go: Kubernetes deletes it when the object it
 belongs to is deleted, such as the database an operator runs. The annotation on
-the claim itself does not help there: mark the object it belongs to. The confirmation prompt names each claim that belongs directly
-to an object this command deletes, and the command that marks that object to
-stay. It names no claim that belongs to the object in another way, and none in
-another namespace when the object has no namespace. When the
-claims cannot be read, the prompt says so. With --yes and --dry-run the same
-lines are printed as warnings.
+the claim itself does not help there: mark the object it belongs to. The
+confirmation prompt names each claim that belongs directly to an object this
+command deletes, and the command that marks that object to stay. It names no
+claim that belongs to the object in another way, and none in another namespace
+when the object has no namespace. When the claims cannot be read, the prompt
+says so. With --yes and --dry-run the same lines are printed as warnings.
 
 For a controller-managed instance the claims depend on the controller: it
 deletes what the instance tracks when spec.prune is set, and leaves all of it
