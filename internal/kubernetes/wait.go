@@ -111,7 +111,9 @@ func (e *FailedError) Error() string {
 
 // WaitHealthy is Wait for HealthyPredicate that ends with a *FailedError as
 // soon as Kubernetes reports an object as failed. The error names every object
-// that had failed at that look.
+// that had failed at that look. A Deployment that is stuck from the first look
+// on is waited for: its cause may be repaired, and Kubernetes takes the report
+// back only when the app is available.
 func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time) error {
 	return waitUntil(ctx, client, objs, HealthyPredicate, modeHealthy, since, WaitPollInterval)
 }
@@ -138,9 +140,10 @@ func waitUntil(ctx context.Context, client *Client, objs []*unstructured.Unstruc
 	defer ticker.Stop()
 
 	remaining := objs
+	moving := map[*unstructured.Unstructured]bool{}
 	for {
 		var err error
-		remaining, err = pollObjects(ctx, client, remaining, predicate, mode)
+		remaining, err = pollObjects(ctx, client, remaining, predicate, mode, moving)
 		if err != nil {
 			return err
 		}
@@ -171,7 +174,9 @@ func waitUntil(ctx context.Context, client *Client, objs []*unstructured.Unstruc
 // (not served, or a failed discovery request) is returned as an error in both
 // modes: it is never read as an object that is gone. In modeHealthy, the
 // objects that have failed come back as a *FailedError once all were read.
-func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstructured, predicate ReadyPredicate, mode waitMode) ([]*unstructured.Unstructured, error) {
+// moving keeps from look to look which objects were seen without the report of
+// a stuck rollout.
+func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstructured, predicate ReadyPredicate, mode waitMode, moving map[*unstructured.Unstructured]bool) ([]*unstructured.Unstructured, error) {
 	var pending []*unstructured.Unstructured
 	var failed []FailedObject
 	for _, obj := range objs {
@@ -187,9 +192,11 @@ func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstr
 			}
 		case err != nil || !predicate(live):
 			if err == nil && mode == modeHealthy {
-				if reason, isFailed := health.Failed(live); isFailed {
+				reason, isFailed := health.Failed(live)
+				if isFailed && (reason != health.ReasonProgressDeadlineExceeded || moving[obj]) {
 					failed = append(failed, FailedObject{Object: obj, Reason: reason})
 				}
+				moving[obj] = moving[obj] || !reportsStuck(live)
 			}
 			pending = append(pending, obj)
 		}
@@ -198,6 +205,17 @@ func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstr
 		return nil, &FailedError{Failed: failed}
 	}
 	return pending, nil
+}
+
+// reportsStuck reports that live holds the report of a stuck rollout, whatever
+// generation it is about: after a change of only the replicas, Kubernetes
+// shows the old report first for the earlier and then for the new generation.
+func reportsStuck(live *unstructured.Unstructured) bool {
+	observed := live.DeepCopy()
+	if err := unstructured.SetNestedField(observed.Object, observed.GetGeneration(), "status", "observedGeneration"); err != nil {
+		return false
+	}
+	return health.ProgressDeadlineExceeded(observed)
 }
 
 func describeObjects(objs []*unstructured.Unstructured) string {
