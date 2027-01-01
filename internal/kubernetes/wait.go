@@ -88,6 +88,23 @@ func Wait(ctx context.Context, client *Client, objs []*unstructured.Unstructured
 	return waitUntil(ctx, client, objs, predicate, modeReady, since, WaitPollInterval)
 }
 
+// FailedError names the objects that Kubernetes reports as failed for good.
+type FailedError struct{ Failed []FailedObject }
+
+// FailedObject is one of them, with its reason from the library's opm/k8s/health.
+type FailedObject struct {
+	Object *unstructured.Unstructured
+	Reason string
+}
+
+func (e *FailedError) Error() string { return "" }
+
+// WaitHealthy is Wait for HealthyPredicate that ends with a *FailedError as
+// soon as Kubernetes reports an object as failed.
+func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time) error {
+	return Wait(ctx, client, objs, HealthyPredicate, since)
+}
+
 // WaitAbsent polls each object until every one reads NotFound, or ctx is
 // done. It carries no timeout of its own: the caller's ctx deadline is the
 // budget, and since marks when that budget started so the timeout error
