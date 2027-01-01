@@ -1,38 +1,208 @@
 package instance
 
 import (
-	"errors"
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
+	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/output"
+	"github.com/open-platform-model/cli/internal/workflow/handoff"
+	"github.com/open-platform-model/cli/internal/workflow/query"
 )
 
+// handoffFlags carries the flags of the handoff command.
+type handoffFlags struct {
+	to, serviceAccount string
+	timeout            time.Duration
+}
+
 // NewInstanceHandoffCmd creates the instance handoff command.
-func NewInstanceHandoffCmd(_ *config.GlobalConfig) *cobra.Command {
+func NewInstanceHandoffCmd(cfg *config.GlobalConfig) *cobra.Command {
 	var (
-		kf                            cmdutil.K8sFlags
-		namespace, to, serviceAccount string
-		timeout                       time.Duration
+		kf        cmdutil.K8sFlags
+		namespace string
+		flags     handoffFlags
 	)
 
 	c := &cobra.Command{
 		Use:   "handoff <name> --to controller|cli",
 		Short: "Move an instance between the CLI and the controller",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(*cobra.Command, []string) error {
-			return errors.New("instance handoff is not implemented")
+		Long: `Move an instance between the CLI and the controller.
+
+An instance has one owner, recorded as spec.owner of its ModuleInstance. The
+CLI applies an instance when you run a command. The controller runs in the
+cluster and applies a change of the ModuleInstance by itself. Only the owner
+changes here: no object of the instance is replaced and no pod restarts.
+
+--to controller gives the instance to the controller and returns when the
+controller has applied it. The controller works as the ServiceAccount that
+--service-account names, which must exist in the namespace of the instance and
+have the rights for its objects. Without the flag the account of the
+ModuleInstance stays, and without one there the controller uses its default
+account or its own rights. When the instance says nothing about spec.prune, it
+is set to true, so that a later delete still removes the objects as it does
+while the CLI is the owner; a false stays. From then on 'opm instance apply'
+changes the ModuleInstance, and the controller applies it.
+
+--to cli takes the instance back. The command waits until the controller has let
+go, removes the controller's finalizer and touches no object. It also works
+when no controller runs. spec.serviceAccountName and spec.prune stay, and have
+no effect while the CLI is the owner.
+
+When the command is interrupted or the controller does not answer within
+--timeout, the instance has its new owner. Run the same command again to go on
+from there.
+
+Exit codes: 0 when the instance is where it should be, also when it was there
+already; 1 when the move did not end well; 2 when it was refused and nothing
+changed; 3, 4 and 5 as listed in 'opm --help'.
+
+Examples:
+  # Give an instance to the controller
+  opm instance handoff shop -n shop --to controller --service-account shop-applier
+
+  # Take it back
+  opm instance handoff shop -n shop --to cli`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			if err := flags.check(); err != nil {
+				return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err}
+			}
+			return runInstanceHandoff(c.Context(), args[0], cfg, &kf, namespace, flags)
 		},
 	}
 
 	kf.AddTo(c)
 	c.Flags().StringVarP(&namespace, "namespace", "n", "", "Target namespace")
-	c.Flags().StringVar(&to, "to", "", "Who looks after the instance afterwards: controller or cli")
-	c.Flags().StringVar(&serviceAccount, "service-account", "", "ServiceAccount that the controller uses for this instance")
-	c.Flags().DurationVar(&timeout, "timeout", inventory.DefaultReconcileTimeout, "How long to wait for the controller")
+	c.Flags().StringVar(&flags.to, "to", "", "Who looks after the instance afterwards: controller or cli (required)")
+	c.Flags().StringVar(&flags.serviceAccount, "service-account", "",
+		"ServiceAccount that the controller uses for this instance (only with --to controller)")
+	c.Flags().DurationVar(&flags.timeout, "timeout", inventory.DefaultReconcileTimeout, "How long to wait for the controller")
 
 	return c
+}
+
+// check refuses flags that name no move.
+func (f handoffFlags) check() error {
+	switch {
+	case f.to == "":
+		return fmt.Errorf("--to is required: %s or %s", inventory.OwnerController, inventory.OwnerCLI)
+	case f.to != inventory.OwnerController && f.to != inventory.OwnerCLI:
+		return fmt.Errorf("invalid value %q for --to (valid: %s, %s)", f.to, inventory.OwnerController, inventory.OwnerCLI)
+	case f.to == inventory.OwnerCLI && f.serviceAccount != "":
+		return fmt.Errorf("--service-account goes only with --to %s", inventory.OwnerController)
+	}
+	return nil
+}
+
+func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.GlobalConfig, kf *cmdutil.K8sFlags, namespaceFlag string, flags handoffFlags) error {
+	target, err := cmdutil.ResolveInstanceTarget(ctx, identifier, cfg, kf, namespaceFlag)
+	if err != nil {
+		return err
+	}
+	cmdutil.LogResolvedKubernetesConfig(target.Namespace, target.K8sConfig.Kubeconfig.Value, target.K8sConfig.Context.Value)
+	k8sClient, err := cmdutil.NewK8sClient(target.K8sConfig, cfg.Log.Kubernetes.APIWarnings)
+	if err != nil {
+		return err
+	}
+	rec, live, _, unreadable, err := query.ResolveInventory(ctx, k8sClient, target.Selector, target.Namespace, output.InstanceLogger(target.LogName))
+	if err != nil {
+		return err
+	}
+	instanceLog := output.InstanceLogger(rec.Name)
+
+	// The first interrupt ends the wait in words, a second one the process.
+	moveCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(moveCtx, stop)
+	req := handoff.Request{
+		Client: k8sClient, Record: rec, Before: handoff.NewObjects(rec, live, unreadable),
+		ServiceAccount: flags.serviceAccount, Timeout: flags.timeout,
+		Say: func(msg string) { instanceLog.Info(msg) },
+	}
+	if flags.to == inventory.OwnerCLI {
+		done, err := handoff.ToCLI(moveCtx, req)
+		if err != nil {
+			return err
+		}
+		reportToCLI(done, instanceLog)
+		return nil
+	}
+	done, err := handoff.ToController(moveCtx, req)
+	if err != nil {
+		return err
+	}
+	reportToController(ctx, k8sClient, done, instanceLog)
+	return nil
+}
+
+func reportToCLI(done *handoff.Outcome, instanceLog *log.Logger) {
+	if done.Warning != "" {
+		instanceLog.Warn(done.Warning)
+	}
+	if done.Already {
+		output.Details(fmt.Sprintf("The CLI looks after %s already.", done.Record.Name))
+		return
+	}
+	output.Details(fmt.Sprintf("The CLI looks after %s again. This command changed no object of it.", done.Record.Name))
+}
+
+func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done *handoff.Outcome, instanceLog *log.Logger) {
+	rec := done.Record
+	for _, u := range done.Changes.Unreadable {
+		instanceLog.Warn(output.FormatResourceLine(u.Entry.Kind, u.Entry.Namespace, u.Entry.Name, output.StatusCannotCheck), "error", u.Err)
+	}
+	lead := fmt.Sprintf("The controller looks after %s now.", rec.Name)
+	if done.Already {
+		lead = fmt.Sprintf("The controller looks after %s already and has applied it.", rec.Name)
+	}
+	output.Details(strings.Join([]string{
+		lead,
+		describeChanges(done.Changes),
+		describeDelete(rec, controllerClaimsOf(rec, inventory.ReadModuleInstanceCRD(ctx, k8sClient))),
+		fmt.Sprintf("Back: opm instance handoff %s -n %s --to %s", rec.Name, rec.Namespace, inventory.OwnerCLI),
+	}, "\n"))
+}
+
+// describeChanges says what the move did to the objects.
+func describeChanges(c handoff.Changes) string {
+	count := func(n int) string {
+		if n == 0 {
+			return "none"
+		}
+		return fmt.Sprint(n)
+	}
+	objects := fmt.Sprintf("%d objects", c.Objects)
+	if c.Objects == 1 {
+		objects = "1 object"
+	}
+	text := fmt.Sprintf("%s, %s created, %s deleted, %s restarted", objects, count(c.Created), count(c.Deleted), count(c.Restarted))
+	if c.Replaced > 0 {
+		text += fmt.Sprintf(", %d replaced", c.Replaced)
+	}
+	if n := len(c.Unreadable); n > 0 {
+		text += fmt.Sprintf(", %d not checked", n)
+	}
+	return text + "."
+}
+
+// describeDelete says what a delete of the instance does while the controller
+// has it.
+func describeDelete(rec *inventory.Record, claims controllerClaims) string {
+	if !rec.Prune {
+		return "A delete of the instance leaves its objects running, because spec.prune does not say true."
+	}
+	return "A delete of the instance removes its objects" + claims.outcome() + "."
 }

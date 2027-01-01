@@ -81,11 +81,10 @@ The ServiceAccount also needs the rights for every other object that the module 
 
 ## Hand over an instance that the CLI installed
 
-The CLI never changes `spec.owner`. To give an instance to the controller, create the ServiceAccount and its rights, then change the instance yourself:
+To give an instance to the controller, create the ServiceAccount and its rights, then move the instance:
 
 ```sh
-kubectl patch moduleinstance backup-provider -n default --type merge \
-  -p '{"spec":{"owner":"controller","serviceAccountName":"backup-provider-applier","prune":true}}'
+opm instance handoff backup-provider -n default --to controller --service-account backup-provider-applier
 ```
 
 The controller then renders the module at the recorded version and values, applies all of it, and registers the provider. After this, `opm instance apply` only edits the instance, and the controller applies it.

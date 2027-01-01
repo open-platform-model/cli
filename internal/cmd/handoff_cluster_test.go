@@ -423,7 +423,7 @@ func kinds(groupVersion string, resources map[string]string) object {
 }
 
 var servedKinds = map[string]object{
-	"/api/v1":       kinds("v1", map[string]string{"configmaps": "ConfigMap", "services": "Service"}),
+	"/api/v1":       kinds("v1", map[string]string{"configmaps": "ConfigMap", "persistentvolumeclaims": "PersistentVolumeClaim", "services": "Service"}),
 	"/apis/apps/v1": kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
 }
 

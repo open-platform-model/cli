@@ -89,7 +89,7 @@ type Handover struct {
 }
 func PatchHandover(ctx context.Context, client *kubernetes.Client, rec *Record, to Handover) (*Record, error)
 func ReleaseFinalizer(ctx context.Context, client *kubernetes.Client, rec *Record) error
-func AwaitLetGo(ctx context.Context, client *kubernetes.Client, read func(context.Context) (*Record, error), timeout time.Duration) (LetGo, error)
+func AwaitLetGo(ctx context.Context, client *kubernetes.Client, rec *Record, timeout time.Duration, waiting func()) (last *Record, warning string, err error)
 ```
 
 ```text

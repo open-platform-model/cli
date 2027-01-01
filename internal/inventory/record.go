@@ -69,6 +69,9 @@ type Record struct {
 	// so a controller-owned delete can report what will actually happen.
 	Prune bool
 
+	// SpecPrune is the CR's spec.prune, nil when it is not set.
+	SpecPrune *bool
+
 	// DataPolicy is the CR's spec.dataPolicy as it is written, empty when the
 	// field is absent. The controller reads it to decide whether a prune or a
 	// deletion removes PersistentVolumeClaims: only "Delete" removes them. The
@@ -82,6 +85,10 @@ type Record struct {
 	// PreviousInstanceUUID is the CR's status.previousInstanceUUID: the
 	// identity before InstanceUUID, while objects may still carry it.
 	PreviousInstanceUUID string
+
+	// ServiceAccountName is the CR's spec.serviceAccountName: the account as
+	// which the controller applies the instance.
+	ServiceAccountName string
 
 	// Inventory is the CR's status.inventory block.
 	Inventory Inventory

@@ -84,6 +84,7 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance status` | Show resource status for a deployed instance |
 | `instance tree` | Show instance resource hierarchy |
 | `instance delete` | Delete instance resources from a cluster (for a CLI-managed instance, PersistentVolumeClaims are kept unless `--delete-data`; `--wait` returns only when the deleted resources are gone) |
+| `instance handoff` | Move an instance between the CLI and the controller (`--to controller` or `--to cli`) |
 | `instance list` | List deployed instances |
 | `instance events` | Show events for an instance |
 
@@ -104,9 +105,12 @@ names the resources still pending.
 
 **Controller-managed** (`spec.owner: controller`): the controller reconciles the
 instance, and the CLI edits its spec rather than the cluster. A
-controller-managed instance is one created outside the CLI — kubectl, GitOps,
-the controller's own manifests. The CLI offers no command that moves an instance
-between the two.
+controller-managed instance is one created outside the CLI (kubectl, GitOps,
+the controller's own manifests) or one that `opm instance handoff` moved.
+
+`opm instance handoff <name> --to controller` gives a running instance to the
+controller, and `--to cli` takes it back. Neither replaces an object or restarts
+a pod. No other command changes the owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
@@ -114,9 +118,10 @@ between the two.
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune` — see below. |
 
 > **`spec.prune` decides whether a controller-owned delete removes anything.**
-> The field has no default and the CLI does not write it, so for a
-> CLI-created instance the controller removes the `ModuleInstance` and
-> deliberately **leaves the workloads running**. `opm instance delete` reports
+> The field has no default. `opm instance handoff --to controller` sets it to
+> `true` when the instance does not have it, and no other command writes it.
+> Without it the controller removes the `ModuleInstance` and deliberately
+> **leaves the workloads running**. `opm instance delete` reports
 > which of the two happened rather than assuming. To have the controller remove
 > workloads on delete, set it first:
 >
