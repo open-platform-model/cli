@@ -2,7 +2,7 @@
 
 ### Requirement: An apply checks whether the record alone can build the version
 
-Before the first write of an apply of files that adds a revision, gives the newest one other objects, or finds it unchecked, the CLI SHALL build the instance from what its revision holds alone. It SHALL write into the revision: `Exact` when the render digest is the same, `PackageFields` and the names of at most 20 fields when it is not, and `LocalModule` when the module came from a folder or the registry does not hold it. When it cannot tell, it SHALL write neither. A name SHALL be the object and the path of the field, and SHALL NOT hold a value. A version that `opm instance rollback` applies SHALL be `Exact`.
+Before the first write of an apply of files that adds a revision, gives the newest one other objects, or finds it unchecked, the CLI SHALL build the instance from what its revision holds alone, and SHALL write the result into the revision. When it cannot tell, it SHALL write none. A version that `opm instance rollback` applies SHALL be `Exact`.
 
 #### Scenario: Only values
 
@@ -48,6 +48,15 @@ Before the first write of an apply of files that adds a revision, gives the newe
 
 - **WHEN** the limit of the instance is 0, or with `--dry-run`, or for the controller's own instance
 - **THEN** there is no second build for this
+
+### Requirement: The result says what is missing
+
+The result SHALL be `Exact` when the render digest of the second build is the same, `PackageFields` with the names of at most 20 fields when it is not, and `LocalModule` when the module came from a folder or the registry does not hold it. A name SHALL be the object and the path of the field, and SHALL NOT hold a value.
+
+#### Scenario: More fields than fit
+
+- **WHEN** the files set 25 fields beside the values, and one of them is a keep mark
+- **THEN** the revision names 20 of them, and the mark is the first
 
 ### Requirement: An apply says when the version cannot come back
 
