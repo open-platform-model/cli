@@ -248,6 +248,52 @@ func TestDeleteProvider_AClaimOfAnotherOwnerStays(t *testing.T) {
 	}
 }
 
+// A marked registration is kept like any other object, also when the mark comes
+// while the question waits, and the dry run says what the delete does.
+func TestDeleteProvider_AMarkedClaimStays(t *testing.T) {
+	marked := func() *unstructured.Unstructured {
+		claim := providerClaim()
+		claim.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: "true"})
+		return claim
+	}
+	kept := output.FormatResourceLine(inventory.KindTransformerRegistration, "", "apps.demo", output.StatusKept)
+
+	t.Run("dry run", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{DryRun: true}, nil, marked())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.NotContains(t, out, "would delete TransformerRegistration")
+		assert.Empty(t, writes)
+	})
+	t.Run("marked before", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{ForceProvider: true}, nil, marked())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.Contains(t, out, "kubectl delete transformerregistration apps.demo")
+		assert.NotContains(t, writes, "delete transformerregistrations")
+		assert.NotContains(t, writes, "patch transformerregistrations")
+		assert.Contains(t, writes, "delete configmaps")
+	})
+	t.Run("marked during the question", func(t *testing.T) {
+		out, writes, err := providerDelete(t, inventory.OwnerCLI, deleteFlags{}, func(c *kubernetes.Client) {
+			reads := 0
+			c.Dynamic.(*fakedynamic.FakeDynamicClient).PrependReactor("get", "transformerregistrations",
+				func(k8stesting.Action) (bool, runtime.Object, error) {
+					if reads++; reads == 1 {
+						return true, providerClaim(), nil
+					}
+					return true, marked(), nil
+				})
+		}, providerClaim())
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, kept)
+		assert.NotContains(t, writes, "delete transformerregistrations")
+	})
+}
+
 // Only a denied write of a claim nothing records is a warning; any other
 // failure stops before the software is deleted.
 func TestDeleteProvider_AFailedClaimDeleteStopsTheDelete(t *testing.T) {
