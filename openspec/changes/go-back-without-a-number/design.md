@@ -25,7 +25,7 @@ Until that apply, `history` and `rollback` count the running version as the next
 
 ### The same command again after an interrupt
 
-**Decision**: when the newest version is a way back whose apply did not finish, the command without a number finishes that one. **Rationale**: else the second try would pass it over, because it runs now, and go one version further back.
+**Decision**: when the newest version is a way back that was never seen healthy, the command without a number applies that one again and waits. **Rationale**: else the second try would pass it over, because it runs now, and go one version further back. The record cannot tell an interrupt during the wait from a version that does not work, and an app with a database is at more risk with each step. Whoever wants to go further names a revision.
 
 ### No healthy version
 
