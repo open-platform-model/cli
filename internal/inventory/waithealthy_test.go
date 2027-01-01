@@ -978,3 +978,37 @@ func TestWaitForHealthy_ALastLookThatIsRefusedChangesNothing(t *testing.T) {
 		})
 	}
 }
+
+// The controller does nothing with a suspended instance and answers no
+// request, so the first report of it ends the wait.
+func TestWaitForHealthy_ASuspendedInstanceEndsItAtOnce(t *testing.T) {
+	suspended := ready(ConditionFalse, "Suspended")
+	t.Run("unchanged spec", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *instanceSim) {
+			s.report(append([]Condition{suspended}, healthy(ConditionTrue, "RolledOut", "all of it"))...)
+
+			took, err := s.wait(t.Context(), true, 5*time.Minute)
+
+			assert.Contains(t, requireUnhealthy(t, err, WaitSuspended).Message, "suspended")
+			assert.Empty(t, s.requests, "nobody answers a request")
+			assert.Zero(t, took)
+		})
+	})
+	t.Run("changed spec", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *instanceSim) {
+			s.report(about(writtenGeneration-1, ready(ConditionFalse, "Suspended")))
+			s.onLook = func(look int) error {
+				if look == 3 {
+					s.report(suspended)
+				}
+				return nil
+			}
+
+			took, err := s.wait(t.Context(), false, 5*time.Minute)
+
+			requireUnhealthy(t, err, WaitSuspended)
+			assert.Equal(t, 3, s.looks, "the report about the version before does not count")
+			assert.Less(t, took, 10*time.Second)
+		})
+	})
+}

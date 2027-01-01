@@ -20,7 +20,15 @@ Both waits exist: `kubernetes.Wait` polls the objects of an instance of the CLI,
 
 For an instance of the CLI, one look is enough, because the object shows whose generation the report is about. After a change of only the replicas, Kubernetes shows the old report first for the earlier and then for the new generation, before it takes it back. So the report counts as present whatever generation it is about.
 
-For an instance of the controller, only `Healthy` is there. The controller can judge before Kubernetes observed the change and report `NotRolledOut`, and report the old failure at its next look, some 10 seconds later. So the absence has to last 20 seconds. With a progress deadline below that, such a wait goes on until its time is over; the default deadline is 10 minutes.
+For an instance of the controller, only `Healthy` is there. The controller can judge before Kubernetes observed the change and report `NotRolledOut`, and report the old failure at its next look, some 10 seconds later. So the absence has to last 20 seconds. A rollout that moves on for less than that before it is stuck again is waited for until the time is over; the default deadline is 10 minutes.
+
+### All objects are judged at one look
+
+**Decision**: each look of the health wait reads every object, except a Job that it saw complete, and then the `ModuleInstance`. The wait ends well when all are healthy and the record still holds the digest of this render.
+**Rationale**: an object that was healthy can crash while a slower one starts. And after an apply of somebody else, the objects are those of another version.
+**Else**: reading the healthy ones once more at the end. That is less to read, and it sees a failure later. The client has no limit on its requests, so the reads cost little.
+
+The record is read after the objects. A look between the last write of another apply and its record can still take the objects of that apply for its own; that gap is short, and a new rollout is not healthy within it.
 
 ### The failure check belongs to the health wait alone
 

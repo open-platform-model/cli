@@ -11,7 +11,7 @@ weight: 34
 opm instance apply ./shop --wait --timeout 10m
 ```
 
-The command exits 0 only when every object of the version that you applied is healthy: the rollout of a workload is finished, a task has completed, a claim is bound. Else it exits with an error that names the objects. The change stays in the cluster in both cases.
+The command exits 0 only when every object of the version that you applied is healthy at the same moment: the rollout of a workload is finished, a task has completed, a claim is bound. A workload without a readiness probe counts as ready as soon as its container runs, so give it a probe when the app needs time to start. Else it exits with an error that names the objects. The change stays in the cluster in both cases.
 
 `--wait` works the same for an instance that `opm` manages and for one that the controller manages. `--timeout` bounds the wait, and the default is `5m0s`. Without `--wait`, nothing in the command looks at the health of the app.
 
@@ -28,11 +28,19 @@ The wait ends at the first look that shows one of these two failures, because mo
 instance "shop" was applied but is not healthy: Job/shop-migrate in shop has failed (JobFailed)
 The resources are in place. Inspect them with:
   opm instance status shop -n shop
+A failed task that did not change does not run again at the next apply. Repair the cause, delete the task and apply again. This deletes the task and its pods, and no data of the app:
+  kubectl delete job shop-migrate -n shop
 ```
 
-A rollout that was stuck already before the apply does not end the wait. You may have repaired the cause, such as a missing `Secret` or a full quota, and Kubernetes takes its report back only when the app is available. So the command waits until the app is healthy or the time is over. When the rollout moves on and gets stuck again, the wait ends. For an instance of the controller, a rollout with a `progressDeadlineSeconds` below 20 never ends it early.
+An apply leaves a failed task as it is, so a second apply of the same version fails at once at the same task. Delete the task first, with the command of the message. For an instance of the controller, the message leaves the name of the task open, and the line above it names the task.
 
-The wait also ends early when an object is deleted while the command waits, or when the controller reports that it could not apply the version.
+A rollout that was stuck already before the apply does not end the wait. You may have repaired the cause, such as a missing `Secret` or a full quota, and Kubernetes takes its report back only when the app is available. So the command waits until the app is healthy or the time is over. When the rollout moves on and gets stuck again, the wait ends. For an instance of the controller, it has to move on for 20 seconds first. With a `progressDeadlineSeconds` below that, the command can wait until the time is over.
+
+The wait also ends early, with exit code 1, when it can no longer tell how your version does:
+
+- Somebody applies another version, or deletes the instance, while the command waits.
+- Somebody deletes an object of an instance that `opm` manages.
+- The controller reports that it could not apply the version, or that the instance is suspended. The message says how to let a suspended one go on.
 
 A slow or unsteady start does not end the wait. A container that crashes, or an image that cannot be pulled, counts as not ready yet, because both can still come right. So choose a `--timeout` that is long enough for a slow start and short enough for your script.
 
@@ -52,7 +60,7 @@ The change is written and the controller goes on with it. Look at it with:
 Then:
 
 1. Run `opm instance status` as the message says, and `opm instance events`, to see what the objects wait for.
-2. Repair the cause and apply again, or apply the version before.
+2. Repair the cause and apply again, or apply the version before. A failed task has to be deleted first, see above.
 
 ## Instances that the controller manages
 
