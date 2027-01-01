@@ -58,15 +58,16 @@ const transitionAttempts = 3
 // applied before the instance came back to the CLI, removes the Secret keys
 // the module dropped, and hands the replica count over before the apply stops
 // rendering it. A dry run changes nothing and only says what would be removed.
-// changed reports a write; notes are lines for the user. An error means that
-// the object must not be applied.
-func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured, dryRun bool) (changed bool, notes []string, err error) {
+// current is the live object as it was last read: another writer may have
+// changed it since live. changed reports a write; notes are lines for the user.
+// An error means that the object must not be applied.
+func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured, dryRun bool) (current *unstructured.Unstructured, changed bool, notes []string, err error) {
 	if dryRun {
 		notes = removedKeyNotes(RemovedSecretKeys(live, rendered), true)
 		for _, field := range takenOverRemovals(live, rendered, nil) {
 			notes = append(notes, "would remove "+field+", which the controller applied")
 		}
-		return len(notes) > 0, notes, nil
+		return live, len(notes) > 0, notes, nil
 	}
 	for attempt := 1; ; attempt++ {
 		var did bool
@@ -75,11 +76,11 @@ func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rende
 		changed = changed || did
 		notes = append(notes, note...)
 		if err == nil || !apierrors.IsConflict(err) || attempt == transitionAttempts {
-			return changed, notes, err
+			return live, changed, notes, err
 		}
 		live, err = resources.Get(ctx, rendered.GetName(), metav1.GetOptions{})
 		if err != nil {
-			return changed, notes, fmt.Errorf("reading the live object again: %w", err)
+			return live, changed, notes, fmt.Errorf("reading the live object again: %w", err)
 		}
 	}
 }

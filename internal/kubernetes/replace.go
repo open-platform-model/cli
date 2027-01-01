@@ -36,7 +36,8 @@ func IsJob(obj *unstructured.Unstructured) bool {
 // JudgeReplacement reads the live Job of rendered and says whether the
 // instance, known by identities (the current one first), may replace it. An
 // object that any instance has taken in with the adopt annotation is never
-// deleted, and neither is one the delete verdict leaves in place.
+// deleted, and neither is one that is not the instance's own. The keep
+// annotation does not hold a finished task: it holds nothing but its log.
 func JudgeReplacement(ctx context.Context, client *Client, rendered *unstructured.Unstructured, identities ...string) (Replaceable, *unstructured.Unstructured, error) {
 	if !IsJob(rendered) {
 		return ReplaceNever, nil, nil
@@ -65,7 +66,7 @@ func JudgeReplacement(ctx context.Context, client *Client, rendered *unstructure
 		InstanceUUID: owner,
 	})
 	switch {
-	case !verdict.Proceed():
+	case !verdict.Owned():
 		return ReplaceNever, live, nil
 	case !finished(live):
 		return ReplaceRunning, live, nil

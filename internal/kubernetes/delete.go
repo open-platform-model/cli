@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -103,6 +104,18 @@ type DeleteResult struct {
 	// errors, and reported apart from LeftBehind.
 	Kept []LeftBehindResource
 
+	// Marked lists the instance's own resources that their opmodel.dev/keep
+	// annotation holds, a marked PersistentVolumeClaim among them, with and
+	// without DeleteOptions.DeleteData. A resource is in one group only, and
+	// a marked one is neither left behind nor an error.
+	Marked []LeftBehindResource
+
+	// WithOwner lists the PersistentVolumeClaims that this delete does not
+	// delete itself, and that Kubernetes deletes because their last owner is
+	// deleted. They are in no other group. Reason names that owner.
+	WithOwner []LeftBehindResource
+	withOwner []DeletedObject
+
 	// Errors contains per-resource errors (non-fatal).
 	Errors []resourceError
 
@@ -126,6 +139,9 @@ type LeftBehindResource struct {
 	Namespace string
 	Name      string
 	Reason    string
+	// Resource is the name kubectl knows the kind by, with its API group. It
+	// is set in DeleteResult.Marked only.
+	Resource string
 }
 
 // KeptClaimReason is the reason of every entry in DeleteResult.Kept.
@@ -192,8 +208,12 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 		for _, res := range resources {
 			if IsDataClaim(res.GroupVersionKind().Group, res.GetKind()) {
 				reason := KeptClaimReason
-				if releasedByUser(res) {
+				switch {
+				case releasedByUser(res):
 					reason = releasedClaim(k8sinventory.NewEntry(res))
+				case JudgeLive(res, opts.InstanceUUID, opts.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep:
+					result.Marked = append(result.Marked, markedResource(ctx, client, k8sinventory.NewEntry(res)))
+					continue
 				}
 				result.Kept = append(result.Kept, LeftBehindResource{Kind: res.GetKind(), Namespace: res.GetNamespace(), Name: res.GetName(), Reason: reason})
 			}
@@ -216,6 +236,10 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 			if _, reported := unreadable[entryObject(step.Entry)]; reported {
 				return
 			}
+			if step.Outcome.Skip == ownership.SkipMarkedKeep {
+				result.Marked = append(result.Marked, markedResource(ctx, client, step.Entry))
+				return
+			}
 			recordStep(result, step, opts.DryRun, instanceLog)
 		},
 	})
@@ -223,20 +247,67 @@ func Delete(ctx context.Context, client *Client, opts DeleteOptions) (*DeleteRes
 	if err != nil {
 		return nil, err
 	}
+	result.splitOwned(opts)
 
 	// The ModuleInstance CR is deleted last by the caller (after this returns),
 	// so the inventory record is only removed once the instance is fully torn down.
 	return result, nil
 }
 
+// splitOwned moves the claims that go with a deleted owner out of Kept and
+// Marked. It asks what the run did, not what was planned: an object can be
+// marked in between. After an error every claim stays where it is, because the
+// run is not over.
+func (result *DeleteResult) splitOwned(opts DeleteOptions) {
+	if len(result.Errors) > 0 {
+		return
+	}
+	deleted := map[ownership.Object]bool{}
+	for _, obj := range DeletedObjects(result.Run) {
+		deleted[entryObject(obj.Entry)] = true
+	}
+	var going, staying []*unstructured.Unstructured
+	for _, obj := range opts.InventoryLive {
+		if deleted[entryObject(k8sinventory.NewEntry(obj))] {
+			going = append(going, obj)
+		} else {
+			staying = append(staying, obj)
+		}
+	}
+	owned := map[string]string{}
+	for _, obj := range staying {
+		if !IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) {
+			continue
+		}
+		if claim, goes := goesAlong(obj, going, staying); goes && len(claim.AlsoOwnedBy) == 0 {
+			owner := claim.Owners[0]
+			owned[claim.Namespace+"/"+claim.Name] = fmt.Sprintf("belongs to %s/%s, which is deleted", owner.GetKind(), owner.GetName())
+			result.withOwner = append(result.withOwner, DeletedObject{Entry: k8sinventory.NewEntry(obj), UID: obj.GetUID()})
+		}
+	}
+	move := func(from []LeftBehindResource) []LeftBehindResource {
+		return slices.DeleteFunc(from, func(r LeftBehindResource) bool {
+			reason, goes := owned[r.Namespace+"/"+r.Name]
+			if !goes || r.Kind != KindPersistentVolumeClaim {
+				return false
+			}
+			r.Reason = reason
+			result.WithOwner = append(result.WithOwner, r)
+			return true
+		})
+	}
+	result.Kept, result.Marked = move(result.Kept), move(result.Marked)
+}
+
 // WaitUntilGone waits, for at most timeout from now, until the objects whose
-// delete the run of result sent and the API server accepted are gone
+// delete the run of result sent and the API server accepted, and the claims
+// that go with them, are gone
 // (WaitDeleted), and records in result.Terminating the ones that are not.
 // Kept claims, objects left behind and objects that were already gone are not
 // waited for. Only a canceled context is an error. It is for the result of a
 // real run: a dry run sent no delete.
 func (result *DeleteResult) WaitUntilGone(ctx context.Context, client *Client, timeout time.Duration, instanceLog *log.Logger) error {
-	deleted := DeletedObjects(result.Run)
+	deleted := append(DeletedObjects(result.Run), result.withOwner...)
 	if len(deleted) == 0 {
 		return nil
 	}

@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.8.0](https://github.com/open-platform-model/cli/compare/v1.7.0...v1.8.0) (2027-01-01)
+
+
+### Features
+
+* **instance:** name the namespace annotations and follow what the controller decides (v1) ([#585](https://github.com/open-platform-model/cli/issues/585)) ([2a214ad](https://github.com/open-platform-model/cli/commit/2a214ad356e0ce27fcffa826156acf1195134fbe))
+
+## [1.7.0](https://github.com/open-platform-model/cli/compare/v1.6.1...v1.7.0) (2027-01-01)
+
+
+### Features
+
+* **instance:** keep objects that are marked with opmodel.dev/keep ([#583](https://github.com/open-platform-model/cli/issues/583)) ([95906fc](https://github.com/open-platform-model/cli/commit/95906fcce6fbeb26ac9d3556d13ffaf17c59342a))
+
+## [1.6.1](https://github.com/open-platform-model/cli/compare/v1.6.0...v1.6.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **controller:** install the controller 1.6.1 ([#588](https://github.com/open-platform-model/cli/issues/588)) ([a0514ef](https://github.com/open-platform-model/cli/commit/a0514efbd4b91f3261c0321664046c91b98321ab))
+* **kubernetes:** take back a list entry that makes the apply fail ([#575](https://github.com/open-platform-model/cli/issues/575)) ([a5b7ad6](https://github.com/open-platform-model/cli/commit/a5b7ad624c63bee2d08a30e86c83fcd358071e59))
+
 ## [1.6.0](https://github.com/open-platform-model/cli/compare/v1.5.0...v1.6.0) (2026-12-26)
 
 

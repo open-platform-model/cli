@@ -50,12 +50,13 @@ func SplitDataClaims(stale []k8sinventory.Entry) (prunable, claims []k8sinventor
 
 // ClaimsInCluster returns the claims prune keeps that are still, or may still
 // be, in the cluster, and apart from them those the user took the instance
-// label off, both in input order. The latter are no longer the instance's: the
-// caller says so and records none of them. A claim whose read answers NotFound
+// label off and those that are marked to stay, all in input order. A released
+// claim is no longer the instance's, and a marked one is let go: the caller says
+// so and records none of them. A claim whose read answers NotFound
 // is dropped: nothing is left to keep, so the caller neither reports it nor
 // records it, as a prune treats an object that is already gone. Any other
 // read error keeps the claim, since it may still hold data.
-func ClaimsInCluster(ctx context.Context, client *kubernetes.Client, claims []k8sinventory.Entry) (present, released []k8sinventory.Entry) {
+func ClaimsInCluster(ctx context.Context, client *kubernetes.Client, claims []k8sinventory.Entry) (present, released, marked []k8sinventory.Entry) {
 	for _, e := range claims {
 		live, err := getEntry(ctx, client, e)
 		switch {
@@ -63,11 +64,13 @@ func ClaimsInCluster(ctx context.Context, client *kubernetes.Client, claims []k8
 			output.Debug("stale claim already gone", "namespace", e.Namespace, "name", e.Name)
 		case err == nil && disks.Released(live.GetLabels()):
 			released = append(released, e)
+		case err == nil && ownership.MarkedKeep(live.GetAnnotations()):
+			marked = append(marked, e)
 		default:
 			present = append(present, e)
 		}
 	}
-	return present, released
+	return present, released, marked
 }
 
 // PruneError reports the stale resources a prune could not delete. The
@@ -94,9 +97,10 @@ func (e *PruneError) Unwrap() []error {
 
 // LeftBehind is a stale entry the prune did not delete because the library's
 // delete verdict skipped it: its live object is not OPM-managed, belongs to
-// another instance, or is adopted by another instance. Skip is the verdict's
+// another instance, is adopted by another instance, or is the instance's own
+// and marked to stay (ownership.SkipMarkedKeep). Skip is the verdict's
 // reason and Reason the library's message for it. The object is not the
-// instance's to track, so a caller that records an inventory after the prune
+// instance's to track, or no longer, so a caller that records an inventory after the prune
 // leaves the entry out.
 type LeftBehind struct {
 	Entry  k8sinventory.Entry
