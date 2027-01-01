@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -44,6 +45,10 @@ type managedInstance struct {
 	written   func()
 	onLook    func(look int) error
 	onRequest func() error
+
+	// namespace is the annotations of the namespace, nil when they cannot be
+	// read.
+	namespace map[string]string
 
 	// rendered are the objects of the version.
 	rendered []*unstructured.Unstructured
@@ -159,6 +164,14 @@ func (m *managedInstance) apply(opts Options) (stdout, logged string, err error)
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), controller)
 	dyn.PrependReactor("*", "moduleinstances", m.react)
+	dyn.PrependReactor("get", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if m.namespace == nil {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, "demo", errors.New("no right"))
+		}
+		ns := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "demo"}}}
+		ns.SetAnnotations(m.namespace)
+		return true, ns, nil
+	})
 
 	logs := captureLog(m.t)
 	req := controllerOwnedRequest(guardedResult())
@@ -534,9 +547,9 @@ func TestThinEditor_SaysHowAFailedTaskRunsAgain(t *testing.T) {
 	}
 }
 
-// What suspends it may be something else than its own spec, so the message of
-// the controller stands there and no command that would not help.
-func TestThinEditor_SuspendedByAnotherCause(t *testing.T) {
+// The namespace may be what suspends it, and cannot be read here, so the
+// message of the controller stands there and no command that would not help.
+func TestThinEditor_SuspendedByAnUnknownCause(t *testing.T) {
 	withItsOwnClock(t, func(t *testing.T) {
 		m := newManagedInstance(t)
 		m.written = func() { m.report("False", "Suspended", "Unknown", "") }
@@ -547,7 +560,69 @@ func TestThinEditor_SuspendedByAnotherCause(t *testing.T) {
 		assert.Contains(t, err.Error(), "as it went")
 		assert.Contains(t, err.Error(), "opm instance status hello -n demo")
 		assert.NotContains(t, err.Error(), "kubectl patch")
+		assert.NotContains(t, err.Error(), "kubectl annotate")
 	})
+}
+
+// A suspended app ends the wait with the command that lets the controller go
+// on, also when its namespace was suspended while the command waited.
+func TestThinEditor_SaysHowASuspendedAppGoesOn(t *testing.T) {
+	const (
+		annotate = "kubectl annotate namespace demo opmodel.dev/suspend-"
+		patch    = `kubectl patch moduleinstance hello -n demo --type=merge -p '{"spec":{"suspend":false}}'`
+	)
+	for name, tc := range map[string]struct {
+		spec      bool
+		namespace map[string]string
+		want, not []string
+	}{
+		"by its namespace": {false, suspended(), []string{annotate, "all apps of the namespace"}, []string{patch}},
+		"by its spec":      {true, map[string]string{}, []string{patch}, []string{annotate}},
+		"by both":          {true, suspended(), []string{annotate, patch}, nil},
+	} {
+		for _, meanwhile := range []bool{false, true} {
+			for _, wait := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, meanwhile %t, wait %t", name, meanwhile, wait), func(t *testing.T) {
+					withItsOwnClock(t, func(t *testing.T) {
+						m := newManagedInstance(t)
+						m.namespace = map[string]string{}
+						suspend := func() {
+							m.namespace = tc.namespace
+							require.NoError(t, unstructured.SetNestedField(m.obj.Object, tc.spec, "spec", "suspend"))
+							m.report("False", "Suspended", "Unknown", "")
+						}
+						m.written = suspend
+						if meanwhile {
+							m.written = func() { m.report("Unknown", "Progressing", "Unknown", "") }
+							if wait {
+								m.written = m.unhealthy
+							}
+							m.onLook = func(look int) error {
+								if look == 3 {
+									suspend()
+								}
+								return nil
+							}
+						}
+						start := time.Now()
+
+						_, _, err := m.apply(Options{Wait: wait, Timeout: time.Minute})
+
+						requireExitCode(t, err, opmexit.ExitGeneralError)
+						assert.Less(t, time.Since(start), 10*time.Second)
+						assert.Contains(t, err.Error(), "as it went", "the message of the controller")
+						assert.NotContains(t, err.Error(), "will retry")
+						for _, want := range tc.want {
+							assert.Contains(t, err.Error(), want)
+						}
+						for _, not := range tc.not {
+							assert.NotContains(t, err.Error(), not)
+						}
+					})
+				})
+			}
+		}
+	}
 }
 
 // A controller that is still at work has not failed, with and without --wait.

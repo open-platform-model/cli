@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -21,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
@@ -58,6 +61,10 @@ type instanceSim struct {
 	onRequest func(request int) error
 
 	said []string
+
+	// namespace is the annotations of the namespace, nil when they cannot be
+	// read.
+	namespace map[string]string
 }
 
 // newInstanceSim holds an instance whose spec was written as
@@ -87,6 +94,9 @@ func newInstanceSim(t *testing.T) *instanceSim {
 
 func (s *instanceSim) react(action k8stesting.Action) (bool, runtime.Object, error) {
 	gone := apierrors.NewNotFound(ModuleInstanceGVR.GroupResource(), "shop")
+	if action.GetResource() == namespaceGVR {
+		return s.readNamespace(action)
+	}
 	if action.GetResource() != ModuleInstanceGVR {
 		s.t.Errorf("the wait touches more than the instance: %s %s", action.GetVerb(), action.GetResource().Resource)
 		return true, nil, gone
@@ -127,6 +137,19 @@ func (s *instanceSim) react(action k8stesting.Action) (bool, runtime.Object, err
 		s.t.Errorf("unexpected request: %s %s", action.GetVerb(), action.GetResource().Resource)
 		return true, nil, gone
 	}
+}
+
+// readNamespace answers the read of the namespace, which only a suspended
+// instance leads to.
+func (s *instanceSim) readNamespace(action k8stesting.Action) (bool, runtime.Object, error) {
+	assert.Equal(s.t, "get", action.GetVerb())
+	assert.True(s.t, suspendedFor(recordFromUnstructured(s.obj), writtenGeneration), "the namespace is read without need")
+	if s.namespace == nil {
+		return true, nil, apierrors.NewForbidden(namespaceGVR.GroupResource(), "shop", errors.New("no right"))
+	}
+	ns := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "shop"}}}
+	ns.SetAnnotations(s.namespace)
+	return true, ns, nil
 }
 
 // requestedValue is the value that a request to look again sets. Such a
@@ -1011,4 +1034,105 @@ func TestWaitForHealthy_ASuspendedInstanceEndsItAtOnce(t *testing.T) {
 			assert.Less(t, took, 10*time.Second)
 		})
 	})
+}
+
+// What suspends the instance decides which command helps. A namespace that
+// cannot be read is not named.
+func TestWaitForHealthy_SaysWhatSuspendsTheInstance(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spec                bool
+		namespace           map[string]string
+		bySpec, byNamespace bool
+	}{
+		"its spec":                     {spec: true, namespace: map[string]string{}, bySpec: true},
+		"its namespace":                {namespace: map[string]string{opmlabels.AnnotationSuspend: "true"}, byNamespace: true},
+		"a value that is not allowed":  {namespace: map[string]string{opmlabels.AnnotationSuspend: "yes"}, byNamespace: true},
+		"both":                         {spec: true, namespace: map[string]string{opmlabels.AnnotationSuspend: "true"}, bySpec: true, byNamespace: true},
+		"a namespace that is not read": {},
+		"its spec, and it is not read": {spec: true, bySpec: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				s.report(ready(ConditionFalse, "Suspended"))
+				s.namespace = tc.namespace
+				require.NoError(t, unstructured.SetNestedField(s.obj.Object, tc.spec, "spec", "suspend"))
+
+				took, err := s.wait(t.Context(), false, time.Minute)
+
+				unhealthy := requireUnhealthy(t, err, WaitSuspended)
+				assert.Equal(t, tc.bySpec, unhealthy.SuspendedBySpec)
+				assert.Equal(t, tc.byNamespace, unhealthy.SuspendedByNamespace)
+				assert.Contains(t, unhealthy.Message, "ready says Suspended")
+				assert.Zero(t, took)
+			})
+		})
+	}
+}
+
+// The annotation is gone and the controller has not looked since: its report
+// still says suspended, for the same generation.
+func TestWaitForHealthy_AnOldReportOfASuspendedNamespaceIsWaitedOut(t *testing.T) {
+	for _, unchanged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("unchanged %t", unchanged), func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				s.namespace = map[string]string{}
+				s.report(ready(ConditionFalse, "Suspended"))
+				s.onLook = func(look int) error {
+					if look == 4 {
+						s.answer(rolledOut()...)
+					}
+					return nil
+				}
+
+				_, err := s.wait(t.Context(), unchanged, time.Minute)
+
+				require.NoError(t, err)
+				assert.Equal(t, 4, s.looks)
+				assert.Len(t, s.requests, map[bool]int{false: 0, true: 1}[unchanged])
+			})
+		})
+	}
+	t.Run("the controller never looks", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *instanceSim) {
+			s.namespace = map[string]string{}
+			s.report(ready(ConditionFalse, "Suspended"))
+
+			took, err := s.wait(t.Context(), false, time.Minute)
+
+			assert.Contains(t, requireUnhealthy(t, err, WaitTimedOut).Message, "Suspended")
+			assert.Equal(t, time.Minute, took)
+		})
+	})
+}
+
+// The same for the wait without --wait.
+func TestWaitForReconcile_AnOldReportOfASuspendedNamespaceIsWaitedOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		namespace map[string]string
+		looks     int
+	}{
+		"the annotation is gone":    {map[string]string{}, 3},
+		"the annotation stands":     {map[string]string{opmlabels.AnnotationSuspend: "true"}, 1},
+		"the namespace is not read": {nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				s.namespace = tc.namespace
+				s.report(ready(ConditionFalse, "Suspended"))
+				s.onLook = func(look int) error {
+					if look == 3 {
+						s.report(rolledOut()...)
+					}
+					return nil
+				}
+
+				outcome, err := WaitForReconcile(t.Context(), s.client, "shop", "shop", writtenGeneration, time.Minute)
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.looks, s.looks)
+				assert.Equal(t, tc.looks == 3, outcome.Reconciled())
+				assert.Equal(t, tc.looks != 3, outcome.Suspended())
+			})
+		})
+	}
 }

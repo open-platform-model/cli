@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/library/opm/k8s/health"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -142,6 +143,21 @@ func runRenderedTasksAgain(req Request) string {
 	})
 }
 
+// resumeCommands lets the controller go on with a suspended instance. It is
+// empty when nothing that suspends it is known.
+func resumeCommands(bySpec, byNamespace bool, name, namespace string) string {
+	var ways []string
+	if byNamespace {
+		ways = append(ways, fmt.Sprintf("Let the controller go on with all apps of the namespace with:\n"+
+			"  kubectl annotate namespace %s %s-", namespace, opmlabels.AnnotationSuspend))
+	}
+	if bySpec {
+		ways = append(ways, fmt.Sprintf("Let the controller go on with it with:\n"+
+			"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"suspend\":false}}'", name, namespace))
+	}
+	return strings.Join(ways, "\nIt is suspended by its own spec too. ")
+}
+
 // waitForControllerHealth blocks until the controller reports the instance
 // healthy for the spec of generation, which is written when it runs.
 // unchanged says that the write left the spec as it was. A signal ends the
@@ -187,9 +203,8 @@ func waitForControllerHealth(ctx context.Context, req Request, generation int64,
 	case inventory.WaitSuspended:
 		verdict = "its health is not known"
 		next = "The change is written. " + look
-		if unhealthy.SuspendedBySpec {
-			next = fmt.Sprintf("The change is written. Let the controller go on with it with:\n"+
-				"  kubectl patch moduleinstance %s -n %s --type=merge -p '{\"spec\":{\"suspend\":false}}'", name, namespace)
+		if resume := resumeCommands(unhealthy.SuspendedBySpec, unhealthy.SuspendedByNamespace, name, namespace); resume != "" {
+			next = "The change is written. " + resume
 		}
 	case inventory.WaitNotReconciled:
 		next = fmt.Sprintf("The change is written and the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s", name, namespace)

@@ -64,6 +64,9 @@ type UnhealthyError struct {
 	Reason string
 	// SuspendedBySpec says, for a WaitSuspended, that spec.suspend does it.
 	SuspendedBySpec bool
+	// SuspendedByNamespace says, for a WaitSuspended, that the annotation of
+	// the namespace does it, as far as this user may read the namespace.
+	SuspendedByNamespace bool
 	// Err is the failed read or request behind it, when there is one.
 	Err error
 	// NeverRead says that no read of the instance worked; Err is the last one.
@@ -163,10 +166,14 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 	}
 	w.seen = rec
 	// No request is answered for it, so this comes first.
-	if ready := rec.ReadyFor(w.Generation); ready != nil && ready.Status == ConditionFalse && ready.Reason == reasonSuspended {
-		err := w.end(WaitSuspended, "it is suspended, so the controller does not look at it: "+ready.Message)
-		err.SuspendedBySpec = rec.Suspend
-		return false, err
+	suspended := suspendedFor(rec, w.Generation)
+	if suspended {
+		marks := ReadNamespaceMarks(ctx, w.client, w.Namespace)
+		if !resumed(rec, marks) {
+			err := w.end(WaitSuspended, "it is suspended, so the controller does not look at it: "+rec.ReadyFor(w.Generation).Message)
+			err.SuspendedBySpec, err.SuspendedByNamespace = rec.Suspend, marks.Suspends()
+			return false, err
+		}
 	}
 
 	if w.Unchanged && !w.asked {
@@ -176,10 +183,25 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 		}
 		w.noteAsked()
 	}
-	if w.Unchanged && rec.LastHandledRequest == *w.answerTo {
+	if suspended || w.Unchanged && rec.LastHandledRequest == *w.answerTo {
 		return false, nil
 	}
 	return w.judge(rec)
+}
+
+// suspendedFor reports that the controller last reported the instance as
+// suspended, for the spec of generation.
+func suspendedFor(rec *Record, generation int64) bool {
+	ready := rec.ReadyFor(generation)
+	return ready != nil && ready.Status == ConditionFalse && ready.Reason == reasonSuspended
+}
+
+// resumed reports that what suspended rec is gone, so that its report is old:
+// the controller has not finished its first look since. The annotation of a
+// namespace changes no generation that would tell. Marks that could not be
+// read say nothing.
+func resumed(rec *Record, marks NamespaceMarks) bool {
+	return !rec.Suspend && marks.Namespace != "" && !marks.Suspends()
 }
 
 // judge reads the two conditions of an instance whose report counts. A

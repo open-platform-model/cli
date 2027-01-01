@@ -84,17 +84,35 @@ An apply of a controller-owned instance, with or without `--wait`, SHALL NOT tak
 
 ### Requirement: A suspended instance ends the wait at once
 
-The controller does not reconcile a suspended instance and answers no request for it. When `Ready` is `False` with reason `Suspended` for the written generation, the wait of `--wait` SHALL end at once with exit code 1, also when the apply changed nothing, and SHALL say that the instance is suspended and give the message of the controller. When `spec.suspend` is `true`, it SHALL give the command that resumes the instance.
+The controller does not reconcile a suspended instance and answers no request for it. When `Ready` is `False` with reason `Suspended` for the written generation, the wait of `--wait` SHALL end at once with exit code 1, also when the apply changed nothing, and SHALL say that the instance is suspended and give the message of the controller.
 
 #### Scenario: An unchanged suspended instance
 
 - **WHEN** an apply with `--wait` changes nothing and the instance reports `Ready=False` with reason `Suspended`
 - **THEN** the command exits 1 at the first look, names the suspension, and sends no request to look again
 
-#### Scenario: An instance that something else suspends
+### Requirement: A suspended instance is named with the command that resumes it
 
-- **WHEN** the instance reports `Ready=False` with reason `Suspended` and its `spec.suspend` is not `true`
-- **THEN** the error holds the message of the controller and no command to change `spec.suspend`
+When the controller reports the instance as suspended, an apply with and without `--wait` SHALL give the command for what suspends it: `kubectl annotate namespace <namespace> opmodel.dev/suspend-` when the annotation of the namespace does, the patch of `spec.suspend` when that is `true`, and both when both do. When the namespace cannot be read, the message of the controller alone SHALL say where.
+
+#### Scenario: The namespace gets suspended while the command waits
+
+- **WHEN** somebody suspends the namespace during the wait
+- **THEN** the command exits 1 at the next look, with the message of the controller and the command that takes the annotation off
+
+#### Scenario: The namespace cannot be read
+
+- **WHEN** `spec.suspend` is not `true` and the user may not read the namespace
+- **THEN** the error holds the message of the controller and no command to resume the instance
+
+### Requirement: An old report of a suspended namespace does not end the wait
+
+When the instance is reported as suspended, its `spec.suspend` is not `true`, and its namespace can be read and does not suspend, the report is older than the change of the namespace. An apply with and without `--wait` SHALL then go on waiting for the next report, until the time is over.
+
+#### Scenario: An apply right after the annotation is taken off
+
+- **WHEN** the annotation was just removed and the instance still reports reason `Suspended` for the written generation
+- **THEN** the command waits for the next report of the controller and judges that one
 
 ### Requirement: A failed read does not decide the wait for a controller-owned instance
 

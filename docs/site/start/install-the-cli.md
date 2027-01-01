@@ -192,6 +192,8 @@ Three details for such a script:
 
 **An apply no longer fails while the controller is still at work.** For an app of the controller, `opm instance apply` could exit 1 with `Reconciliation in progress` although the change went through, also without `--wait`. Now it waits for the end of that work.
 
+**An apply to a suspended app says how it goes on.** The error has the command that takes `opmodel.dev/suspend` off the namespace, or sets `spec.suspend` to `false`. And an apply right after you took the annotation off waits for the controller, where it could end at once with the old report.
+
 **`--wait` of an app that `opm` manages looks at all objects at once.** Until now, an object that was healthy once was not looked at again, so an app that crashed while a task still ran counted as healthy. Now it has to be healthy at the end. The command also exits 1 when somebody applies another version while it waits, because the health of yours is then not known.
 
 **`--wait` sees a failed task that a policy rewrote.** When a policy of your cluster changes a task while it is made, such as its image, a second apply leaves the task as it is. `--wait` did not look at it then, and said that the app was healthy beside the failed task. Now it exits 1.
@@ -202,7 +204,7 @@ Three details for such a script:
 kubectl annotate deployment shop-web -n shop opmodel.dev/unmanaged-fields=.spec.replicas
 ```
 
-`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A key with a dot stands as it is, such as `.data.db.password`. A line that names no field gives a warning and stops nothing. A module sets the annotation on a component, so each object of the component gets it: there is no warning for the `Service` when the `Deployment` beside it has the field. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
+`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A key with a dot stands as it is, such as `.data.db.password`. To keep a changed port, name the whole list, `.spec.ports`: a port that you name by its number stays beside the one of the module, and Kubernetes refuses two ports of one name. Such a refusal names the annotation. A line that names no field gives a warning and stops nothing. A module sets the annotation on a component, so each object of the component gets it: there is no warning for the `Service` when the `Deployment` beside it has the field. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
 
 **An object that cannot be read is no longer applied.** When the cluster gives no answer to the read right before an object is applied, `opm` tries again for some seconds. Then it leaves the object out, applies the others, and exits with an error that names it. Before, it went on as if the object were not there. Run the apply again when the cluster answers.
 

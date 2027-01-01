@@ -56,6 +56,12 @@ func (o *ReconcileOutcome) Reconciled() bool {
 	return o != nil && !o.TimedOut && o.Ready.IsTrue()
 }
 
+// Suspended reports that the controller holds the instance, so that it will not
+// reconcile it by itself.
+func (o *ReconcileOutcome) Suspended() bool {
+	return o != nil && o.Record != nil && suspendedFor(o.Record, o.Generation)
+}
+
 // Describe renders the outcome for user-facing output.
 func (o *ReconcileOutcome) Describe() string {
 	switch {
@@ -106,7 +112,7 @@ func waitForReconcile(ctx context.Context, client *kubernetes.Client, name, name
 			lastReadErr = nil
 			outcome.Record = rec
 			outcome.Ready = rec.ReadyFor(generation)
-			if settled(outcome.Ready) {
+			if settled(outcome.Ready) && (!outcome.Suspended() || !resumed(rec, ReadNamespaceMarks(ctx, client, namespace))) {
 				return outcome, nil
 			}
 		}
