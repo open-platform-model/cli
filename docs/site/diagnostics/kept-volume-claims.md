@@ -68,6 +68,8 @@ One case differs. When the module already marks the object `true` and you set `t
 
 One more thing takes a mark off without you: a finished `Job` that a new version of the module changes is deleted and created again, and the new one has the annotations of the module.
 
+Do not set a mark while an apply of the same instance runs. `opm` reads each object shortly before it writes it. When the module sets the annotation to another value, that value replaces a mark that you set in between, and nothing tells you. The same happens to an older mark when `opm` cannot read the object at that moment and the module has a wrong value, such as `False`. After such an apply, look at the annotation of the object. A mark that you set at the moment of a delete can come too late as well.
+
 The question before a delete names what stays, and the end of the output gives the command that deletes it:
 
 ```text
@@ -262,4 +264,4 @@ WARN --delete-data does not change what the controller does with a controller-ma
 
 ### A forced recreate deletes a claim under any data policy
 
-`spec.dataPolicy` covers pruning and deletion only. With `spec.rollout.forceConflicts` set, an apply that the API server refuses as a change to an immutable field makes the controller delete the object and create it again. This includes a PersistentVolumeClaim, for example when a new module version changes its `storageClassName` or `accessModes`, and the data on the old claim is lost, with `Keep` too. Until the controller closes this gap, do not set `spec.rollout.forceConflicts` on an instance whose claims hold data that you need.
+`spec.dataPolicy` covers pruning and deletion only. With `spec.rollout.forceConflicts` set, an apply that the API server refuses as a change to an immutable field makes the controller delete the object and create it again. This includes a PersistentVolumeClaim, for example when a new module version changes its `storageClassName` or `accessModes`, and the data on the old claim is lost, with `Keep` too. A controller from 1.7.0 on does not do this to an object that is [marked to stay](#mark-an-object-to-stay): it refuses the apply. Without a mark, do not set `spec.rollout.forceConflicts` on an instance whose claims hold data that you need.
