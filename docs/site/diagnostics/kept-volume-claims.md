@@ -85,13 +85,13 @@ Applying the instance again takes it back. To delete it:
   kubectl delete clusters.postgresql.cnpg.io guestbook-db -n club
 ```
 
+The printed `kubectl` commands act on the current context of `kubectl`. When `opm` used another cluster, by a flag, an environment variable or its config file, add `--context` or `--kubeconfig` to them.
+
 When `opm instance apply` keeps a marked object that the module no longer has, OPM stops tracking it:
 
 ```text
 INFO r:Secret/shop/key                                 = kept reason="marked with opmodel.dev/keep; no longer tracked"
 ```
-
-The printed `kubectl` commands act on the current context of `kubectl`. When you ran `opm` with `--context` or `--kubeconfig`, add the same flag to them.
 
 OPM does not delete such an object later, also not when you take the mark off. When a version of the module has the object again, the apply takes it back.
 
