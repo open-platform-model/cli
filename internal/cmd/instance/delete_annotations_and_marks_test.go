@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -100,6 +101,18 @@ func TestInstanceDelete_AnUnsettledAnswerNamesTheMarkedObjectsAndTheDisks(t *tes
 	assert.Contains(t, q, markedLogin)
 	assert.Contains(t, q, "guestbook-db-1, belongs to Cluster/club/guestbook-db")
 
+	// Here only the change that the controller has not seen speaks for a
+	// removal: the report and the annotation do not.
+	unseen := func(version string) string {
+		return newClub(t, markedAndPlain()...).managedByController(t, version, true, "").
+			decide(t, decided{value: false, from: inventory.PruneFromDefault, unseen: true}).
+			question(t, deleteFlags{})
+	}
+	q = unseen("1.8.0")
+	assert.Contains(t, q, saysTheyMay)
+	assert.Contains(t, q, markedLogin)
+	assert.Contains(t, unseen("1.6.0"), "does not know the mark")
+
 	q = undecided("1.6.0")
 	assert.Contains(t, q, "does not know the mark")
 	assert.NotContains(t, q, "Marked to stay")
@@ -179,5 +192,28 @@ func TestDiff_FollowsAnAnnotationThatIsNotReportedYet(t *testing.T) {
 	assertNamesAnnotation(t, lineWith(goes, "Secret/web"), opmlabels.AnnotationPrune, "club")
 
 	stays := diff(decided{spec: yes(), value: true, from: inventory.PruneFromSpec}, "false")
+	assertNamesAnnotation(t, lineWith(stays, "Secret/web", "kept:"), opmlabels.AnnotationPrune, "club")
+}
+
+// The diff answers also before the controller has looked at the instance at
+// all: the annotation counts, and without one the objects may go.
+func TestDiff_AnswersBeforeTheFirstReport(t *testing.T) {
+	diff := func(annotations map[string]string) string {
+		c := newClub(t, markedAndPlain()...).managedByController(t, "1.8.0", true, "").decide(t, decided{})
+		crds := schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
+		require.NoError(t, c.fake.Tracker().Update(crds, withPruneReport(t, moduleInstanceCRD(true)), ""))
+		return c.annotated(t, annotations).diff(t)
+	}
+
+	goes := diff(map[string]string{opmlabels.AnnotationPrune: "true"})
+	assert.Contains(t, lineWith(goes, "Secret/web"), fateByController)
+	assertNamesAnnotation(t, lineWith(goes, "Secret/web"), opmlabels.AnnotationPrune, "club")
+	assert.Contains(t, lineWith(goes, "Secret/login"), "kept: marked with opmodel.dev/keep")
+
+	may := diff(nil)
+	assert.Contains(t, lineWith(may, "Secret/web"), fateMayGo)
+	assert.Contains(t, lineWith(may, "Secret/login"), "kept: marked with opmodel.dev/keep")
+
+	stays := diff(map[string]string{opmlabels.AnnotationPrune: "false"})
 	assertNamesAnnotation(t, lineWith(stays, "Secret/web", "kept:"), opmlabels.AnnotationPrune, "club")
 }

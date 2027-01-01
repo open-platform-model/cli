@@ -494,3 +494,66 @@ func TestThinEditor_FollowsAnAnnotationThatIsNotReportedYet(t *testing.T) {
 	require.NoError(t, err, log)
 	assert.Contains(t, log, "the controller would keep 1 resource(s)")
 }
+
+// Right after the upgrade of the controller an instance has no status.prune,
+// but the CRD has the field. The annotation counts then too, and without one
+// the controller may remove the objects.
+func TestThinEditor_AnswersBeforeTheFirstReport(t *testing.T) {
+	shop := func(annotations map[string]string) *shopCluster {
+		c := controllerShop(t, nil, nil, "ReconciliationSucceeded", annotations)
+		c.crdHasPruneReport(t)
+		return c
+	}
+	prune := map[string]string{opmlabels.AnnotationPrune: "true"}
+
+	for name, tt := range map[string]struct {
+		annotations map[string]string
+		says        string
+	}{
+		"annotated":     {prune, opmlabels.AnnotationPrune},
+		"not annotated": {nil, "may remove"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := shop(tt.annotations)
+			_, err := c.apply(Options{NoPrune: true, Timeout: 5 * time.Second}, "keep")
+			var exit *opmexit.ExitError
+			require.ErrorAs(t, err, &exit)
+			assert.Equal(t, opmexit.ExitValidationError, exit.Code)
+			assert.Contains(t, err.Error(), tt.says)
+			assert.Empty(t, c.stored())
+
+			c = shop(tt.annotations)
+			_, err = c.apply(Options{Timeout: 5 * time.Second})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "--force")
+			assert.Empty(t, c.stored())
+
+			log, err := shop(tt.annotations).apply(Options{DryRun: true}, "keep")
+			require.NoError(t, err, log)
+			assert.NotEmpty(t, logLine(log, "ConfigMap/shop/stale", output.StatusWouldPrune), log)
+		})
+	}
+
+	log, err := shop(protected()).apply(Options{DryRun: true, NoPrune: true}, "keep")
+	require.NoError(t, err, log)
+	assert.Contains(t, log, "the controller would keep 1 resource(s)")
+}
+
+// crdHasPruneReport gives the ModuleInstance CRD status.prune, as a controller
+// that reports it installs it.
+func (c *shopCluster) crdHasPruneReport(t *testing.T) {
+	t.Helper()
+	got, err := c.dyn.Tracker().Get(crdGVR, "", inventory.CRDNameModuleInstances)
+	require.NoError(t, err)
+	crd, ok := got.(*unstructured.Unstructured)
+	require.True(t, ok)
+	versions, found, err := unstructured.NestedSlice(crd.Object, "spec", "versions")
+	require.NoError(t, err)
+	require.True(t, found)
+	version, ok := versions[0].(map[string]any)
+	require.True(t, ok)
+	require.NoError(t, unstructured.SetNestedMap(version, map[string]any{"type": "object"},
+		"schema", "openAPIV3Schema", "properties", "status", "properties", "prune"))
+	require.NoError(t, unstructured.SetNestedSlice(crd.Object, versions, "spec", "versions"))
+	require.NoError(t, c.dyn.Tracker().Update(crdGVR, crd, ""))
+}

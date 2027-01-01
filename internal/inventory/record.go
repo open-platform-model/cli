@@ -78,8 +78,8 @@ type Record struct {
 
 	// PruneReportDue says that the ModuleInstance CRD has status.prune, so
 	// that a missing report means that the controller has not looked at the
-	// instance yet. No read of the record sets it: a caller that has read the
-	// CRD does.
+	// instance yet. No read of the record sets it: JudgePrune does, or a caller
+	// that has read the CRD.
 	PruneReportDue bool
 
 	// PruneOutdated says that the namespace no longer has the annotation that

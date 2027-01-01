@@ -22,9 +22,10 @@ type NamespaceMarks struct {
 	Prune     opmlabels.NamespaceMark
 }
 
-// ReadNamespaceMarks reads the annotations of the namespace. They only lead to
-// warnings, and many users may not read a Namespace, so a read that fails says
-// nothing and goes to the debug log.
+// ReadNamespaceMarks reads the annotations of the namespace. Many users may
+// not read a Namespace, so a read that fails stops no command and goes to the
+// debug log. There is no warning then, and what the controller reports is not
+// compared with the annotations of now.
 func ReadNamespaceMarks(ctx context.Context, client *kubernetes.Client, namespace string) NamespaceMarks {
 	if client == nil || namespace == "" {
 		return NamespaceMarks{}

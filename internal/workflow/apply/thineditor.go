@@ -35,7 +35,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	marks := namespaceMarksOf(ctx, req, false)
-	rec.ComparePrune(marks)
+	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
 	warnModuleMarks(ctx, req, rec)
 
@@ -114,7 +114,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	marks := namespaceMarksOf(ctx, req, false)
-	rec.ComparePrune(marks)
+	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
 	warnModuleMarks(ctx, req, rec)
 
@@ -207,15 +207,19 @@ func guardThinEdit(req Request, rec *inventory.Record) error {
 	if !rec.Prune {
 		return nil
 	}
+	removes, prunes := "removes", "would prune"
+	if rec.PruneDecidedBy() == "" {
+		removes, prunes = "may remove", "may prune"
+	}
 	if req.Options.NoPrune {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
-			"--no-prune has no effect on instance %q: the opm-controller manages it and removes what the module no longer renders, because %s\n"+
+			"--no-prune has no effect on instance %q: the opm-controller manages it and %s what the module no longer renders, because %s\n"+
 				"Leave the flag out, or set spec.prune to false to keep those objects",
-			req.Result.Instance.Name, rec.PruneReason())}
+			req.Result.Instance.Name, removes, rec.PruneReason())}
 	}
 	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
 		return fmt.Errorf(
-			"render produced 0 resources but previous inventory has %d entries: the controller would prune all resources, because %s; use --force to proceed", tracked, rec.PruneReason())
+			"render produced 0 resources but previous inventory has %d entries: the controller %s all resources, because %s; use --force to proceed", tracked, prunes, rec.PruneReason())
 	}
 	return nil
 }
@@ -240,7 +244,11 @@ func previewControllerRemoval(ctx context.Context, req Request, rec *inventory.R
 	}
 	prunable = previewControllerMarked(ctx, req, rec, prunable)
 	if len(prunable) > 0 {
-		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s), because %s", len(prunable), rec.PruneReason()))
+		verb := "would"
+		if rec.PruneDecidedBy() == "" {
+			verb = "may"
+		}
+		req.Log.Info(fmt.Sprintf("the controller %s remove %d resource(s), because %s", verb, len(prunable), rec.PruneReason()))
 		for _, e := range prunable {
 			req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusWouldPrune))
 		}
