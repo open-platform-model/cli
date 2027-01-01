@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.1](https://github.com/open-platform-model/cli/compare/v1.6.0...v1.6.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **controller:** install the controller 1.6.1 ([#588](https://github.com/open-platform-model/cli/issues/588)) ([a0514ef](https://github.com/open-platform-model/cli/commit/a0514efbd4b91f3261c0321664046c91b98321ab))
+* **kubernetes:** take back a list entry that makes the apply fail ([#575](https://github.com/open-platform-model/cli/issues/575)) ([a5b7ad6](https://github.com/open-platform-model/cli/commit/a5b7ad624c63bee2d08a30e86c83fcd358071e59))
+
 ## [1.6.0](https://github.com/open-platform-model/cli/compare/v1.5.0...v1.6.0) (2026-12-26)
 
 
