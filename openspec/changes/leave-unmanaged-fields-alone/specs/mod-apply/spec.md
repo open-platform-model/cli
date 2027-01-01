@@ -99,6 +99,20 @@ An apply and its dry run SHALL NOT warn about a line that an object has from the
 - **WHEN** only an object of another component has the field
 - **THEN** there is a warning
 
+### Requirement: A refusal points to the fields that the object keeps
+
+When Kubernetes refuses an object as not valid, and the apply keeps fields of it that differ from the module, the message of an apply, of its dry run and of `opm instance diff` SHALL name these fields and the annotation `opmodel.dev/unmanaged-fields` beside the reason of Kubernetes.
+
+#### Scenario: A port named with its number
+
+- **WHEN** a Service names `.spec.ports[port=8080,protocol="TCP"]`, which somebody changed from 80, and the module renders the port 80 under the same name
+- **THEN** Kubernetes refuses the two ports of one name, and the message names `.spec.ports[port=8080,protocol="TCP"]` and the annotation
+
+#### Scenario: No field that is kept
+
+- **WHEN** the object that Kubernetes refuses keeps no field that differs from the module
+- **THEN** the message does not name the annotation
+
 ### Requirement: An object that cannot be read is not applied
 
 Right before it applies an object, the apply reads it. When the cluster gives no answer to this read, the apply SHALL try again for some seconds. When the object still cannot be read, or the cluster refuses the read, the apply SHALL NOT send the object, SHALL go on with the others, and SHALL end as for an object that the cluster refused: with a non-zero exit code and the object named. An object that does not exist SHALL be created as before.

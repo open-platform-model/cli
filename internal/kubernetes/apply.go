@@ -651,7 +651,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 			continue
 		}
 		if err != nil {
-			err = lastConflict(err, turn.named, attempt)
+			err = turn.left.pointToKept(lastConflict(err, turn.named, attempt))
 		}
 		opts.leftAlone(turn.left, err == nil)
 		if err != nil {

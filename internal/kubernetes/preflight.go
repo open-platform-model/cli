@@ -152,10 +152,11 @@ type preflightOutcome struct {
 // live object decides. An object that cannot be read gets no dry run.
 func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, definition bool) preflightOutcome {
 	var out preflightOutcome
+	var left LeftAlone
 	live, err := fetchLiveState(ctx, client, obj)
 	switch {
 	case err == nil:
-		obj, _, _ = asSent(obj, live)
+		obj, left, _ = asSent(obj, live)
 		obj, _ = keepClaimSize(ctx, client, obj, live)
 	case apierrors.IsNotFound(err):
 		live, out.absent = nil, true
@@ -178,7 +179,7 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 		}
 		verdict := DryRunVerdictOf(ctx, client, obj, err)
 		if verdict == DryRunRefused && (!out.absent || !mayBeCured(err)) {
-			out.err = err
+			out.err = left.pointToKept(err)
 			break
 		}
 		out.leaveOpen(verdict, err)

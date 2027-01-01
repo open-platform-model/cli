@@ -8,8 +8,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	k8stesting "k8s.io/client-go/testing"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
@@ -207,6 +210,23 @@ func TestExecuteInstanceDiff_TheDiskCheckJudgesWhatTheApplySends(t *testing.T) {
 			}
 			require.NoError(t, err, out)
 			assert.Contains(t, out, noDifferences)
+		})
+	}
+}
+
+// The refusal points to the annotation when the apply keeps a field for it. An
+// older controller keeps none.
+func TestExecuteInstanceDiff_ARefusalPointsToTheKeptFields(t *testing.T) {
+	refusal := apierrors.NewInvalid(schema.GroupKind{Group: "apps", Kind: "Deployment"}, "shop",
+		field.ErrorList{field.Duplicate(field.NewPath("spec", "ports").Index(1).Child("name"), "http")})
+	for controller, points := range map[string]bool{inventory.UnmanagedFieldsSince: true, olderController: false} {
+		t.Run(controller, func(t *testing.T) {
+			out, err := diffUnmanaged(t, inventory.OwnerController, controller, refusal,
+				[]*unstructured.Unstructured{scaledShop(5, "shop:1", ".spec.replicas")}, scaledShop(2, "shop:2", ".spec.replicas"))
+
+			require.NoError(t, err, out)
+			assert.Contains(t, out, "Duplicate value")
+			assert.Equal(t, points, strings.Contains(out, "the object keeps .spec.replicas, named in opmodel.dev/unmanaged-fields"), out)
 		})
 	}
 }

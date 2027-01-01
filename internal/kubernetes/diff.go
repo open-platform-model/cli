@@ -479,6 +479,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
+		refused = left.pointToKept(refused)
 		shown = append(shown, &left)
 
 		if diffOutput == "" && refused == nil && len(notes) == 0 {
