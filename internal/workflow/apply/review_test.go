@@ -52,6 +52,13 @@ func (r ctxResource) Patch(ctx context.Context, name string, pt types.PatchType,
 	return obj, err
 }
 
+func (r ctxResource) Get(ctx context.Context, name string, o metav1.GetOptions, sub ...string) (*unstructured.Unstructured, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return r.ResourceInterface.Get(ctx, name, o, sub...)
+}
+
 func (c *applyCluster) honourContexts() { c.client.Dynamic = ctxDynamic{c.dyn} }
 
 // The request in flight when the signal arrives finishes, and the record is

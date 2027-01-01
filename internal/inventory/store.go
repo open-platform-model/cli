@@ -326,6 +326,10 @@ func DeleteCR(ctx context.Context, client *kubernetes.Client, name, namespace, r
 // record while this one ran.
 var ErrRecordChanged = errors.New("another opm command changed the record while this one ran")
 
+// ErrOwnerChanged is wrapped by the error of a write that stopped because the
+// instance has another owner than in names. Nothing was written then.
+var ErrOwnerChanged = errors.New("the instance has another owner now")
+
 // deleteAttempts bounds how often DeleteUnchanged reads a record again that
 // changed in fields other than the inventory.
 const deleteAttempts = 5
