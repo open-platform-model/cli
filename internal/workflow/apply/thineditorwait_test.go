@@ -1,0 +1,379 @@
+package apply
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/output"
+)
+
+const (
+	notRolledOutMessage = "1/3 objects ready: Deployment demo/hello (NotReady)"
+	askedToLook         = "asked the controller to look"
+)
+
+// managedInstance is a cluster with a controller and one instance that it
+// manages. The instance has generation 1 before the apply.
+type managedInstance struct {
+	t   *testing.T
+	obj *unstructured.Unstructured
+	// sameSpec says that the apply leaves the generation as it is.
+	sameSpec bool
+	// written is called after the spec write, onLook before each read of the
+	// instance after it, and onRequest after a request to look again.
+	written   func()
+	onLook    func(look int) error
+	onRequest func() error
+
+	looks, requests int
+	// sent are the requests about the instance, in order.
+	sent []string
+}
+
+func newManagedInstance(t *testing.T) *managedInstance {
+	t.Helper()
+	m := &managedInstance{t: t}
+	m.obj = &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": inventory.APIVersionModuleInstance, "kind": inventory.KindModuleInstance,
+		"metadata": map[string]any{"name": "hello", "namespace": "demo", "generation": int64(1)},
+		"spec":     map[string]any{"owner": inventory.OwnerController},
+		"status": map[string]any{
+			"lastHandledReconcileAt": "an earlier request",
+			"inventory": map[string]any{"revision": int64(1), "count": int64(1), "entries": []any{
+				map[string]any{"group": "apps", "v": "v1", "kind": "Deployment", "namespace": "demo", "name": "hello"},
+			}},
+		},
+	}}
+	return m
+}
+
+func (m *managedInstance) react(action k8stesting.Action) (bool, runtime.Object, error) {
+	if patch, ok := action.(k8stesting.PatchAction); ok {
+		m.sent = append(m.sent, "patch "+string(patch.GetPatchType()))
+		if patch.GetPatchType() == types.ApplyPatchType {
+			assert.NotContains(m.t, string(patch.GetPatch()), "reconcile-requested-at",
+				"in the applied spec, the next apply would take the annotation away")
+			if !m.sameSpec {
+				m.obj.SetGeneration(m.obj.GetGeneration() + 1)
+			}
+			if m.written != nil {
+				m.written()
+			}
+			return true, m.obj.DeepCopy(), nil
+		}
+		m.requests++
+		var doc struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		}
+		require.NoError(m.t, json.Unmarshal(patch.GetPatch(), &doc))
+		m.obj.SetAnnotations(doc.Metadata.Annotations)
+		if m.onRequest != nil {
+			if err := m.onRequest(); err != nil {
+				return true, nil, err
+			}
+		}
+		return true, m.obj.DeepCopy(), nil
+	}
+	if action.GetVerb() != "get" {
+		m.t.Errorf("unexpected request: %s", action.GetVerb())
+		return true, nil, errors.New("unexpected request")
+	}
+	m.sent = append(m.sent, "get")
+	m.looks++
+	if m.onLook != nil {
+		if err := m.onLook(m.looks); err != nil {
+			return true, nil, err
+		}
+	}
+	if m.obj == nil {
+		return true, nil, apierrors.NewNotFound(moduleInstanceGR, "hello")
+	}
+	return true, m.obj.DeepCopy(), nil
+}
+
+// report is what the controller says about the generation the instance has.
+func (m *managedInstance) report(readyStatus, readyReason, healthyStatus, healthyMessage string) {
+	generation := m.obj.GetGeneration()
+	require.NoError(m.t, unstructured.SetNestedField(m.obj.Object, generation, "status", "observedGeneration"))
+	require.NoError(m.t, unstructured.SetNestedSlice(m.obj.Object, []any{
+		map[string]any{"type": "Ready", "status": readyStatus, "reason": readyReason, "message": "as it went", "observedGeneration": generation},
+		map[string]any{"type": "Healthy", "status": healthyStatus, "reason": "Judged", "message": healthyMessage, "observedGeneration": generation},
+	}, "status", "conditions"))
+}
+
+func (m *managedInstance) healthy() {
+	m.report("True", "ReconciliationSucceeded", "True", "3/3 objects ready")
+}
+
+func (m *managedInstance) unhealthy() {
+	m.report("True", "ReconciliationSucceeded", "False", notRolledOutMessage)
+}
+
+// answered marks the last request as handled.
+func (m *managedInstance) answered() {
+	require.NoError(m.t, unstructured.SetNestedField(m.obj.Object,
+		m.obj.GetAnnotations()["opmodel.dev/reconcile-requested-at"], "status", "lastHandledReconcileAt"))
+}
+
+// apply applies to the instance. The result goes to stdout, the steps to the
+// log, and the caller of the workflow prints the error.
+func (m *managedInstance) apply(opts Options) (stdout, logged string, err error) {
+	m.t.Helper()
+	controller := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": inventory.ControllerDeploymentName, "namespace": inventory.ControllerNamespace},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), controller)
+	dyn.PrependReactor("*", "moduleinstances", m.react)
+
+	logs := captureLog(m.t)
+	req := controllerOwnedRequest(guardedResult())
+	req.Log = output.InstanceLogger("hello")
+	req.K8sClient = &kubernetes.Client{Dynamic: dyn}
+	req.Options = opts
+	record := &inventory.Record{
+		Owner: inventory.OwnerController, Name: "hello", Namespace: "demo", Generation: m.obj.GetGeneration(),
+	}
+
+	stdout = captureStdout(m.t, func() { err = executeThinEditor(context.Background(), req, record) })
+	return stdout, logs.String(), err
+}
+
+// withItsOwnClock runs test in a synctest bubble, where the time of a wait
+// passes at once.
+func withItsOwnClock(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	// os/signal starts its one goroutine at the first Notify and never ends
+	// it. Started inside the bubble it would keep the bubble from ending.
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	signal.Stop(c)
+	synctest.Test(t, test)
+}
+
+func TestThinEditor_WaitEndsWellWhenTheAppIsHealthy(t *testing.T) {
+	withItsOwnClock(t, func(t *testing.T) {
+		m := newManagedInstance(t)
+		m.healthy()
+		m.onLook = func(look int) error {
+			switch look {
+			case 2:
+				m.unhealthy()
+			case 4:
+				m.healthy()
+			}
+			return nil
+		}
+
+		stdout, logged, err := m.apply(Options{Wait: true})
+
+		require.NoError(t, err)
+		assert.Equal(t, 4, m.looks)
+		assert.Contains(t, stdout, "healthy")
+		assert.NotContains(t, stdout+logged, askedToLook)
+		assert.Zero(t, m.requests, "the controller looks at a changed spec by itself")
+	})
+}
+
+func TestThinEditor_WaitFailsWithTheReason(t *testing.T) {
+	forbidden := apierrors.NewForbidden(moduleInstanceGR, "hello", errors.New("the role is gone"))
+	tests := map[string]struct {
+		sameSpec  bool
+		written   func(m *managedInstance)
+		onLook    func(m *managedInstance, look int) error
+		onRequest func(m *managedInstance) error
+		code      int
+		// want are regular expressions that the error matches.
+		want []string
+	}{
+		"not healthy in time": {
+			written: (*managedInstance).unhealthy,
+			code:    opmexit.ExitGeneralError,
+			want: []string{
+				`1/3 objects ready: Deployment demo/hello \(NotReady\)`, `1m0s`, `written`,
+				`opm instance status hello -n demo`,
+			},
+		},
+		"the reconcile failed": {
+			written: func(m *managedInstance) { m.report("False", "ApplyFailed", "Unknown", "") },
+			code:    opmexit.ExitGeneralError,
+			want:    []string{`ApplyFailed`, `written`},
+		},
+		"somebody changed the instance": {
+			written: (*managedInstance).unhealthy,
+			onLook: func(m *managedInstance, look int) error {
+				if look == 2 {
+					m.obj.SetGeneration(m.obj.GetGeneration() + 1)
+					m.healthy()
+				}
+				return nil
+			},
+			code: opmexit.ExitGeneralError,
+			want: []string{`changed`},
+		},
+		"the instance was deleted": {
+			written: (*managedInstance).unhealthy,
+			onLook: func(m *managedInstance, look int) error {
+				if look == 2 {
+					m.obj = nil
+				}
+				return nil
+			},
+			code: opmexit.ExitGeneralError,
+			want: []string{`gone|deleted|no longer`},
+		},
+		"broken since the last look": {
+			sameSpec:  true,
+			written:   (*managedInstance).healthy,
+			onRequest: func(m *managedInstance) error { m.answered(); m.unhealthy(); return nil },
+			code:      opmexit.ExitGeneralError,
+			want:      []string{`Deployment demo/hello \(NotReady\)`},
+		},
+		"the request is refused": {
+			sameSpec:  true,
+			written:   (*managedInstance).healthy,
+			onRequest: func(*managedInstance) error { return forbidden },
+			code:      opmexit.ExitGeneralError,
+			want:      []string{`the role is gone`, `written`, `health.*not known`},
+		},
+		"the controller does not know the request": {
+			sameSpec: true,
+			written:  (*managedInstance).healthy,
+			code:     opmexit.ExitGeneralError,
+			want:     []string{`1\.1\.0`},
+		},
+		"the right to read is taken away": {
+			written: (*managedInstance).unhealthy,
+			onLook: func(_ *managedInstance, look int) error {
+				if look > 1 {
+					return forbidden
+				}
+				return nil
+			},
+			code: opmexit.ExitGeneralError,
+			want: []string{`the role is gone`},
+		},
+		"never readable, no right": {
+			onLook: func(*managedInstance, int) error { return forbidden },
+			code:   opmexit.ExitPermissionDenied,
+			want:   []string{`the role is gone`},
+		},
+		"never readable, no cluster": {
+			onLook: func(*managedInstance, int) error { return apierrors.NewServiceUnavailable("it restarts") },
+			code:   opmexit.ExitConnectivityError,
+			want:   []string{`it restarts`},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				m := newManagedInstance(t)
+				m.sameSpec = tt.sameSpec
+				if tt.written != nil {
+					m.written = func() { tt.written(m) }
+				}
+				if tt.onLook != nil {
+					m.onLook = func(look int) error { return tt.onLook(m, look) }
+				}
+				m.onRequest = func() error { return nil }
+				if tt.onRequest != nil {
+					m.onRequest = func() error { return tt.onRequest(m) }
+				}
+
+				stdout, logged, err := m.apply(Options{Wait: true, Timeout: time.Minute})
+
+				requireExitCode(t, err, tt.code)
+				for _, want := range tt.want {
+					assert.Regexp(t, `(?is)`+want, err.Error())
+				}
+				assert.NotContains(t, logged+err.Error(), "3/3 objects ready", "a report that does not count is not shown")
+				assert.Empty(t, stdout, "no success is printed")
+			})
+		})
+	}
+}
+
+func TestThinEditor_WaitOnAnUnchangedSpecAsksAndSaysSo(t *testing.T) {
+	withItsOwnClock(t, func(t *testing.T) {
+		m := newManagedInstance(t)
+		m.sameSpec = true
+		m.healthy()
+		m.onRequest = func() error { m.answered(); m.unhealthy(); return nil }
+		m.onLook = func(look int) error {
+			if look == 5 {
+				m.healthy()
+			}
+			return nil
+		}
+
+		stdout, logged, err := m.apply(Options{Wait: true})
+
+		require.NoError(t, err)
+		assert.Equal(t, 5, m.looks, "the earlier report does not count")
+		assert.Equal(t, 1, m.requests)
+		assert.Contains(t, stdout+logged, askedToLook)
+	})
+}
+
+// Without --wait the command says, sends and returns what it did before the
+// flag worked here, whether the apply changes the spec or not.
+func TestThinEditor_WithoutWaitNothingIsDifferent(t *testing.T) {
+	for _, sameSpec := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same spec %t", sameSpec), func(t *testing.T) {
+			m := newManagedInstance(t)
+			m.sameSpec = sameSpec
+			m.written = m.unhealthy
+
+			stdout, logged, err := m.apply(Options{Timeout: time.Minute})
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"patch " + string(types.ApplyPatchType), "get"}, m.sent)
+			assert.Equal(t, "✔ Instance updated — controller reconciled True (ReconciliationSucceeded): as it went\n", stdout)
+			assert.Contains(t, logged, "waiting for the controller to reconcile")
+			assert.NotContains(t, logged, "health")
+			assert.NotContains(t, logged, askedToLook)
+		})
+	}
+
+	t.Run("the reconcile failed", func(t *testing.T) {
+		m := newManagedInstance(t)
+		m.written = func() { m.report("False", "ApplyFailed", "Unknown", "") }
+
+		_, _, err := m.apply(Options{Timeout: time.Minute})
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Equal(t, "the controller did not reconcile the updated spec: Ready: False (ApplyFailed): as it went\n"+
+			"The spec change is written — the controller will retry. Investigate with:\n"+
+			"  kubectl describe moduleinstance hello -n demo", err.Error())
+	})
+}
+
+func TestPreviewThinEditor_WaitAsksNothingOfTheController(t *testing.T) {
+	req := controllerOwnedRequest(guardedResult(liveManagedConfigMap("app-conf")))
+	req.K8sClient = noWriteClient(t)
+	req.Options.DryRun = true
+	req.Options.Wait = true
+
+	require.NoError(t, previewThinEditor(context.Background(), req, prunedRecord(false)))
+}
