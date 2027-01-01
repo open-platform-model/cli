@@ -1,0 +1,64 @@
+---
+title: "Wait until an app runs"
+description: "opm instance apply returns when the cluster has accepted the change. With --wait it succeeds only when the app is healthy: what it waits for, when it ends early, what the errors mean, and what to do then."
+type: how-to
+weight: 34
+---
+
+`opm instance apply` and `opm module apply` return when the cluster has accepted the change. The app can still fail to start after that. Pass `--wait` in a script that must go on only when the app runs:
+
+```bash
+opm instance apply ./shop --wait --timeout 10m
+```
+
+The command exits 0 only when every object of the version that you applied is healthy: the rollout of a workload is finished, a task has completed, a claim is bound. Else it exits with an error that names the objects. The change stays in the cluster in both cases.
+
+`--wait` works the same for an instance that `opm` manages and for one that the controller manages. `--timeout` bounds the wait, and the default is `5m0s`. Without `--wait`, nothing in the command looks at the health of the app.
+
+## When the wait ends early
+
+The wait ends at the first look that shows one of these two failures, because more waiting rarely helps:
+
+| Reason | What happened |
+| --- | --- |
+| `JobFailed` | A task has used up its tries or its time |
+| `ProgressDeadlineExceeded` | The rollout of a `Deployment` made no progress for its `progressDeadlineSeconds`, 10 minutes unless the module sets it |
+
+```text
+instance "shop" was applied but is not healthy: Job/shop-migrate in shop has failed (JobFailed)
+The resources are in place. Inspect them with:
+  opm instance status shop -n shop
+```
+
+It also ends early when an object is deleted while the command waits, or when the controller reports that it could not apply the version.
+
+A slow or unsteady start does not end the wait. A container that crashes, or an image that cannot be pulled, counts as not ready yet, because both can still come right. So choose a `--timeout` that is long enough for a slow start and short enough for your script.
+
+A controller older than 1.9.0 does not report `JobFailed`. For an instance that it manages, a failed task ends the wait when the time is over.
+
+## When the time is over
+
+The command exits 1 and names what is not healthy. When `opm` could not read an instance of the controller even once, it exits with the code of that failure, 3 for no connection or 4 for no permission. For an instance that the controller manages, it prints what the controller reported last:
+
+```text
+instance "shop" was applied but is not healthy: timed out after 5m0s
+  0/1 objects ready: Deployment shop/shop-web (NotReady)
+The change is written and the controller goes on with it. Look at it with:
+  opm instance status shop -n shop
+```
+
+Then:
+
+1. Run `opm instance status` as the message says, and `opm instance events`, to see what the objects wait for.
+2. Repair the cause and apply again, or apply the version before.
+
+## Instances that the controller manages
+
+`opm` reads the report of the controller, not the objects. This leads to some messages that an instance of `opm` does not have:
+
+- **`nothing changed: asked the controller to look at the instance again`.** You applied a version that already runs. The last report can be half an hour old, so `opm` asks for a new one and counts only the answer. The controller renders the instance again for it. `opm` also asks once shortly before the time is over.
+- **`the controller did not answer the request to look at the instance again`.** The controller does not run, is busy, or is older than 1.1.0.
+- **`its spec was changed again while the command waited`.** Somebody else changed, suspended or moved the instance. The health of your version is then not known, and the command exits 1.
+- **`the cluster refused the request to look at the instance again`.** You may not patch the `ModuleInstance`, or a policy of the cluster forbids it. The command exits 1, because an old report does not prove that the app runs now.
+
+When you interrupt the command, it exits 1. The change is written, and the controller goes on with it.
