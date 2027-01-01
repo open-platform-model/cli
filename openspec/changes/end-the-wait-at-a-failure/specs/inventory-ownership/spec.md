@@ -47,9 +47,9 @@ With `--wait`, an apply of a controller-owned instance SHALL exit 1 as soon as t
 
 ### Requirement: The error of a controller-owned instance names how a failed task runs again
 
-When `JobFailed` ends the wait for a controller-owned instance, the error SHALL say that a failed task has to be deleted before the same version runs it again, and SHALL give the command. It SHALL NOT say that the controller goes on with the task.
+When `JobFailed` ends the wait for a controller-owned instance, the error SHALL say how a failed task runs again, as for a CLI-owned instance: by the command that deletes it, or by a change of a task that sets `ttlSecondsAfterFinished`. It SHALL NOT say that the controller goes on with the task.
 
 #### Scenario: A task has failed under the controller
 
 - **WHEN** the instance reports `Healthy=False` with reason `JobFailed`
-- **THEN** the error holds `kubectl delete job <name> -n <namespace>`
+- **THEN** the error holds `kubectl delete job` with the namespace, and the name when the version has one task

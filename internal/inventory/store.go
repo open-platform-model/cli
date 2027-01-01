@@ -417,6 +417,11 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Prune = prune
 	}
 
+	//nolint:errcheck // best-effort read; absent or wrong-typed spec.suspend reads as false, the controller's own default
+	if suspend, ok, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); ok {
+		rec.Suspend = suspend
+	}
+
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {
 		rec.DataPolicy = dataPolicy

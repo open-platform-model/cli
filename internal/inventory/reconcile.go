@@ -77,9 +77,9 @@ func (o *ReconcileOutcome) Describe() string {
 
 // WaitForReconcile polls the ModuleInstance CR until the controller has observed
 // the given generation and reported in the Ready condition how it went, or
-// timeout elapses. It goes on while the controller is at work. It never returns an error for a not-yet-reconciled or absent CR —
-// those are ordinary intermediate states that resolve into the returned
-// outcome. An error is returned only when the CR cannot be read at all and the
+// timeout elapses. It goes on while the controller is at work. It never returns
+// an error for a not-yet-reconciled or absent CR: those are ordinary
+// intermediate states that resolve into the returned outcome. An error is returned only when the CR cannot be read at all and the
 // wait has nothing left to observe.
 func WaitForReconcile(ctx context.Context, client *kubernetes.Client, name, namespace string, generation int64, timeout time.Duration) (*ReconcileOutcome, error) {
 	return waitForReconcile(ctx, client, name, namespace, generation, timeout, reconcilePollInterval)

@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -367,4 +368,60 @@ func TestExecute_WaitEndsWhenAnotherVersionIsApplied(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The next apply takes a task that the cluster cleans up as finished when it
+// is gone. So the advice is to change it, and that runs it again.
+func TestExecute_AFailedTaskThatIsCleanedUpRunsAgainWhenItChanges(t *testing.T) {
+	withReleasedCLIVersion(t)
+	withItsOwnClock(t, func(t *testing.T) {
+		captureLog(t)
+		expiring := func(image string, conditions []any) *unstructured.Unstructured {
+			job := migrationJob(image, conditions)
+			specOf(job)["ttlSecondsAfterFinished"] = int64(600)
+			return job
+		}
+		cluster := acceptedJobCluster(expiring("v2", failedConditions))
+		req := jobRequest(cluster, Options{})
+		req.Result.Resources = []*unstructured.Unstructured{expiring("v2", nil)}
+
+		_, _, err := executeWaiting(t, req)
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.NotContains(t, err.Error(), "kubectl delete")
+		assert.Contains(t, err.Error(), "change the spec of the task")
+		assert.Contains(t, err.Error(), "(Job/migrate)")
+
+		for image, runs := range map[string]bool{"v2": false, "v3": true} {
+			cluster := jobCluster(t, expiring("v2", failedConditions))
+			recordingTasks(t, cluster, expiring("v2", nil))
+			if !runs { // deleted by hand, and not changed
+				require.NoError(t, cluster.dyn.Tracker().Delete(jobGVR, "default", "migrate"))
+			}
+			req := jobRequest(cluster, Options{Timeout: time.Minute})
+			req.Result.Resources = []*unstructured.Unstructured{expiring(image, nil)}
+
+			require.NoError(t, Execute(t.Context(), req))
+
+			assert.Equal(t, runs, slices.Contains(cluster.stored(), "patch jobs migrate"), image)
+		}
+	})
+}
+
+func TestWaitForHealthy_AnUnreadableInstanceIsNotCalledUnhealthy(t *testing.T) {
+	withItsOwnClock(t, func(t *testing.T) {
+		captureLog(t)
+		objects := []*unstructured.Unstructured{waitDeployment("web", 1, 1, 1)}
+		req := waitRequest(t, objects, objects, time.Minute)
+		req.Result.RenderDigest, req.Result.Instance.UUID = "sha256:mine", "uuid-1"
+		req.K8sClient.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "moduleinstances", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("no answer")
+		})
+
+		err := waitForHealthy(t.Context(), req, objects, req.Options.Timeout, req.Log)
+
+		requireExitCode(t, err, opmexit.ExitGeneralError)
+		assert.Contains(t, err.Error(), "the health of this version is not known: timed out after 1m0s: the ModuleInstance could not be read")
+		assert.NotContains(t, err.Error(), "is not healthy")
+	})
 }

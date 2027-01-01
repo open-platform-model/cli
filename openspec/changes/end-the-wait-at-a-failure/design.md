@@ -28,7 +28,7 @@ For an instance of the controller, only `Healthy` is there. The controller can j
 **Rationale**: an object that was healthy can crash while a slower one starts. And after an apply of somebody else, the objects are those of another version.
 **Else**: reading the healthy ones once more at the end. That is less to read, and it sees a failure later. The client has no limit on its requests, so the reads cost little.
 
-The record is read after the objects. A look between the last write of another apply and its record can still take the objects of that apply for its own; that gap is short, and a new rollout is not healthy within it.
+The record is read after the objects. A look between the last write of another apply and its record can still take the objects of that apply for its own. That gap lasts as long as the other apply waits for a new definition or a replaced task. A rollout that is still going is not healthy within it. An object that is healthy at once is, and only a mark on the objects themselves could tell it apart.
 
 ### The failure check belongs to the health wait alone
 

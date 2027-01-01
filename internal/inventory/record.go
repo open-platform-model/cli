@@ -52,6 +52,9 @@ type Record struct {
 	// defaulting contract; see ResolveOwnership.
 	Owner string
 
+	// Suspend is the CR's spec.suspend: the controller leaves it alone.
+	Suspend bool
+
 	// ModulePath and ModuleVersion are the CR's spec.module reference.
 	ModulePath    string
 	ModuleVersion string
