@@ -311,47 +311,173 @@ func TestWaitForHealthy_GoesOnUntilTheWrittenVersionIsReported(t *testing.T) {
 }
 
 // The controller says so only of what Kubernetes calls failed: a Job that ended
-// in failure, or a Deployment past its deadline.
+// in failure, or a Deployment past its deadline. The second is news only when
+// the app was reported without it for a while.
 func TestWaitForHealthy_EndsAtOnceAtAReportedFailure(t *testing.T) {
-	reasons := map[string]string{"JobFailed": taskFailed, "ProgressDeadlineExceeded": notRolledOut}
-	for reason, message := range reasons {
-		reported := healthy(ConditionFalse, reason, message)
-		tests := map[string]struct {
+	for reason, tt := range map[string]struct {
+		message string
+		after   time.Duration
+	}{
+		"JobFailed":                {taskFailed, 4 * time.Second},
+		"ProgressDeadlineExceeded": {notRolledOut, time.Minute},
+	} {
+		reported := healthy(ConditionFalse, reason, tt.message)
+		for name, how := range map[string]struct {
 			unchanged bool
-			change    func(s *instanceSim)
+			ready     Condition
 		}{
-			"after a changed spec": {
-				change: func(s *instanceSim) { s.report(ready(ConditionTrue, "ReconciliationSucceeded"), reported) },
-			},
-			"in the answer to the request": {
-				unchanged: true,
-				change:    func(s *instanceSim) { s.answer(ready(ConditionTrue, "ReconciliationSucceeded"), reported) },
-			},
-			"while a later reconcile fails": {
-				change: func(s *instanceSim) { s.report(ready(ConditionFalse, "ApplyFailed"), reported) },
-			},
-		}
-		for name, tt := range tests {
+			"after a changed spec":          {ready: ready(ConditionTrue, "ReconciliationSucceeded")},
+			"after the answer to a request": {unchanged: true, ready: ready(ConditionTrue, "ReconciliationSucceeded")},
+			"while a later reconcile fails": {ready: ready(ConditionFalse, "ApplyFailed")},
+		} {
 			t.Run(reason+" "+name, func(t *testing.T) {
 				inBubble(t, func(t *testing.T, s *instanceSim) {
-					s.onLook = func(look int) error {
-						if look == 3 {
-							tt.change(s)
+					s.onRequest = func(int) error { s.answer(stuck()...); return nil }
+					s.onLook = func(int) error {
+						if time.Since(s.start) >= tt.after {
+							s.report(how.ready, reported)
 						}
 						return nil
 					}
 
-					took, err := s.wait(t.Context(), tt.unchanged, 5*time.Minute)
+					took, err := s.wait(t.Context(), how.unchanged, 5*time.Minute)
 
 					unhealthy := requireUnhealthy(t, err, WaitFailed)
-					assert.Equal(t, reason+": "+message, unhealthy.Message)
+					assert.Equal(t, reason+": "+tt.message, unhealthy.Message)
 					assert.NoError(t, unhealthy.Err, "no read and no request failed")
-					assert.Equal(t, 3, s.looks)
-					assert.Less(t, took, 30*time.Second)
+					assert.Equal(t, tt.after, took, "it ends at the look that shows it")
 				})
 			})
 		}
 	}
+}
+
+// A task does not recover, so its failure counts from the first look on, also
+// when that is the answer to the request.
+func TestWaitForHealthy_ATaskThatHadFailedBeforeEndsItAtOnce(t *testing.T) {
+	for name, unchanged := range map[string]bool{"changed spec": false, "unchanged spec": true} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				reported := []Condition{ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "JobFailed", taskFailed)}
+				s.report(reported...)
+				s.onRequest = func(int) error { s.answer(reported...); return nil }
+
+				took, err := s.wait(t.Context(), unchanged, 5*time.Minute)
+
+				requireUnhealthy(t, err, WaitFailed)
+				assert.Less(t, took, 5*time.Second)
+			})
+		})
+	}
+}
+
+func stuckForLong() []Condition {
+	return []Condition{ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "ProgressDeadlineExceeded", notRolledOut)}
+}
+
+// A phase is what the controller reports from a time after the start on.
+type phase struct {
+	from   time.Duration
+	report []Condition
+}
+
+// goThrough makes the controller report the phases, which are in order of time.
+func (s *instanceSim) goThrough(phases []phase) {
+	s.onLook = func(int) error {
+		for _, p := range phases {
+			if time.Since(s.start) >= p.from {
+				s.report(p.report...)
+			}
+		}
+		return nil
+	}
+}
+
+// The controller can judge before Kubernetes observed the change, so a report
+// that was away for less than 20 seconds can be the one from before the apply.
+func TestWaitForHealthy_AnOldReportOfAStuckRolloutIsWaitedOut(t *testing.T) {
+	const reconciled, second = "ReconciliationSucceeded", time.Second
+	unknown := []Condition{ready(ConditionTrue, reconciled), healthy(ConditionUnknown, "HealthUnknown", "not judged")}
+	earlier := []Condition{ready(ConditionTrue, reconciled), about(writtenGeneration-1, healthy(ConditionFalse, "NotRolledOut", notRolledOut))}
+	for name, phases := range map[string][]phase{
+		"it is there from the first look on":  {{0, stuckForLong()}},
+		"it was away for 10 seconds":          {{0, stuck()}, {10 * second, stuckForLong()}},
+		"it was away for 18 seconds":          {{0, stuck()}, {18 * second, stuckForLong()}},
+		"it was away twice for 12 seconds":    {{0, stuck()}, {12 * second, stuckForLong()}, {24 * second, stuck()}, {36 * second, stuckForLong()}},
+		"the health was unknown for a minute": {{0, unknown}, {60 * second, stuckForLong()}},
+		"the health was unknown in between":   {{0, stuck()}, {12 * second, unknown}, {24 * second, stuck()}, {36 * second, stuckForLong()}},
+		"only an earlier version was reported without it": {
+			{0, earlier}, {60 * second, stuckForLong()},
+		},
+		"nothing was reported about the health": {
+			{0, []Condition{ready(ConditionTrue, reconciled)}}, {60 * second, stuckForLong()},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				s.goThrough(append(phases, phase{2 * time.Minute, rolledOut()}))
+
+				took, err := s.wait(t.Context(), false, 5*time.Minute)
+
+				require.NoError(t, err)
+				assert.Equal(t, 2*time.Minute, took)
+			})
+		})
+	}
+}
+
+func TestWaitForHealthy_ARolloutThatGetsStuckEndsIt(t *testing.T) {
+	const second = time.Second
+	for name, tt := range map[string]struct {
+		phases []phase
+		ends   time.Duration
+	}{
+		"the report was away for 24 seconds": {[]phase{{0, stuck()}, {24 * second, stuckForLong()}}, 24 * second},
+		"an old report was away for 24 seconds": {
+			[]phase{{0, stuckForLong()}, {30 * second, stuck()}, {54 * second, stuckForLong()}}, 54 * second,
+		},
+		"the app was healthy, and the reconcile was not done": {
+			[]phase{
+				{0, []Condition{ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "NotRolledOut", notRolledOut)}},
+				{4 * second, []Condition{ready(ConditionUnknown, "Progressing"), healthy(ConditionTrue, "RolledOut", "3/3 objects ready")}},
+				{40 * second, stuckForLong()},
+			}, 40 * second,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *instanceSim) {
+				s.goThrough(tt.phases)
+
+				took, err := s.wait(t.Context(), false, 5*time.Minute)
+
+				unhealthy := requireUnhealthy(t, err, WaitFailed)
+				assert.Equal(t, "ProgressDeadlineExceeded: "+notRolledOut, unhealthy.Message)
+				assert.Equal(t, tt.ends, took)
+			})
+		})
+	}
+}
+
+// What the instance said before it answered the request does not count as a
+// time without the report.
+func TestWaitForHealthy_UnchangedCountsTheTimeWithoutTheReportFromTheAnswerOn(t *testing.T) {
+	inBubble(t, func(t *testing.T, s *instanceSim) {
+		s.report(stuck()...)
+		s.onLook = func(int) error {
+			switch since := time.Since(s.start); {
+			case since >= 2*time.Minute:
+				s.answer(rolledOut()...)
+			case since >= time.Minute:
+				s.answer(stuckForLong()...)
+			}
+			return nil
+		}
+
+		took, err := s.wait(t.Context(), true, 5*time.Minute)
+
+		require.NoError(t, err)
+		assert.Equal(t, 2*time.Minute, took)
+	})
 }
 
 // A reconcile that fails after one that worked is tried again by the
@@ -406,6 +532,7 @@ func TestWaitForHealthy_TheTimeIsOver(t *testing.T) {
 			[]Condition{ready(ConditionTrue, "ReconciliationSucceeded"), healthy(ConditionFalse, "NotRolledOut", taskFailed)},
 			2 * time.Minute, 2 * time.Minute, taskFailed,
 		},
+		"stuck from the first look on":    {stuckForLong(), 2 * time.Minute, 2 * time.Minute, notRolledOut},
 		"not healthy, in the default":     {stuck(), 0, DefaultReconcileTimeout, notRolledOut},
 		"never reconciled: says the last": {[]Condition{ready(ConditionUnknown, "RenderQueued")}, time.Minute, time.Minute, "RenderQueued"},
 	}

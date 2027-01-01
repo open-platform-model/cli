@@ -151,17 +151,17 @@ func TestWaitHealthy_EndsAtTheLookThatShowsAFailure(t *testing.T) {
 func TestWaitHealthy_NamesAllThatFailed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, reads := watchedCluster(readings{
-			"migrate": {failedJob("migrate")},
+			"migrate": {shopJob("migrate"), failedJob("migrate")},
 			"web":     {rollingOut("web")},
 			"seed":    {completeJob("seed")},
-			"api":     {stuckDeployment("api")},
+			"api":     {rollingOut("api"), stuckDeployment("api")},
 		})
 
 		took, err := healthWait(t, client, shopJob("migrate"), rollingOut("web"), shopJob("seed"), rollingOut("api"))
 
 		require.Error(t, err)
-		assert.Zero(t, took, "it ends at the first look")
-		assert.Equal(t, map[string]int{"migrate": 1, "web": 1, "seed": 1, "api": 1}, reads)
+		assert.Equal(t, WaitPollInterval, took, "it ends at the second look")
+		assert.Equal(t, map[string]int{"migrate": 2, "web": 2, "seed": 1, "api": 2}, reads)
 		assert.Equal(t, []string{"Job/migrate: JobFailed", "Deployment/api: ProgressDeadlineExceeded"}, failures(t, err))
 		assert.Regexp(t, `Job/migrate in shop.*JobFailed.*Deployment/api in shop.*ProgressDeadlineExceeded`, err.Error())
 		assert.NotContains(t, err.Error(), "web")
@@ -187,6 +187,140 @@ func TestWaitHealthy_AFailureIsNotHiddenByTheOtherObjects(t *testing.T) {
 		require.Error(t, err)
 		assert.Less(t, took, 10*time.Second)
 		assert.Equal(t, []string{"Job/migrate: JobFailed"}, failures(t, err))
+	})
+}
+
+// oldReport is the Deployment x, stuck, whose report is still about the generation
+// before the apply.
+func oldReport() *unstructured.Unstructured {
+	return shopDeployment("x", 1, 0, "False", "ProgressDeadlineExceeded")
+}
+
+// A report that was there before the apply says nothing about it: the cause can
+// be repaired, and Kubernetes takes the report back only later.
+func TestWaitHealthy_AnOldReportOfAStuckRolloutIsWaitedOut(t *testing.T) {
+	for name, states := range map[string][]*unstructured.Unstructured{
+		"it stays until the app is healthy":             {stuckDeployment("x"), stuckDeployment("x"), stuckDeployment("x"), rolledOut("x")},
+		"only the number of pods changed":               {oldReport(), stuckDeployment("x"), stuckDeployment("x"), rolledOut("x")},
+		"it goes away before the app is healthy":        {oldReport(), stuckDeployment("x"), rollingOut("x"), rolledOut("x")},
+		"the first look finds it for the new version":   {stuckDeployment("x"), rollingOut("x"), rollingOut("x"), rolledOut("x")},
+		"it stays about the version before for a while": {oldReport(), oldReport(), stuckDeployment("x"), rolledOut("x")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, reads := watchedCluster(readings{"x": states})
+
+				_, err := healthWait(t, client, rollingOut("x"))
+
+				require.NoError(t, err)
+				assert.Equal(t, len(states), reads["x"])
+			})
+		})
+	}
+}
+
+func TestWaitHealthy_ARolloutThatStaysStuckIsWaitedForUntilTheTimeIsOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, _ := watchedCluster(readings{"x": {oldReport(), stuckDeployment("x")}, "web": {rolledOut("web")}})
+
+		took, err := healthWait(t, client, rollingOut("x"), rollingOut("web"))
+
+		require.EqualError(t, err, "timed out after 5m0s waiting for Deployment/x in shop to become ready")
+		assert.Equal(t, waitBudget, took)
+	})
+}
+
+// Once the report was away, it is news when it comes back.
+func TestWaitHealthy_EndsWhenARolloutGetsStuckAgain(t *testing.T) {
+	for name, away := range map[string]*unstructured.Unstructured{
+		"after it moved on": rollingOut("x"),
+		"after the controller of Kubernetes took it back for the version before": shopDeployment("x", 1, 0, "True", "NewReplicaSetCreated"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, reads := watchedCluster(readings{"x": {stuckDeployment("x"), stuckDeployment("x"), away, stuckDeployment("x")}})
+
+				_, err := healthWait(t, client, rollingOut("x"))
+
+				require.Error(t, err)
+				assert.Equal(t, []string{"Deployment/x: ProgressDeadlineExceeded"}, failures(t, err))
+				assert.Equal(t, 4, reads["x"])
+			})
+		})
+	}
+}
+
+// A Deployment that was only just made has no status at the first look.
+func TestWaitHealthy_EndsWhenANewDeploymentGetsStuck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		made := stuckDeployment("x")
+		delete(made.Object, "status")
+		client, reads := watchedCluster(readings{"x": {made, stuckDeployment("x")}})
+
+		_, err := healthWait(t, client, made)
+
+		require.Error(t, err)
+		assert.Equal(t, []string{"Deployment/x: ProgressDeadlineExceeded"}, failures(t, err))
+		assert.Equal(t, 2, reads["x"])
+	})
+}
+
+// A look that could not read the Deployment did not find it without the report.
+func TestWaitHealthy_AFailedReadIsNoLookWithoutTheReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, reads := watchedCluster(readings{"x": {stuckDeployment("x"), stuckDeployment("x"), rolledOut("x")}})
+		tries := 0
+		client.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+			tries++
+			if tries == 1 || tries == 3 {
+				return true, nil, apierrors.NewServiceUnavailable("it restarts")
+			}
+			return false, nil, nil
+		})
+
+		_, err := healthWait(t, client, rollingOut("x"))
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, reads["x"])
+	})
+}
+
+// Each Deployment has its own report: that of one is not news because another
+// one, here of the same name, was seen without.
+func TestWaitHealthy_JudgesTheReportOfEachDeploymentAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inNamespace := func(obj *unstructured.Unstructured, namespace string) *unstructured.Unstructured {
+			obj.SetNamespace(namespace)
+			return obj
+		}
+		client, _ := watchedCluster(nil)
+		looks := map[string]int{}
+		client.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			namespace := action.GetNamespace()
+			looks[namespace]++
+			if namespace == "fresh" && looks[namespace] < 4 {
+				return true, inNamespace(rollingOut("x"), namespace), nil
+			}
+			return true, inNamespace(stuckDeployment("x"), namespace), nil
+		})
+
+		_, err := healthWait(t, client, inNamespace(rollingOut("x"), "fresh"), inNamespace(rollingOut("x"), "old"))
+
+		require.EqualError(t, err, "Deployment/x in fresh has failed (ProgressDeadlineExceeded)")
+		assert.Equal(t, map[string]int{"fresh": 4, "old": 4}, looks)
+	})
+}
+
+// A task does not recover, so its failure counts from the first look on, and
+// the error does not name the old report beside it.
+func TestWaitHealthy_ATaskThatHadFailedBeforeEndsItAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, _ := watchedCluster(readings{"migrate": {failedJob("migrate")}, "api": {stuckDeployment("api")}})
+
+		took, err := healthWait(t, client, rollingOut("api"), shopJob("migrate"))
+
+		require.EqualError(t, err, "Job/migrate in shop has failed (JobFailed)")
+		assert.Zero(t, took)
 	})
 }
 

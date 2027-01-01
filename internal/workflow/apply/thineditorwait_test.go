@@ -325,7 +325,13 @@ func TestThinEditor_WaitFailsWithTheReason(t *testing.T) {
 
 func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
 	const taskFailed = "1/2 objects ready: Job demo/hello-migrate (NotReady)"
-	for reason, message := range map[string]string{"JobFailed": taskFailed, "ProgressDeadlineExceeded": notRolledOutMessage} {
+	for reason, tt := range map[string]struct {
+		message string
+		after   time.Duration
+	}{
+		"JobFailed":                {taskFailed, 4 * time.Second},
+		"ProgressDeadlineExceeded": {notRolledOutMessage, time.Minute},
+	} {
 		for _, sameSpec := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, same spec %t", reason, sameSpec), func(t *testing.T) {
 				withItsOwnClock(t, func(t *testing.T) {
@@ -333,22 +339,58 @@ func TestThinEditor_WaitEndsAtOnceAtAFailure(t *testing.T) {
 					m.sameSpec = sameSpec
 					m.written = m.unhealthy
 					m.onRequest = func() error { m.answered(); return nil }
-					m.onLook = func(look int) error {
-						if look == 3 {
-							m.failed(reason, message)
+					start := time.Now()
+					m.onLook = func(int) error {
+						if time.Since(start) >= tt.after {
+							m.failed(reason, tt.message)
 						}
 						return nil
 					}
-					start := time.Now()
 
 					stdout, _, err := m.apply(Options{Wait: true, Timeout: 5 * time.Minute})
 
 					requireExitCode(t, err, opmexit.ExitGeneralError)
-					assert.Less(t, time.Since(start), 30*time.Second, "it does not wait until the time is over")
-					assert.Equal(t, 3, m.looks)
-					assert.Contains(t, err.Error(), `instance "hello" was applied but is not healthy: `+reason+": "+message+"\n")
+					assert.Equal(t, tt.after, time.Since(start), "it does not wait until the time is over")
+					assert.Contains(t, err.Error(), `instance "hello" was applied but is not healthy: `+reason+": "+tt.message+"\n")
 					assert.Contains(t, err.Error(), "opm instance status hello -n demo")
 					assert.NotContains(t, err.Error(), "timed out")
+					assert.Empty(t, stdout, "no success is printed")
+				})
+			})
+		}
+	}
+}
+
+// A rollout that was stuck before the apply is waited for, also when the
+// controller reports it anew in its answer.
+func TestThinEditor_WaitGoesOnAtAnOldReportOfAStuckRollout(t *testing.T) {
+	for name, healthy := range map[string]bool{"gets healthy": true, "stays": false} {
+		for _, sameSpec := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, same spec %t", name, sameSpec), func(t *testing.T) {
+				withItsOwnClock(t, func(t *testing.T) {
+					m := newManagedInstance(t)
+					m.sameSpec = sameSpec
+					stuck := func() { m.failed("ProgressDeadlineExceeded", notRolledOutMessage) }
+					m.written = stuck
+					m.onRequest = func() error { m.answered(); stuck(); return nil }
+					start := time.Now()
+					m.onLook = func(int) error {
+						if healthy && time.Since(start) >= time.Minute {
+							m.healthy()
+						}
+						return nil
+					}
+
+					stdout, _, err := m.apply(Options{Wait: true, Timeout: 5 * time.Minute})
+
+					if healthy {
+						require.NoError(t, err)
+						assert.Contains(t, stdout, "healthy")
+						return
+					}
+					requireExitCode(t, err, opmexit.ExitGeneralError)
+					assert.Equal(t, 5*time.Minute, time.Since(start))
+					assert.Contains(t, err.Error(), notRolledOutMessage)
 					assert.Empty(t, stdout, "no success is printed")
 				})
 			})
