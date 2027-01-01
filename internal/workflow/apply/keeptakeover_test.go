@@ -200,21 +200,28 @@ func TestExecute_AMarkSetDuringTheWayBackFromTheControllerStays(t *testing.T) {
 // one without the value of the module. A policy that protects marks accepts it.
 func TestExecute_TheCheckLeavesOutWhatTheApplyLeavesOut(t *testing.T) {
 	withReleasedCLIVersion(t)
-	for name, edit := range map[string]func(*unstructured.Unstructured){"no port": nil, "a port to take back": setPort(8080)} {
+	for name, tc := range map[string]struct {
+		edit   func(*unstructured.Unstructured)
+		module string
+	}{
+		"no port":             {nil, "false"},
+		"a port to take back": {setPort(8080), "false"},
+		"a wrong value":       {nil, "False"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			c := newManagedCluster(t)
 			c.applyAs(byCLI, keeping(deployment(80), "false"))
-			c.editAs(byEdit, deployment(80), markAnd("true", edit))
+			c.editAs(byEdit, deployment(80), markAnd("true", tc.edit))
 			c.policy = func(obj *unstructured.Unstructured) error {
-				if obj.GetAnnotations()[opmlabels.AnnotationKeep] != "false" {
+				if value, set := obj.GetAnnotations()[opmlabels.AnnotationKeep]; !set || value == "true" {
 					return nil
 				}
 				return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("a mark is not taken off"))
 			}
 
 			log := captureLog(t)
-			require.NoError(t, c.execute(Options{DryRun: true}, keeping(deployment(9090), "false")), log.String())
-			require.NoError(t, c.execute(Options{}, keeping(deployment(9090), "false")), log.String())
+			require.NoError(t, c.execute(Options{DryRun: true}, keeping(deployment(9090), tc.module)), log.String())
+			require.NoError(t, c.execute(Options{}, keeping(deployment(9090), tc.module)), log.String())
 
 			c.assertPorts(deployment(80), map[string]int64{"http": 9090})
 			assert.Equal(t, "true", c.keepValue(deployment(80)))
@@ -415,4 +422,42 @@ func TestExecute_AFailedReadLeavesTheMarkOfTheModule(t *testing.T) {
 			assert.Equal(t, value, c.keepValue(deployment(80)), "read %d", nth)
 		}
 	}
+}
+
+// A person takes a wrong mark off while the apply takes over what the
+// controller applied. The value of the module is then written in the same apply.
+func TestExecute_AMarkTakenOffDuringTheWayBackGivesWayToTheModule(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byController, keeping(deployment(80), "true"))
+	c.editAs("kubectl-annotate", deployment(80), markAnd("ture", nil))
+	c.beforeTakeover = func(attempt int) {
+		if attempt == 1 {
+			c.editAs("kubectl-annotate", deployment(80), markAnd("false", nil))
+		}
+	}
+
+	log := captureLog(t)
+	require.NoError(t, c.execute(Options{}, keeping(deployment(80), "true")))
+
+	assert.Equal(t, "true", c.keepValue(deployment(80)))
+	assertReports(t, log.String())
+}
+
+// A mark set by hand during the apply decides which value is reported.
+func TestExecute_AWrongValueLeftOutAfterASecondReadIsReported(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byController, deployment(80))
+	c.beforeTakeover = func(attempt int) {
+		if attempt == 1 {
+			c.editAs("kubectl-annotate", deployment(80), markAnd("true", nil))
+		}
+	}
+
+	log := captureLog(t)
+	require.NoError(t, c.execute(Options{}, keeping(deployment(80), "False")))
+
+	assert.Equal(t, "true", c.keepValue(deployment(80)))
+	assertReports(t, log.String(), wrongInModule("Deployment/default/shop", "False"))
 }

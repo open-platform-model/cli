@@ -580,8 +580,10 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 		if err != nil {
 			return "", false, notes, err
 		}
-		// Somebody may have marked the object since the first read.
-		obj = withoutOverwrittenMark(obj, current)
+		if current != existing {
+			// Somebody may have set or taken off a mark since the first read.
+			obj = guardPVCResize(ctx, client, withoutOverwrittenMark(module, current), current)
+		}
 	} else {
 		obj = withoutUnreadMark(obj, getErr)
 	}
