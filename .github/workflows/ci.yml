@@ -93,7 +93,7 @@ jobs:
       - name: Seed the job-local registry from the tree
         run: hack/fixtures.sh seed
       - name: Run unit tests
-        run: go test ./internal/... ./hack/...
+        run: go test -timeout 20m ./internal/... ./hack/...
 
   openspec:
     # Spec-only work lands as direct commits on main, which pr.yml never sees,

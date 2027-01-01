@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 
+	cmdinstance "github.com/open-platform-model/cli/internal/cmd/instance"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -539,6 +541,7 @@ func (c *shopCluster) run(args ...string) (code int, printed, said string) {
 	t := c.t
 	t.Helper()
 	isolate(t, c.registry)
+	waits(t, &cmdinstance.PruneAnswerWait, 300*time.Millisecond)
 	if c.cueCache != "" {
 		t.Setenv("CUE_CACHE_DIR", c.cueCache)
 	}

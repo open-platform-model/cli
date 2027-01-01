@@ -473,6 +473,9 @@ func TestHandoff_SaysWhatDecidesADelete(t *testing.T) {
 			step: func(c *shopCluster) { c.namespaceSaysNothing(); c.decides(true, byDefault)() },
 			want: deleteRemoves, says: []string{"default"}},
 
+		"the controller says it a moment later": {
+			step: func(c *shopCluster) { c.applied(); c.controller = then(c.applied, c.decides(true, spec)) },
+			want: deleteRemoves, says: []string{"spec.prune"}},
 		"the controller has not said it": {step: (*shopCluster).applied,
 			want: deleteMayRemove, says: []string{"not looked at the last change"}},
 		"the controller has not said it, and the namespace protects": {mark: no, step: (*shopCluster).applied,

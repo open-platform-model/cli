@@ -292,20 +292,21 @@ func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done 
 	}, "\n"))
 }
 
-// pruneAnswerWait bounds the wait for what the controller says about a delete.
-// It writes that in a request of its own, a moment after its success.
-const pruneAnswerWait = 3 * time.Second
+// PruneAnswerWait bounds the wait for what the controller says about a delete.
+// It writes that in a request of its own, a moment after its success. Tests
+// shorten it.
+var PruneAnswerWait = 3 * time.Second
 
 // withPruneAnswer is rec, or a later read of it, with the answer whether a
 // delete removes the objects. The answer can still be open when the wait ends.
 func withPruneAnswer(ctx context.Context, k8sClient *kubernetes.Client, rec *inventory.Record) *inventory.Record {
-	deadline := time.Now().Add(pruneAnswerWait)
+	deadline := time.Now().Add(PruneAnswerWait)
 	for {
 		rec.JudgePrune(ctx, k8sClient, inventory.ReadNamespaceMarks(ctx, k8sClient, rec.Namespace))
 		if !rec.PruneUnsettled() || time.Now().After(deadline) {
 			return rec
 		}
-		time.Sleep(pruneAnswerWait / 10)
+		time.Sleep(PruneAnswerWait / 10)
 		now, err := inventory.GetRecord(ctx, k8sClient, rec.Name, rec.Namespace)
 		if err != nil || now == nil || now.UID != rec.UID || inventory.ResolveOwnership(now) != inventory.ModeControllerOwned {
 			return rec
