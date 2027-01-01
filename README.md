@@ -122,7 +122,7 @@ with code 1, and another apply gives its version to the new owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
-| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Warns of each field that only the files set beside the values, because the controller will not apply it. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
+| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Warns of each field that only the files set beside the values, because the controller will not apply it, and refuses such a field when it is the mark `opmodel.dev/keep` of an object that nobody marked by hand. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune`, the namespace and the controller — see below. |
 
 > **Three settings decide whether a controller-owned delete removes anything:**

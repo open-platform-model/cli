@@ -51,6 +51,8 @@ type checks struct {
 	controller inventory.ControllerRun
 	// deletes are the objects that the controller would delete.
 	deletes []*unstructured.Unstructured
+	// marks is whether the controller knows the keep annotation.
+	marks inventory.KeepSupport
 }
 
 func (c *checks) say(state CheckState, text string, lines ...string) {
@@ -95,6 +97,7 @@ func (c *checks) verdict(ctx context.Context) error {
 func checkToController(ctx context.Context, req Request) (registers []string, err error) {
 	c := &checks{req: req}
 	c.controllerRuns(ctx)
+	c.marks = inventory.ControllerKnowsKeep(ctx, req.Client)
 	rec := req.Record
 	if rec.Suspended {
 		c.refuse("the instance is suspended", "spec.suspend is true, and the controller applies nothing until it is false:",

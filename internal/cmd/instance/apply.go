@@ -79,7 +79,11 @@ with exit code 1. A user who may not read the namespace gets no warning.
 
 The controller applies the module and its values. Apply warns of each field
 that only the files of a controller-managed instance set beside the values,
-such as a memory limit, because the controller will not apply it.
+such as a memory limit, because the controller will not apply it. It applies
+nothing and exits 2, also with --force and on a dry run, when such a field is the
+annotation opmodel.dev/keep=true of an object that nobody marked by hand: a
+delete would remove that object. Set the mark in the module or with
+'kubectl annotate'.
 
 On a controller-managed instance whose controller prunes (status.prune, or
 spec.prune when the controller does not report it), apply also refuses --no-prune

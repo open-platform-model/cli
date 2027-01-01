@@ -60,7 +60,8 @@ the registry, when the instance is suspended or its last apply did not finish,
 when the app would start on another disk than the one with its data, and when
 the files of the instance set something beside the settings of the module, such
 as a memory limit: the ModuleInstance does not hold it, so the controller would
-drop it. --to cli is refused while Flux or Argo CD writes the ModuleInstance,
+drop it. A mark opmodel.dev/keep that was set with kubectl stays, and an object
+with one stays also when the module no longer has it. --to cli is refused while Flux or Argo CD writes the ModuleInstance,
 and for an instance that registers a provider. --dry-run runs the checks and
 changes nothing. The value of a Secret is never printed.
 

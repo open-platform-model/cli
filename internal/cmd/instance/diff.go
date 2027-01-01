@@ -143,10 +143,14 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		withoutFiles := func(ctx context.Context) (*render.Result, error) {
 			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
 		}
-		if result, dropped, err = workflowapply.ControllerBuild(ctx, result, withoutFiles,
-			"the diff shows the files, and the controller may not apply all of it", instanceLog); err != nil {
+		var drops workflowapply.Dropped
+		if result, drops, err = workflowapply.ControllerBuild(ctx, result, withoutFiles); err != nil {
 			return err
 		}
+		if warning := drops.Warning("the diff shows the files, and the controller may not apply all of it"); warning != "" {
+			instanceLog.Warn(warning)
+		}
+		dropped = drops.Text
 	}
 
 	// A finished task the cluster cleaned up is not created again.

@@ -60,6 +60,9 @@ type Dropped struct {
 	Marked  []*unstructured.Unstructured
 	Unknown error
 }
+
+// Warning is the text for a failed build, with what follows from it.
+func (d Dropped) Warning(consequence string) string
 ```
 
 `ControllerBuild` gives a `Dropped` in place of the text. `opm instance diff` uses the text alone.
@@ -68,7 +71,7 @@ Example:
 
 ```text
 $ opm instance apply
-Error: nothing was applied. The controller would not see this mark, and a delete could remove the object:
+Error: nothing was applied. The controller would not see this mark of the files, and a delete could remove the object:
   PersistentVolumeClaim/shop-data  .metadata.annotations.opmodel.dev/keep
 Put it into the module, or onto the object:
   kubectl annotate persistentvolumeclaims shop-data -n shop opmodel.dev/keep=true

@@ -68,6 +68,20 @@ When the build without the files fails, `opm instance apply` SHALL warn that it 
 - **WHEN** the live claim carries the mark already
 - **THEN** the command warns and goes on
 
+### Requirement: A thin-editor apply reports the wrong keep values of the module
+
+An apply of a controller-managed instance, and its dry run, SHALL warn once for each object that the controller will apply and whose `opmodel.dev/keep` annotation has a value other than `true` and `false`. It SHALL NOT read the live objects for it: the controller reports a value that was set by hand. The warning SHALL say what the controller in the cluster does with such an object, and SHALL NOT stop the apply.
+
+#### Scenario: The module sets a wrong value
+
+- **WHEN** a rendered Secret of a controller-managed instance carries `opmodel.dev/keep: "ture"`
+- **THEN** the apply and its dry run warn with the object and the value, and the spec is written as without it
+
+#### Scenario: Only the files set a wrong value
+
+- **WHEN** the files set `opmodel.dev/keep: "ture"` on an object that the module does not mark
+- **THEN** this warning is not printed, and the mark is refused or named as one of the files
+
 ## ADDED Requirements
 
 ### Requirement: An apply refuses a mark that the controller would not see
@@ -128,3 +142,8 @@ When only the files of an instance of the controller set an `opmodel.dev/keep` a
 
 - **WHEN** the files of an instance of the CLI set the mark
 - **THEN** it is applied as before
+
+#### Scenario: An object that only the files bring
+
+- **WHEN** the files bring a marked object that the module does not have
+- **THEN** the command exits 2 when that object is in the cluster without the mark, and else names it as one that the controller will not apply

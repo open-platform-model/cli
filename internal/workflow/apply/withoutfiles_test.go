@@ -13,9 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 	"github.com/open-platform-model/cli/internal/output"
 	workflowrender "github.com/open-platform-model/cli/internal/workflow/render"
 )
@@ -178,14 +181,15 @@ func TestExecute_NamesWhatTheControllerWillNotApply(t *testing.T) {
 	}
 }
 
-// Without the mark the controller can delete the object, so it stands before
-// what other objects and the same one lose.
+// Somebody marked the object by hand, so nothing is refused. The mark still
+// stands before what other objects and the same one lose.
 func TestExecute_NamesTheMarkThatKeepsAnObjectFirst(t *testing.T) {
 	marked := web(func(obj *unstructured.Unstructured) {
 		limitMemory(obj)
 		obj.SetAnnotations(map[string]string{"example.com/team": "shop", "opmodel.dev/keep": "true"})
 	})
-	a := newFilesApply(t, movedCluster(false), objects(renderedConfigMap("extra"), marked), objects(web(nil)))
+	live := kubetest.Annotated(t, web(nil), opmlabels.AnnotationKeep, "true")
+	a := newFilesApply(t, movedCluster(false, live), objects(renderedConfigMap("extra"), marked), objects(web(nil)))
 
 	said, err := a.run()
 
