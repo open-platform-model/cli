@@ -68,9 +68,10 @@ Example:
 ```text
 $ opm instance handoff shop -n shop --to controller --service-account nobody
 waiting for the controller to apply shop (timeout 5m0s)
-the controller cannot apply shop: taking it back
-the controller could not apply shop: ImpersonationFailed: ServiceAccount "nobody" not found
-The CLI looks after shop again, and its ModuleInstance says what it said before.
+the move did not end well, taking shop back
+waiting for the controller to let go of shop
+the controller could not apply shop: ImpersonationFailed: serviceAccount shop/nobody not found
+The CLI looks after shop again, with the owner, the ServiceAccount and spec.prune from before
 ```
 
 ## Risks / Trade-offs

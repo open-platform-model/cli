@@ -29,6 +29,20 @@ When a move to the controller that this run wrote does not end well, the command
 - **WHEN** `spec.values` or `spec.module` was changed during the wait
 - **THEN** that change stays, and only the three fields go back
 
+### Requirement: The command tells why the controller does not get on
+
+While it waits, the command SHALL tell of a failed try that the controller reports for the generation of the move, each reason once. At the time limit it SHALL name what the controller reported last for that generation, and say so when it reported nothing. It SHALL NOT show a report on an earlier generation as the answer.
+
+#### Scenario: A try fails and a later one does not
+
+- **WHEN** the controller reports `Ready=False` with the same reason twice and then `Ready=True`
+- **THEN** the output shows the reason and the message once, and the command exits 0
+
+#### Scenario: Only an old report
+
+- **WHEN** the time is up and the last report is on the generation before the move
+- **THEN** the output says that the controller reported nothing about this move
+
 ### Requirement: A failed move is not taken back over somebody else's change
 
 The command SHALL write nothing more when, after its write, the owner, the ServiceAccount or `spec.prune` is another one than it wrote, or when the instance is gone, is being deleted or was created again. It SHALL say what it found and exit 1. It SHALL also take nothing back when the controller had the instance before the run.
