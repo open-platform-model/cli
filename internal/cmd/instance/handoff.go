@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -61,9 +62,17 @@ go, removes the controller's finalizer and touches no object. It also works
 when no controller runs. spec.serviceAccountName and spec.prune stay, and have
 no effect while the CLI is the owner.
 
-When the command is interrupted or the controller does not answer within
---timeout, the instance has its new owner. Run the same command again to go on
-from there.
+The move counts as done when the controller reports that it has applied the
+instance and no object names the CLI as its manager any more. When the
+controller cannot apply it, when --timeout is over or when the command is
+interrupted, the command takes the instance back: the owner, the ServiceAccount
+and spec.prune get what they said before. A second interrupt ends the command
+at once and leaves the instance where it is. What the controller did to objects
+before it failed stays, and is counted in the output.
+
+--to cli takes nothing back. When it is interrupted or the controller does not
+answer within --timeout, the CLI is the owner already. Run the same command
+again to go on from there.
 
 Exit codes: 0 when the instance is where it should be, also when it was there
 already; 1 when the move did not end well; 2 when it was refused and nothing
@@ -123,7 +132,8 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 	}
 	instanceLog := output.InstanceLogger(rec.Name)
 
-	// The first interrupt ends the wait in words, a second one the process.
+	// The first interrupt ends the move, which may take the instance back, and
+	// a second one the process.
 	moveCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(moveCtx, stop)
@@ -142,7 +152,7 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 	}
 	done, err := handoff.ToController(moveCtx, req)
 	if err != nil {
-		return err
+		return withChanges(err, done, instanceLog)
 	}
 	reportToController(ctx, k8sClient, done, instanceLog)
 	return nil
@@ -159,11 +169,33 @@ func reportToCLI(done *handoff.Outcome, instanceLog *log.Logger) {
 	output.Details(fmt.Sprintf("The CLI looks after %s again. This command changed no object of it.", done.Record.Name))
 }
 
-func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done *handoff.Outcome, instanceLog *log.Logger) {
-	rec := done.Record
-	for _, u := range done.Changes.Unreadable {
+// withChanges adds to the error of a failed move what the controller did to the
+// objects before. done is nil when that is not known.
+func withChanges(err error, done *handoff.Outcome, instanceLog *log.Logger) error {
+	if done == nil {
+		return err
+	}
+	if done.Warning != "" {
+		instanceLog.Warn(done.Warning)
+	}
+	warnUnreadable(done.Changes, instanceLog)
+	var exit *opmexit.ExitError
+	if done.Changes.Any() && errors.As(err, &exit) {
+		exit.Err = fmt.Errorf("%w\nObjects changed during the move: %s\n"+
+			"The next 'opm instance apply' writes the objects of your version again", exit.Err, describeChanges(done.Changes))
+	}
+	return err
+}
+
+func warnUnreadable(changes handoff.Changes, instanceLog *log.Logger) {
+	for _, u := range changes.Unreadable {
 		instanceLog.Warn(output.FormatResourceLine(u.Entry.Kind, u.Entry.Namespace, u.Entry.Name, output.StatusCannotCheck), "error", u.Err)
 	}
+}
+
+func reportToController(ctx context.Context, k8sClient *kubernetes.Client, done *handoff.Outcome, instanceLog *log.Logger) {
+	rec := done.Record
+	warnUnreadable(done.Changes, instanceLog)
 	lead := fmt.Sprintf("The controller looks after %s now.", rec.Name)
 	if done.Already {
 		lead = fmt.Sprintf("The controller looks after %s already and has applied it.", rec.Name)

@@ -18,9 +18,9 @@ import (
 	"github.com/open-platform-model/cli/internal/version"
 )
 
-// writeTimeout bounds the write of the owner, which an interrupt does not cut
+// writeTimeout bounds a write with its tries, which an interrupt does not cut
 // off: after it the command knows who has the instance.
-const writeTimeout = 30 * time.Second
+const writeTimeout = 20 * time.Second
 
 // Request is one move.
 type Request struct {
@@ -38,7 +38,7 @@ type Request struct {
 	Say func(msg string)
 }
 
-// Outcome is a move that ended well.
+// Outcome is a move that ended well, or one that failed and was taken back.
 type Outcome struct {
 	// Record is the instance as last read.
 	Record *inventory.Record
@@ -51,8 +51,10 @@ type Outcome struct {
 }
 
 // ToController gives the instance to the controller and waits until the
-// controller has applied it. For an instance that the controller has already
-// it only waits.
+// controller has applied it. When that does not happen, or ctx is canceled, it
+// takes the instance back, and returns with the error an Outcome that says what
+// the controller did to the objects. For an instance that the controller has
+// already it only waits, and takes nothing back.
 func ToController(ctx context.Context, req Request) (*Outcome, error) {
 	rec := req.Record
 	already := inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned
@@ -65,22 +67,32 @@ func ToController(ctx context.Context, req Request) (*Outcome, error) {
 			rec.Name, accountOf(rec), req.ServiceAccount, rec.Name, rec.Namespace, req.ServiceAccount))
 	}
 	if !already {
-		var err error
-		rec, err = write(ctx, req, inventory.Handover{
+		to := inventory.Handover{
 			Owner:          inventory.OwnerController,
 			ServiceAccount: req.ServiceAccount,
 			TurnPruneOn:    rec.SpecPrune == nil,
-		})
+		}
+		var err error
+		rec, err = write(ctx, req, to)
+		if errors.Is(err, inventory.ErrUnclear) {
+			return goBack(ctx, req, to.Of(req.Record), err)
+		}
 		if err != nil {
-			return nil, err
+			return nil, notWritten(req.Record, err)
 		}
 	}
 
-	rec, err := awaitApplied(ctx, req, rec)
-	if err != nil {
-		return nil, err
+	now, err := awaitApplied(ctx, req, rec)
+	var elsewhere *notOursError
+	switch {
+	case err == nil:
+		return &Outcome{Record: now, Already: already, Changes: req.Before.compare(ctx, req.Client, now)}, nil
+	case errors.As(err, &elsewhere):
+		return nil, failed(err)
+	case already:
+		return nil, failed(fmt.Errorf("%w\nThe controller had %s before this command, so it stays there.\n%s", err, rec.Name, whatNext(rec)))
 	}
-	return &Outcome{Record: rec, Already: already, Changes: req.Before.compare(ctx, req.Client, rec)}, nil
+	return goBack(ctx, req, rec, err)
 }
 
 // ToCLI takes the instance back: it waits until the controller has let go and
@@ -98,8 +110,13 @@ func ToCLI(ctx context.Context, req Request) (*Outcome, error) {
 	}
 	if !already {
 		var err error
-		if rec, err = write(ctx, req, inventory.Handover{Owner: inventory.OwnerCLI}); err != nil {
-			return nil, err
+		rec, err = write(ctx, req, inventory.Handover{Owner: inventory.OwnerCLI})
+		if errors.Is(err, inventory.ErrUnclear) {
+			return nil, &opmexit.ExitError{Code: unansweredCode(err), Err: fmt.Errorf(
+				"%w\nThe owner of %s may have changed. Run the command again: it goes on from there", err, req.Record.Name)}
+		}
+		if err != nil {
+			return nil, notWritten(req.Record, err)
 		}
 	}
 
@@ -142,26 +159,39 @@ func accountOf(rec *inventory.Record) string {
 	return fmt.Sprintf("as %q", rec.ServiceAccountName)
 }
 
+// errInterrupted is an interrupt before anything was written.
+var errInterrupted = errors.New("interrupted: nothing was changed")
+
 // write changes the owner. An interrupt before it ends the command, and one
 // during it does not.
 func write(ctx context.Context, req Request, to inventory.Handover) (*inventory.Record, error) {
-	rec := req.Record
 	if ctx.Err() != nil {
-		return nil, failed(errors.New("interrupted: nothing was changed"))
+		return nil, errInterrupted
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
-	written, err := inventory.PatchHandover(ctx, req.Client, rec, to)
+	return inventory.PatchHandover(ctx, req.Client, req.Record, to)
+}
+
+// notWritten is a move whose first write is known to have changed nothing.
+func notWritten(rec *inventory.Record, err error) error {
 	switch {
-	case err == nil:
-		return written, nil
+	case errors.Is(err, errInterrupted):
+		return failed(err)
 	case errors.Is(err, inventory.ErrInstanceChanged):
-		return nil, failed(fmt.Errorf("%w\nNothing was changed by this command. Look at the instance, then run the command again", err))
-	case apierrors.IsNotFound(err), apierrors.IsConflict(err), !kubernetes.Unanswered(err):
-		return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nThe owner of %s is as before", err, rec.Name)}
+		return failed(fmt.Errorf("%w\nThis command did not move it. Look at the instance, then run the command again", err))
 	}
-	return nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf(
-		"%w\nThe cluster gave no clear answer, so the owner of %s may have changed. Run the command again: it goes on from there", err, rec.Name)}
+	return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\nThe owner of %s is as before", err, rec.Name)}
+}
+
+// unansweredCode is the exit code for requests without an answer. A server that
+// answers with a failure of its own keeps the code of that.
+func unansweredCode(err error) int {
+	var status apierrors.APIStatus
+	if errors.As(err, &status) {
+		return cmdutil.ExitCodeFromK8sError(err)
+	}
+	return opmexit.ExitConnectivityError
 }
 
 func failed(err error) error {
@@ -170,7 +200,7 @@ func failed(err error) error {
 
 // notFinished is a way back that ended after the CLI became the owner.
 func notFinished(ctx context.Context, rec *inventory.Record, err error) error {
-	again := fmt.Sprintf("opm instance handoff %s -n %s --to cli", rec.Name, rec.Namespace)
+	again := wayBack(rec)
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		return failed(fmt.Errorf("interrupted: the CLI looks after %s now, and the controller has not let go of it yet: it may still be applying it\n"+

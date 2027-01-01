@@ -110,7 +110,8 @@ the controller's own manifests) or one that `opm instance handoff` moved.
 
 `opm instance handoff <name> --to controller` gives a running instance to the
 controller, and `--to cli` takes it back. Neither replaces an object or restarts
-a pod. No other command changes the owner.
+a pod. When the controller cannot apply the instance, or you press Ctrl-C, the
+command takes the instance back. No other command changes the owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|

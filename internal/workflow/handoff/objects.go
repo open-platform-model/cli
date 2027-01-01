@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -29,6 +30,8 @@ type objectState struct {
 	uid types.UID
 	// pods is the pod template of a workload, nil for any other object.
 	pods any
+	// namesCLI says that its managed-by label names the CLI.
+	namesCLI bool
 }
 
 // Objects are the objects of an instance at one moment.
@@ -44,12 +47,39 @@ func NewObjects(rec *inventory.Record, live []*unstructured.Unstructured, unread
 	o := Objects{recorded: rec.Inventory.Entries, live: map[objectKey]objectState{}, unreadable: map[objectKey]inventory.UnreadableEntry{}}
 	for _, obj := range live {
 		pods, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "template") //nolint:errcheck // an object without one has no pods
-		o.live[keyOfObject(obj)] = objectState{uid: obj.GetUID(), pods: pods}
+		o.live[keyOfObject(obj)] = objectState{uid: obj.GetUID(), pods: pods, namesCLI: namesCLI(obj)}
 	}
 	for _, u := range unreadable {
 		o.unreadable[keyOf(u.Entry)] = u
 	}
 	return o
+}
+
+func namesCLI(obj *unstructured.Unstructured) bool {
+	return obj.GetLabels()[opmlabels.ManagedBy] == opmlabels.ManagedByCLI
+}
+
+// namingCLI are the recorded objects that named the CLI as their manager.
+func (o Objects) namingCLI() []k8sinventory.Entry {
+	return slices.DeleteFunc(slices.Clone(o.recorded), func(e k8sinventory.Entry) bool { return !o.live[keyOf(e)].namesCLI })
+}
+
+// stillNamingCLI are those of entries that name the CLI now. The controller
+// writes its own name on each object that it applies, so it has not applied
+// these. A finished Job is not applied again, and what cannot be read says
+// nothing.
+func stillNamingCLI(ctx context.Context, client *kubernetes.Client, entries []k8sinventory.Entry) []k8sinventory.Entry {
+	if len(entries) == 0 {
+		return nil
+	}
+	some := &inventory.Record{}
+	some.Inventory.Entries = entries
+	live, _, _, _ := inventory.DiscoverResourcesFromInventory(ctx, client, some) //nolint:errcheck,dogsled // always nil, a failed read is reported per entry
+	naming := map[objectKey]bool{}
+	for _, obj := range live {
+		naming[keyOfObject(obj)] = namesCLI(obj) && !kubernetes.JobFinished(obj)
+	}
+	return slices.DeleteFunc(slices.Clone(entries), func(e k8sinventory.Entry) bool { return !naming[keyOf(e)] })
 }
 
 // Changes counts what happened to the objects of an instance.
@@ -62,6 +92,9 @@ type Changes struct {
 	// Unreadable could not be read before or after; nothing is said of them.
 	Unreadable []inventory.UnreadableEntry
 }
+
+// Any reports that an object is not as it was.
+func (c Changes) Any() bool { return c.Created+c.Deleted+c.Replaced+c.Restarted > 0 }
 
 // compare reads the objects of now, and those that were recorded before, and
 // counts what is different.

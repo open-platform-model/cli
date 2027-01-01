@@ -3,6 +3,7 @@ package cmd
 import (
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -654,4 +655,30 @@ func TestHandoff_ToCLIWithAControllerThatStartsDuringTheWait(t *testing.T) {
 	assert.Equal(t, 0, code, said)
 	assert.Empty(t, c.controller, "the acknowledgement was awaited")
 	assert.Equal(t, []any{"example.com/keep-me"}, c.finalizers())
+}
+
+// Whoever watches sees why the controller does not get on, before the time is
+// up, and each reason once.
+func TestHandoff_TellsOfAFailedTryDuringTheWait(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerCLI)
+	c.controller = then(c.progressing, c.retrying, c.retrying, c.applied)
+
+	code, said := c.handoff(toController...)
+
+	assert.Equal(t, 0, code, said)
+	assert.Equal(t, 1, strings.Count(said, "services is forbidden"), said)
+}
+
+// A report from before the move is no answer to it, and is not shown as one.
+func TestHandoff_AnOldReportIsNotTheLastWord(t *testing.T) {
+	waits(t, &inventory.HandoverGrace, time.Second)
+	c := newShopCluster(t, inventory.OwnerCLI)
+	before := c.spec()
+	c.report("Ready", "Unknown", "ManagedExternally", "not mine")
+
+	code, said := c.handoff("--to", "controller", "--timeout", "1s")
+
+	c.assertTakenBack(before, code, said)
+	assert.NotContains(t, said, "ManagedExternally")
+	assert.Contains(t, said, "reported nothing")
 }

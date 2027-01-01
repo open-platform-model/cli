@@ -59,6 +59,8 @@ type controllerFound struct {
 	runs controllerRuns
 	// namespace and name are the Deployment that runs, for runsOne.
 	namespace, name string
+	// ready says that a pod of that Deployment is ready.
+	ready bool
 	// unseen says that the Deployment of the earlier install may not be read,
 	// while the present one was read and holds no running controller.
 	unseen bool
@@ -88,7 +90,8 @@ func findRunningController(ctx context.Context, client *kubernetes.Client) (cont
 			return controllerFound{}, fmt.Errorf("reading Deployment %s/%s: %w", d.namespace, d.name, err)
 		}
 		if asksForReplicas(deployment) {
-			return controllerFound{runs: runsOne, namespace: d.namespace, name: d.name}, nil
+			ready, _, _ := unstructured.NestedInt64(deployment.Object, "status", "readyReplicas") //nolint:errcheck // absent is none
+			return controllerFound{runs: runsOne, namespace: d.namespace, name: d.name, ready: ready > 0}, nil
 		}
 	}
 	return found, nil
@@ -125,7 +128,7 @@ func nothingToAwait(rec *Record) bool {
 func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(context.Context) (*Record, error),
 	timeout time.Duration, waiting func(),
 ) (warning string, err error) {
-	w, err := awaitAcknowledgement(ctx, client, read, timeout, waiting)
+	w, err := awaitAcknowledgement(ctx, client, read, timeout, false, waiting)
 	switch {
 	case err != nil:
 		return "", err
@@ -139,15 +142,16 @@ func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(con
 
 // awaitAcknowledgement is the wait behind AwaitHandover. It returns when there
 // is nothing to await, when no controller runs or when the time is up, and
-// leaves it to the caller what follows from that.
+// leaves it to the caller what follows from that. With onlyReady the wait for a
+// controller without a ready pod is a short one.
 func awaitAcknowledgement(ctx context.Context, client *kubernetes.Client, read func(context.Context) (*Record, error),
-	timeout time.Duration, waiting func(),
+	timeout time.Duration, onlyReady bool, waiting func(),
 ) (*handoverWait, error) {
 	rec, err := read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading inventory: %w", err)
 	}
-	w := &handoverWait{start: time.Now(), timeout: ResolveTimeout(timeout)}
+	w := &handoverWait{start: time.Now(), timeout: ResolveTimeout(timeout), onlyReady: onlyReady}
 	for first := true; ; first = false {
 		if err == nil && nothingToAwait(rec) {
 			w.last, w.readErr, w.answered = rec, nil, true
@@ -158,11 +162,9 @@ func awaitAcknowledgement(ctx context.Context, client *kubernetes.Client, read f
 		} else {
 			w.readErr = err
 		}
-		if w.found.runs == runsUnasked {
-			w.found, w.runsErr = findRunningController(ctx, client)
-			if w.found.runs == runsNone {
-				return w, nil
-			}
+		w.lookForController(ctx, client)
+		if w.found.runs == runsNone {
+			return w, nil
 		}
 		if first {
 			waiting()
@@ -186,6 +188,9 @@ func awaitAcknowledgement(ctx context.Context, client *kubernetes.Client, read f
 type handoverWait struct {
 	start   time.Time
 	timeout time.Duration
+	// onlyReady says that a controller without a ready pod is not awaited for
+	// the whole timeout.
+	onlyReady bool
 	// answered says that nothing is left to await for last, which is nil when
 	// the record is gone.
 	answered bool
@@ -195,6 +200,15 @@ type handoverWait struct {
 	readErr error
 	found   controllerFound
 	runsErr error
+}
+
+// lookForController finds out whether a controller runs, unless that is known.
+// A controller that restarts has a ready pod again within the short wait, so
+// that is asked once more at its end.
+func (w *handoverWait) lookForController(ctx context.Context, client *kubernetes.Client) {
+	if w.found.runs == runsUnasked || w.doesNotStart() && time.Since(w.start) >= w.limit() {
+		w.found, w.runsErr = findRunningController(ctx, client)
+	}
 }
 
 // noController is what to say when no controller is taken to run: nothing,
@@ -219,12 +233,18 @@ func (w *handoverWait) acknowledgedBefore() bool {
 	return ready != nil && ready.Reason == reasonManagedExternally
 }
 
+// doesNotStart reports a controller that is installed and has no ready pod,
+// where that matters.
+func (w *handoverWait) doesNotStart() bool {
+	return w.onlyReady && w.found.runs == runsOne && !w.found.ready
+}
+
 // limit is how long the wait lasts, never longer than the caller's timeout.
 func (w *handoverWait) limit() time.Duration {
 	switch {
 	case !w.tookOver():
 		return min(HandoverGrace, w.timeout)
-	case w.found.runs == runsUnseen:
+	case w.found.runs == runsUnseen, w.doesNotStart():
 		return min(HandoverBlindWait, w.timeout)
 	default:
 		return w.timeout
