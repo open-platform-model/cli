@@ -148,24 +148,23 @@ type preflightOutcome struct {
 	absent, changed bool
 }
 
-// preflightOne asks the API server about obj. The live object is read only
-// when the answer is needed for more than the verdict: a definition, and a
-// claim whose size the apply may keep.
+// preflightOne asks the API server about obj as the apply sends it, which the
+// live object decides. An object that cannot be read gets no dry run.
 func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, definition bool) preflightOutcome {
-	var live *unstructured.Unstructured
 	var out preflightOutcome
-	isClaim := IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind())
-	if definition || isClaim {
-		existing, err := fetchLiveState(ctx, client, obj)
-		switch {
-		case err == nil:
-			live = existing
-		case apierrors.IsNotFound(err):
-			out.absent = true
-		}
-	}
-	if live != nil && isClaim {
+	live, err := fetchLiveState(ctx, client, obj)
+	switch {
+	case err == nil:
+		obj, _ = leaveUnmanaged(obj, live)
 		obj, _ = keepClaimSize(ctx, client, obj, live)
+	case apierrors.IsNotFound(err):
+		live, out.absent = nil, true
+	case IsDiscoveryFailure(err):
+		out.fatal = err
+		return out
+	default:
+		out.err, out.unanswered = &unreadError{err: err}, Unanswered(err)
+		return out
 	}
 
 	result, err := DryRunApply(ctx, client, obj, fieldManagerName)
@@ -178,7 +177,7 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 			break
 		}
 		verdict := DryRunVerdictOf(ctx, client, obj, err)
-		if verdict == DryRunRefused && !mayBeCured(ctx, client, obj, live, err) {
+		if verdict == DryRunRefused && (!out.absent || !mayBeCured(err)) {
 			out.err = err
 			break
 		}
@@ -187,7 +186,7 @@ func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstruc
 		// What it did not say about a definition leaves its dependents
 		// unjudged.
 		out.changed = true
-	case live != nil && result != nil:
+	case definition && live != nil && result != nil:
 		out.changed = !dryRunUnchanged(live, result)
 	}
 	return out
@@ -203,17 +202,13 @@ func (o *preflightOutcome) leaveOpen(verdict DryRunVerdict, err error) {
 	}
 }
 
-// mayBeCured reports a refusal that an earlier object of the same apply can
-// lift: an admission policy that denies an object that does not exist yet, for
-// example for the lack of a label on its namespace or of a ConfigMap that
+// mayBeCured reports a refusal of an object that does not exist yet that an
+// earlier object of the same apply can lift: an admission policy that denies
+// it, for example for the lack of a label on its namespace or of a ConfigMap that
 // comes first. A validation error stays one whatever is written before it
 // (fieldError), and so does a namespace that does not exist and that the apply does not create.
-func mayBeCured(ctx context.Context, client *Client, obj, live *unstructured.Unstructured, err error) bool {
-	if live != nil || fieldError(err) || apierrors.IsNotFound(err) {
-		return false
-	}
-	_, readErr := fetchLiveState(ctx, client, obj)
-	return apierrors.IsNotFound(readErr)
+func mayBeCured(err error) bool {
+	return !fieldError(err) && !apierrors.IsNotFound(err)
 }
 
 // fieldError reports a validation error: a 422 with a cause that names a

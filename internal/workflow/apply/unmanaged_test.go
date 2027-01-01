@@ -350,6 +350,7 @@ func TestExecute_TakesAPortBackBesideANamedField(t *testing.T) {
 
 			require.NoError(t, cluster.dryRun([]*unstructured.Unstructured{rendered(80)}, objs...), logBuf.String())
 			assert.Contains(t, logBuf.String(), wouldTakeLine(rendered(80), 8080, byEdit))
+			requireLeaves(t, logBuf.String(), rendered(80), ".spec.replicas")
 
 			logBuf.Reset()
 			require.NoError(t, cluster.execute(Options{}, objs...), logBuf.String())

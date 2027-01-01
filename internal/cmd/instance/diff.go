@@ -180,6 +180,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	}
 	byController := controllerOwned(ctx, k8sClient, name, namespace)
 	diffOpts.FieldManager = applyManager(byController)
+	diffOpts.IgnoresUnmanaged = byController && !inventory.ControllerLeavesFieldsAlone(ctx, k8sClient)
 	if !byController {
 		resources, diffOpts.InventoryLive = withoutRegistrations(resources, diffOpts.InventoryLive)
 	}
@@ -217,9 +218,11 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	// The refusal of the apply for a disk is the refusal of the diff.
 	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, kubernetes.DiskCheck{
 		Instance: name, SameRender: rec.LastApplied(removal.RenderDigest), AllowUnreadable: true,
+		IgnoresUnmanaged: diffOpts.IgnoresUnmanaged,
 	})
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec), byController, diskErr != nil)
 	warnPartial(diffResult, instanceLog)
+	reportLeftAlone(diffResult.LeftAlone, notes, instanceLog)
 
 	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
 }
@@ -376,6 +379,19 @@ func discoverOrphanCandidates(ctx context.Context, k8sClient *kubernetes.Client,
 	return inv, live
 }
 
+// wouldReplace starts the note of a finished task that the apply makes anew.
+const wouldReplace = "would replace: "
+
+// reportLeftAlone names the fields that the apply leaves alone. A task that is
+// made anew is not among them: it gets the values of the module.
+func reportLeftAlone(all []kubernetes.LeftAlone, notes map[string]string, instanceLog *log.Logger) {
+	for _, left := range all {
+		if !strings.HasPrefix(notes[fateKey(left.Kind, left.Namespace, left.Name)], wouldReplace) {
+			left.Print(instanceLog)
+		}
+	}
+}
+
 // warnPartial says which comparisons cannot show every change, and why.
 func warnPartial(diffResult *kubernetes.DiffResult, instanceLog *log.Logger) {
 	if diffResult.NoDryRun {
@@ -404,7 +420,7 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 		verdict, _, err := workflowapply.JobVerdict(ctx, k8sClient, rd.Object, rd.Refused, identities...)
 		switch {
 		case err == nil && verdict == kubernetes.ReplaceFinished:
-			notes[key] = "would replace: " + workflowapply.ReplacedReason
+			notes[key] = wouldReplace + workflowapply.ReplacedReason
 		case err == nil && verdict == kubernetes.ReplaceRunning:
 			notes[key] = "apply would stop: the task still runs, and a running task is never touched"
 			stops = true

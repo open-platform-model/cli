@@ -431,6 +431,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
+		module, left := res, LeftAlone{}
+		if !diffOpts.IgnoresUnmanaged {
+			res, left = leaveUnmanaged(module, live)
+		}
+
 		var notes []string
 		if diffOpts.FieldManager != "" {
 			notes = removedKeyNotes(RemovedSecretKeys(live, res), true)
@@ -446,6 +451,10 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Err: fmt.Errorf("comparing with the live object: %w", err),
 			})
 			continue
+		}
+
+		if len(left.Fields)+len(left.Ignored) > 0 {
+			result.LeftAlone = append(result.LeftAlone, left)
 		}
 
 		if diffOutput == "" && refused == nil && len(notes) == 0 {
@@ -466,7 +475,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Diff:      diffOutput,
 				Refused:   refused,
 				Notes:     notes,
-				Object:    res,
+				Object:    module,
 			})
 			result.Modified++
 		}
