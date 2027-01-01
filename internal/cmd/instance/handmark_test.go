@@ -87,6 +87,20 @@ func TestDiff_AnotherValueOfTheModuleOverAMarkSetByHand(t *testing.T) {
 	}
 }
 
+// The diff does not promise that the mark stays when it cannot know which
+// controller applies the object, whether that one deletes anything or not.
+func TestDiff_AWrongValueOfTheModuleAndAnUnknownController(t *testing.T) {
+	for _, prune := range []bool{true, false} {
+		live := markedByHand(t, opmlabels.ManagedByController, "true")
+
+		out, err := newClub(t, live).managedByController(t, "", prune, "").diffServed(t, keepingSecret("login", "False"))
+
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "an older one writes this value over it", "prune %v", prune)
+		assert.NotContains(t, out, "The mark set by hand stays", "prune %v", prune)
+	}
+}
+
 // The version of the controller is read only when the module writes the
 // annotation.
 func TestDiff_NoReadOfTheVersionWithoutNeed(t *testing.T) {

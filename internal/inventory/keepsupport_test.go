@@ -132,3 +132,26 @@ func TestKeepSupport_DescribeWrongMark_QuotesTheValue(t *testing.T) {
 			`; allowed are "true" and "false". The object is kept until it is corrected`, got)
 	}
 }
+
+// A value that only the module writes does not hold the object: the mark set
+// by hand does, as far as the one that applies the object leaves it there.
+func TestDescribeWrongMark_InTheModule(t *testing.T) {
+	const older = "A controller from 1.7.0 on leaves the mark set by hand, an older one writes this value over it"
+	for name, tc := range map[string]struct {
+		support KeepSupport
+		kind    string
+		fate    string
+	}{
+		"the CLI":                       {KeepSupport{Known: true, Knows: true}, "Secret", "The mark set by hand stays"},
+		"a controller that knows marks": {KeepSupport{Known: true, Knows: true, Version: "1.7.0"}, "Secret", "The mark set by hand stays"},
+		"a task":                        {KeepSupport{Known: true, Knows: true}, "Job", "The mark set by hand stays, unless the Job is replaced"},
+		"an unknown controller":         {KeepSupport{}, "Secret", older},
+		"a version not asked for":       {KeepSupport{Known: true, Knows: true, Unread: true}, "Secret", older},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := tc.support.DescribeWrongMark(kubernetes.WrongMark{Kind: tc.kind, Namespace: "club", Name: "it", Value: "False", InModule: true})
+
+			assert.Equal(t, tc.kind+`/club/it: the annotation opmodel.dev/keep has the value "False" in the module; allowed are "true" and "false". `+tc.fate, got)
+		})
+	}
+}

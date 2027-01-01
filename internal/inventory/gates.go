@@ -175,6 +175,9 @@ type KeepSupport struct {
 	Known   bool
 	Knows   bool
 	Version string
+	// Unread reports that a controller applies the objects and that its version
+	// was not asked for, because it deletes none of them.
+	Unread bool
 }
 
 // ControllerKnowsKeep compares the version of the running controller with
@@ -209,7 +212,10 @@ func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
 	}
 	if m.InModule {
 		fate := "The mark set by hand stays"
-		if !s.Known {
+		if m.Kind == "Job" {
+			fate += ", unless the Job is replaced"
+		}
+		if !s.Known || s.Unread {
 			fate = fmt.Sprintf("A controller from %s on leaves the mark set by hand, an older one writes this value over it", KeepMarkSince)
 		}
 		return fmt.Sprintf(`%s: the annotation %s has the value %q in the module; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)
@@ -228,8 +234,9 @@ func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
 // keep annotation: the CLI does, and where nothing is deleted a mark holds as
 // well. It reads the Platform for an instance that the controller prunes.
 func KeepSupportOf(ctx context.Context, client *kubernetes.Client, rec *Record) KeepSupport {
-	if rec == nil || ResolveOwnership(rec) != ModeControllerOwned || !rec.Prune {
-		return KeepSupport{Known: true, Knows: true}
+	byController := rec != nil && ResolveOwnership(rec) == ModeControllerOwned
+	if !byController || !rec.Prune {
+		return KeepSupport{Known: true, Knows: true, Unread: byController}
 	}
 	return ControllerKnowsKeep(ctx, client)
 }
