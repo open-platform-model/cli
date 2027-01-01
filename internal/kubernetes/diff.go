@@ -526,7 +526,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 		}
 		applied, dryErr := DryRunApply(ctx, client, send, manager)
 		if dryErr == nil {
-			result.addWrongMark(applied)
+			result.addWrongMark(answeredMark(applied, rendered, live))
 			before, after := live.DeepCopy(), applied.DeepCopy()
 			applyTransitions(after, live, rendered)
 			stripServerManagedFields(before.Object)

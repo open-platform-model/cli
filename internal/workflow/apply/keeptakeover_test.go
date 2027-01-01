@@ -238,3 +238,99 @@ func TestExecute_ATakeoverDoesNotReportAValueThatTheModuleDrops(t *testing.T) {
 	assertReports(t, log.String())
 	assert.Empty(t, c.keepValue(deployment(80)))
 }
+
+// failReads makes the reads of Deployments from the nth on fail, as many as
+// count says. It returns how many failed.
+func (c *managedCluster) failReads(nth, count int, fault error) *int {
+	reads, failed := 0, new(int)
+	c.noAnswer = func(verb, resource string) error {
+		if verb != "get" || resource != "deployments" {
+			return nil
+		}
+		reads++
+		if reads < nth || reads >= nth+count {
+			return nil
+		}
+		*failed++
+		return fault
+	}
+	return failed
+}
+
+// The cluster does not say whether somebody marked the object. The apply then
+// leaves out the value of the module, whichever of its reads failed.
+func TestExecute_AFailedReadLeavesAMarkSetByHand(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for name, fault := range map[string]error{
+		"an error of the server": apierrors.NewInternalError(errors.New("etcd is away")),
+		"no right to read":       apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("no get")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures := 0
+			for nth := 1; nth <= 8; nth++ {
+				for _, count := range []int{1, 100} {
+					for _, dryRun := range []bool{true, false} {
+						c := newManagedCluster(t)
+						c.applyAs(byCLI, keeping(deployment(80), "false"))
+						c.editAs("kubectl-annotate", deployment(80), markAnd("true", nil))
+						failed := c.failReads(nth, count, fault)
+
+						err := c.execute(Options{DryRun: dryRun}, keeping(deployment(9090), "false"))
+
+						failures += *failed
+						assert.Equal(t, "true", c.keepValue(deployment(80)), "read %d of %d, dry run %v: %v", nth, count, dryRun, err)
+					}
+				}
+			}
+			assert.NotZero(t, failures)
+		})
+	}
+}
+
+// The ownership check read the object, and then the cluster stops answering
+// reads. A policy that protects marks does not stop the apply: neither the
+// check before the first write nor the apply sends false.
+func TestExecute_FailedReadsDoNotStopTheApply(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byCLI, keeping(deployment(80), "false"))
+	c.editAs("kubectl-annotate", deployment(80), markAnd("true", nil))
+	c.policy = func(obj *unstructured.Unstructured) error {
+		if obj.GetAnnotations()[opmlabels.AnnotationKeep] != "false" {
+			return nil
+		}
+		return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "shop", errors.New("a mark is not taken off"))
+	}
+	failed := c.failReads(2, 100, apierrors.NewInternalError(errors.New("etcd is away")))
+
+	require.NoError(t, c.execute(Options{}, keeping(deployment(9090), "false")))
+
+	assert.GreaterOrEqual(t, *failed, 2, "the read of the check and that of the apply")
+	c.noAnswer = nil
+	c.assertPorts(deployment(80), map[string]int64{"http": 9090})
+	assert.Equal(t, "true", c.keepValue(deployment(80)))
+}
+
+// An object that is not there is created with the value of the module.
+func TestExecute_ANewObjectHasTheValueOfTheModule(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	require.NoError(t, c.execute(Options{}, keeping(deployment(80), "false")))
+	assert.Equal(t, "false", c.keepValue(deployment(80)))
+}
+
+// The controller applied a wrong value, the app is back with opm, and the new
+// version drops it: the apply takes it off, and its dry run does not say that
+// the object is kept.
+func TestExecute_AValueOfTheControllerThatTheModuleDropsIsNotReported(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byController, keeping(deployment(80), "ture"))
+
+	log := captureLog(t)
+	require.NoError(t, c.execute(Options{DryRun: true}, deployment(80)))
+	require.NoError(t, c.execute(Options{}, deployment(80)))
+
+	assertReports(t, log.String())
+	assert.Empty(t, c.keepValue(deployment(80)))
+}

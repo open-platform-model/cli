@@ -29,6 +29,11 @@ When a rendered object sets `opmodel.dev/keep` to `false` and the live object ca
 - **WHEN** a person sets `true` after the first read and the write of the apply conflicts with it
 - **THEN** the apply reads the object again and leaves the mark
 
+#### Scenario: The object cannot be read
+
+- **WHEN** the module sets `false` and the read of the object fails with anything but "not found"
+- **THEN** the apply sends the object without the annotation, and a mark in the cluster stays
+
 #### Scenario: Dry run
 
 - **WHEN** the apply runs with `--dry-run` on an object marked by hand that has no other change

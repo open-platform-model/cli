@@ -7,6 +7,7 @@ import (
 	"github.com/open-platform-model/library/opm/k8s/fieldowner"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -35,14 +36,28 @@ func withoutOverwrittenMark(rendered, live *unstructured.Unstructured) *unstruct
 	if !fieldowner.KeepSetByHand(fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers}) {
 		return rendered
 	}
-	sent := rendered.DeepCopy()
-	unstructured.RemoveNestedField(sent.Object, "metadata", "annotations", opmlabels.AnnotationKeep)
-	return sent
+	return withoutKeep(rendered)
+}
+
+func withoutKeep(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	obj = obj.DeepCopy()
+	unstructured.RemoveNestedField(obj.Object, "metadata", "annotations", opmlabels.AnnotationKeep)
+	return obj
+}
+
+// withoutUnreadMark is rendered as an apply sends it over an object whose read
+// failed with readErr. Nobody knows whether somebody marked that object, so a
+// value that takes a mark off is left out. An object that is not there gets
+// the value of the module.
+func withoutUnreadMark(rendered *unstructured.Unstructured, readErr error) *unstructured.Unstructured {
+	if apierrors.IsNotFound(readErr) || !SetsNoMark([]*unstructured.Unstructured{rendered}) {
+		return rendered
+	}
+	return withoutKeep(rendered)
 }
 
 // asSent is withoutOverwrittenMark for a caller that may not have read the
-// live object: it is read when live is nil and the answer depends on it. One
-// that cannot be read leaves rendered as it is.
+// live object: it is read when live is nil and the answer depends on it.
 func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
 	if !SetsNoMark([]*unstructured.Unstructured{rendered}) {
 		return rendered
@@ -50,7 +65,7 @@ func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Un
 	if live == nil {
 		var err error
 		if live, err = fetchLiveState(ctx, client, rendered); err != nil {
-			return rendered
+			return withoutUnreadMark(rendered, err)
 		}
 	}
 	return withoutOverwrittenMark(rendered, live)
@@ -81,6 +96,16 @@ func markAfterApply(rendered, live *unstructured.Unstructured) *unstructured.Uns
 		return rendered
 	}
 	return live
+}
+
+// answeredMark is the object to look at for the mark that rendered has after an
+// apply whose dry run gave answer. The dry run leaves what the apply takes off
+// together with the fields of the other OPM runtime.
+func answeredMark(answer, rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
+	if after := markAfterApply(rendered, live); after == rendered {
+		return rendered
+	}
+	return answer
 }
 
 // WrongMarksAfterTakeOver returns the wrong marks that the refused objects of
