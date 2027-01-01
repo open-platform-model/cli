@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/charmbracelet/log"
 	"github.com/open-platform-model/library/opm/k8s/disks"
@@ -26,7 +27,9 @@ const (
 	fateMarked = "kept: " + kubernetes.MarkedReason
 	// fateByController is an object that the controller of the instance prunes.
 	fateByController = "the controller removes it"
-	fateUnknown      = "cannot tell whether the next apply removes it"
+	// fateMayGo is the same while it cannot be told what the controller decides.
+	fateMayGo   = "the controller may remove it"
+	fateUnknown = "cannot tell whether the next apply removes it"
 	// fateReleased is a claim the user took the instance label off.
 	fateReleased = "kept: it no longer has the instance label, and the next apply stops tracking it"
 )
@@ -77,7 +80,9 @@ func applyFates(ctx context.Context, client *kubernetes.Client, rec *inventory.R
 }
 
 // controllerFates says what the controller does with each stale entry of an
-// instance it manages: its spec decides, and no flag of the CLI does.
+// instance it manages: its spec, the
+// annotation of its namespace and the default of the controller decide, and no
+// flag of the CLI does.
 func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*unstructured.Unstructured) map[string]string {
 	released := map[string]bool{}
 	for _, obj := range live {
@@ -85,12 +90,18 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 			released[fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName())] = true
 		}
 	}
+	// The lines are about resources, so spec.prune is named as the instance's.
+	reason := strings.Replace(rec.PruneReason(), "spec.prune is", "spec.prune of the instance is", 1)
+	goes := fateByController
+	if rec.PruneDecidedBy() == "" {
+		goes = fateMayGo
+	}
 	fates := map[string]string{}
 	for _, e := range stale {
-		fate := fateByController
+		fate := goes + ": " + reason
 		switch {
 		case !rec.Prune:
-			fate = "kept: spec.prune of the instance is not set"
+			fate = "kept: " + reason
 		case kubernetes.IsProtectedKind(e.Group, e.Kind):
 			fate = "left behind: " + kubernetes.ProtectedKindReason
 		case kubernetes.IsDataClaim(e.Group, e.Kind) && rec.DataPolicy != dataPolicyDelete:
@@ -109,7 +120,7 @@ func controllerFates(rec *inventory.Record, stale []k8sinventory.Entry, live []*
 func nameMarks(ctx context.Context, client *kubernetes.Client, rec *inventory.Record, live []*unstructured.Unstructured, fates map[string]string) {
 	var marked []string
 	for _, obj := range markedOf(rec, live) {
-		if key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName()); fates[key] == fateByController {
+		if key := fateKey(obj.GetKind(), obj.GetNamespace(), obj.GetName()); strings.HasPrefix(fates[key], fateByController) || strings.HasPrefix(fates[key], fateMayGo) {
 			marked = append(marked, key)
 		}
 	}

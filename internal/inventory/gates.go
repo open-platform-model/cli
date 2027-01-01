@@ -237,7 +237,7 @@ func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
 // well. It reads the Platform for an instance that the controller prunes.
 func KeepSupportOf(ctx context.Context, client *kubernetes.Client, rec *Record) KeepSupport {
 	byController := rec != nil && ResolveOwnership(rec) == ModeControllerOwned
-	if !byController || !rec.Prune {
+	if !byController || !rec.MayPrune() {
 		return KeepSupport{Known: true, Knows: true, Unread: byController}
 	}
 	return ControllerKnowsKeep(ctx, client)

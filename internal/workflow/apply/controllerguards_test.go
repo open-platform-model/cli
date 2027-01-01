@@ -93,6 +93,7 @@ func TestThinEditor_RefusesAnEmptyRenderWithoutForce(t *testing.T) {
 			err := run()
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "render produced 0 resources")
+			assert.Contains(t, err.Error(), "because spec.prune is set")
 			assert.Contains(t, err.Error(), "--force")
 		})
 	}

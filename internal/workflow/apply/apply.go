@@ -330,6 +330,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		warnWrongMarks(kubernetes.WrongMarks(unchanged), cliKeeps, instanceLog)
 	}
 
+	marks := namespaceMarksOf(ctx, req, createNamespace)
+	warnSuspended(marks, instanceLog)
+
 	// From the first write on, SIGINT and SIGTERM stop the apply instead of
 	// killing the process, so that what was applied is still recorded. A second
 	// signal kills it.
@@ -453,6 +456,9 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// the rest of the preview, as it fails the real apply after the prune.
 	var previewErr error
 	wouldPrune := 0
+	if instanceID != "" && !req.Options.NoPrune {
+		warnProtected(ctx, req.K8sClient, marks, prunable, instanceLog, recordedIdentity(prevRecord), previousIdentity(prevRecord), instanceID)
+	}
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
 		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
 		logMarked(ctx, req.K8sClient, removal.Marked, true, instanceLog)

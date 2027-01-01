@@ -52,6 +52,8 @@ func (s *claimScenario) requests() []string {
 // request was added since: every delete reads the registration of the
 // instance's name, to refuse to delete a provider that others use. A second:
 // it lists the ModulePackages, to refuse to delete what one installs too.
+// A third: it reads the Namespace, to name the annotations that speak against
+// the delete.
 const noWaitOutput = `INFO m:demo: deleting resources in namespace "apps"
 INFO m:demo: r:ConfigMap/apps/web                              - deleted
 INFO m:demo: r:PersistentVolumeClaim/apps/data                 = kept
@@ -72,6 +74,7 @@ var noWaitRequests = []string{
 	"get deployments",
 	"get moduleinstances",
 	"get moduleinstances",
+	"get namespaces",
 	"get persistentvolumeclaims",
 	"get transformerregistrations",
 	"list modulepackages", "list persistentvolumeclaims",

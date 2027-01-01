@@ -43,7 +43,7 @@ func TestDiff_NamesTheMarkByTheVersionOfTheController(t *testing.T) {
 
 			assert.Contains(t, out, "Secret/login (club) [orphaned - "+tc.want+"]")
 			assert.Contains(t, out, claimKind+"/photos (club) [orphaned - "+tc.want+"]")
-			assert.Contains(t, out, "Secret/old (club) [orphaned - the controller removes it]")
+			assert.Contains(t, out, "Secret/old (club) [orphaned - the controller removes it: spec.prune of the instance is set]")
 			assert.NotContains(t, lineWith(out, "Secret/theirs"), "opmodel.dev/keep")
 		})
 	}
@@ -58,5 +58,5 @@ func TestDiff_AnOlderControllerKeepsWhatItsSpecKeeps(t *testing.T) {
 	assert.Contains(t, out, claimKind+"/photos (club) [orphaned - kept: spec.dataPolicy of the instance is not Delete]")
 
 	out = newClub(t, claim).managedByController(t, "1.6.0", false, "Delete").diff(t)
-	assert.Contains(t, out, claimKind+"/photos (club) [orphaned - kept: spec.prune of the instance is not set]")
+	assert.Contains(t, out, claimKind+"/photos (club) [orphaned - kept: spec.prune of the instance is false]")
 }
