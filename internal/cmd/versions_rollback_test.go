@@ -422,7 +422,7 @@ func TestRollback_DryRun(t *testing.T) {
 
 func TestRollback_ShowsNoValue(t *testing.T) {
 	first, second := object{"password": "hunter2", "port": 80}, object{"password": "hunter3", "port": 8080}
-	for name, args := range map[string][]string{"for real": {"1"}, "a dry run": {"1", "--dry-run"}, "no such revision": {"9"}} {
+	for name, args := range map[string][]string{"for real": {"1"}, "a dry run": {"1", "--dry-run"}, "without a number": {}, "no such revision": {"9"}} {
 		t.Run(name, func(t *testing.T) {
 			c := newVersionsCluster(t)
 			c.remembers(first, second)

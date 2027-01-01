@@ -259,6 +259,80 @@ func (c *versionsCluster) remembers(versions ...object) {
 	c.changes = nil
 }
 
+// earlierApply is when earlierRelease applied.
+const earlierApply = "2026-12-20T08:00:00Z"
+
+// earlierRelease applies values as opm 1.6.0 does, which leaves the list as it
+// is, or leaves the record without one.
+func (c *versionsCluster) earlierRelease(values object) {
+	c.t.Helper()
+	c.leavingTheList(func() { c.applied(false, values) })
+	c.at("status")["lastAppliedAt"] = earlierApply
+}
+
+// earlierReleaseRefused is the same for an apply that the cluster refuses after
+// its first object.
+func (c *versionsCluster) earlierReleaseRefused(values object) {
+	c.t.Helper()
+	c.leavingTheList(func() {
+		c.before = refusedMidway
+		code, said := c.apply(c.files(values), apply.Options{})
+		c.before = nil
+		require.Equal(c.t, opmexit.ExitGeneralError, code, said)
+		require.Equal(c.t, exact(c.t, values), c.at("spec")["values"])
+	})
+}
+
+func (c *versionsCluster) leavingTheList(do func()) {
+	c.t.Helper()
+	var list any
+	if c.objects[shopPath] != nil {
+		list = exact(c.t, c.at("status")["revisions"])
+	}
+	do()
+	delete(c.at("status"), "revisions")
+	if list != nil {
+		c.at("status")["revisions"] = list
+	}
+	c.moved()
+	c.changes = nil
+}
+
+// refusedMidway refuses the Deployment, which comes after the Service.
+func refusedMidway(w change) int {
+	if w.path == shopDeployment {
+		return http.StatusUnprocessableEntity
+	}
+	return 0
+}
+
+// neverHealthy takes the time away at which revisions were seen healthy.
+func (c *versionsCluster) neverHealthy(numbers ...int) {
+	c.t.Helper()
+	for _, number := range numbers {
+		delete(c.entry(number), "healthyAt")
+	}
+}
+
+// withoutValues makes a revision one whose values were too large to keep.
+func (c *versionsCluster) withoutValues(number int) {
+	c.t.Helper()
+	entry := c.entry(number)
+	delete(entry, "values")
+	entry["restore"] = "TooLarge"
+}
+
+// keeps sets spec.revisionHistoryLimit, as a person does.
+func (c *versionsCluster) keeps(limit int64) {
+	c.somebody("spec", object{"revisionHistoryLimit": limit})
+}
+
+// web is the version of shop with an image and a port of its own, so that both
+// objects differ between two of them.
+func web(number int) object {
+	return object{"port": 8000 + number, "image": object{"tag": fmt.Sprintf("1.%d", number)}}
+}
+
 // entry is the revision with a number, to be changed in place.
 func (c *versionsCluster) entry(number int) object {
 	c.t.Helper()
