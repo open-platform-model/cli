@@ -323,7 +323,7 @@ When the read of the ModuleInstance fails with an error other than NotFound, `op
 
 ### Requirement: Diff says of each orphan what apply does with it
 
-`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes it, keeps it or leaves it behind, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, which change the answer as they change apply. For a CLI-owned instance a mark `opmodel.dev/keep` SHALL be named. For a controller-managed instance the answer SHALL follow `spec.prune` and `spec.dataPolicy`.
+`opm instance diff` SHALL list as orphaned what the instance tracks and the render does not hold, also for an empty render, and SHALL say of each whether the next apply removes, keeps or leaves it, by the rules apply uses. It SHALL accept `--no-prune` and `--delete-data`, with their effect on apply. For a CLI-owned instance a mark `opmodel.dev/keep` SHALL be named. For a controller-managed instance it SHALL follow `namespace-annotations` and `spec.dataPolicy`, and name what decided.
 
 #### Scenario: Kept volume claim
 
@@ -339,6 +339,11 @@ When the read of the ModuleInstance fails with an error other than NotFound, `op
 
 - **WHEN** a tracked resource is no longer rendered and is marked to stay
 - **THEN** it SHALL be listed as `kept: marked with opmodel.dev/keep`, with and without `--delete-data`
+
+#### Scenario: The namespace protects
+
+- **WHEN** a controller-managed instance has `status.prune` with `value: false` and `from: Namespace`
+- **THEN** each orphan SHALL be listed as kept, naming `opmodel.dev/prune`
 
 ### Requirement: A path identifier whose package is not a valid instance is refused as broken input
 A path whose package is not a valid instance (wrong kind, no concrete `metadata.name` or `metadata.namespace`, build failure) SHALL be refused with exit code 2 and an error naming the path, and a path that does not exist SHALL exit 5. (Requirement: Instance cluster-query commands take one instance identifier, detected as a path, a UUID or a name from its shape)

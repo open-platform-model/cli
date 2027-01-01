@@ -756,7 +756,7 @@ func TestControllerManagedDeletePrompt_LeavesOutTheMarkedObjects(t *testing.T) {
 		"undecided": {tracked: pvc},
 	} {
 		claims.exceptMarked = but
-		assert.Contains(t, controllerManagedDeletePrompt("guestbook", "", "club", true, claims), "deletes its tracked resources"+but, name)
+		assert.Contains(t, controllerManagedDeletePrompt("guestbook", "", "club", &inventory.Record{SpecPrune: yes(), Prune: true}, claims), "deletes its tracked resources"+but, name)
 	}
 
 	out, err := newClub(t, clubObject("v1", "Secret", "club", "login", "true"), clubObject("v1", "Secret", "club", "mail", "true")).
