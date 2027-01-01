@@ -449,6 +449,38 @@ func TestHandoff_ARoleOfTheApp(t *testing.T) {
 	}
 }
 
+// Who may escalate a role may write it, and not bind it.
+func TestHandoff_ARoleThatTheAccountMayOnlyEscalate(t *testing.T) {
+	c := newRightsCluster(t)
+	c.allow(shopApplier, "shop", may(six, deployments, "services", roles, "rolebindings.rbac.authorization.k8s.io")...)
+	c.allow(shopApplier, "shop", mayNamed("escalate", roles, "reader")...)
+	c.addRole(shopRoles+"reader", "Role", may("get", "secrets")...)
+	c.addBinding(shopBindings+"reader", "RoleBinding", "Role", "reader")
+
+	file, said := c.refusedRights(toController...)
+
+	assert.Contains(t, marked(said, "[ ]"), "Role/reader")
+	assert.Contains(t, file.rights(), "bind "+roles+" reader")
+	assert.NotContains(t, file.rights(), "get secrets")
+	c.assertGives(file, toController...)
+}
+
+// The cluster fills in the rights of such a role, so Kubernetes asks for all.
+func TestHandoff_ARoleThatTakesItsRightsFromOthers(t *testing.T) {
+	c := newRightsCluster(t)
+	c.allow(shopApplier, "shop", may(six, deployments, "services")...)
+	c.allow(shopApplier, "", may(six, clusterRoles)...)
+	c.addRBAC(rbacPath+"clusterroles/sum", "ClusterRole", object{"aggregationRule": object{
+		"clusterRoleSelectors": []any{object{"matchLabels": object{"sum": "yes"}}},
+	}})
+
+	file, said := c.refusedRights(toController...)
+
+	assert.Contains(t, marked(said, "[ ]"), "ClusterRole/sum")
+	assert.Contains(t, file.rights(), "escalate "+clusterRoles+" sum")
+	c.assertGives(file, toController...)
+}
+
 // The binding gives the rights of a role that the app does not bring.
 func TestHandoff_ABindingToARoleOfTheCluster(t *testing.T) {
 	const delegator = "system:auth-delegator"
@@ -588,7 +620,7 @@ func TestHandoff_AnObjectInAnotherNamespace(t *testing.T) {
 	file, said := c.refusedRights(toController...)
 
 	assert.Regexp(t, `configmaps.* namespace extra`, said)
-	assert.ElementsMatch(t, []string{"RoleBinding extra/shop:shop-applier:edit"}, file.names())
+	assert.ElementsMatch(t, []string{"RoleBinding extra/shop:shop-applier-edit"}, file.names())
 	c.assertGives(file, toController...)
 }
 
@@ -745,7 +777,7 @@ func TestHandoff_TheRightsOfTheControllerItself(t *testing.T) {
 		file, said := c.refusedRights(withoutAccount...)
 
 		assertRecommends(t, said, controllerAccount.Name)
-		assert.ElementsMatch(t, []string{"RoleBinding shop/opm-system:controller-runner:edit"}, file.names())
+		assert.ElementsMatch(t, []string{"RoleBinding shop/opm-system:controller-runner-edit"}, file.names())
 		c.assertGives(file, withoutAccount...)
 	})
 	t.Run("the account that every pod gets", func(t *testing.T) {

@@ -45,6 +45,9 @@ type Request struct {
 	DryRun bool
 	// Checked is called once for each check.
 	Checked func(Check)
+	// Rights gets the YAML that gives the account of the controller what it
+	// lacks, when it lacks something. Only ToController calls it, and once.
+	Rights func(yaml string)
 }
 
 // Outcome is a move that ended well, or one that failed and was taken back.

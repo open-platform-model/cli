@@ -1,14 +1,18 @@
 package inventory
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/open-platform-model/cli/internal/kubernetes"
 )
@@ -64,6 +68,9 @@ type controllerFound struct {
 	// unseen says that the Deployment of the earlier install may not be read,
 	// while the present one was read and holds no running controller.
 	unseen bool
+	// account is the ServiceAccount of its pods, and defaultAccount the one of
+	// its flag --default-service-account.
+	account, defaultAccount string
 }
 
 // findRunningController reads the controller's Deployment and the one of the
@@ -91,7 +98,11 @@ func findRunningController(ctx context.Context, client *kubernetes.Client) (cont
 		}
 		if asksForReplicas(deployment) {
 			ready, _, _ := unstructured.NestedInt64(deployment.Object, "status", "readyReplicas") //nolint:errcheck // absent is none
-			return controllerFound{runs: runsOne, namespace: d.namespace, name: d.name, ready: ready > 0}, nil
+			account, defaultAccount := accountsOf(deployment)
+			return controllerFound{
+				runs: runsOne, namespace: d.namespace, name: d.name, ready: ready > 0,
+				account: account, defaultAccount: defaultAccount,
+			}, nil
 		}
 	}
 	return found, nil
@@ -102,6 +113,31 @@ func findRunningController(ctx context.Context, client *kubernetes.Client) (cont
 func asksForReplicas(deployment *unstructured.Unstructured) bool {
 	replicas, set, err := unstructured.NestedInt64(deployment.Object, "spec", "replicas")
 	return err != nil || !set || replicas != 0
+}
+
+// accountsOf reads from the Deployment of the controller as whom its pods run,
+// and the flag that names the account for an instance without one.
+func accountsOf(deployment *unstructured.Unstructured) (own, byDefault string) {
+	var typed appsv1.Deployment
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(deployment.Object, &typed); err != nil {
+		return "", ""
+	}
+	pod := typed.Spec.Template.Spec
+	const flag = "default-service-account"
+	for i := range pod.Containers {
+		args := slices.Concat(pod.Containers[i].Command, pod.Containers[i].Args)
+		for j, arg := range args {
+			name, value, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+			switch {
+			case name != flag || !strings.HasPrefix(arg, "-"):
+			case joined:
+				byDefault = value
+			case j+1 < len(args):
+				byDefault = args[j+1]
+			}
+		}
+	}
+	return cmp.Or(pod.ServiceAccountName, "default"), byDefault
 }
 
 // nothingToAwait reports that no wait is due for the record: it is gone, which

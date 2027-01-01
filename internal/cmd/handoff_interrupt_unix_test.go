@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -84,9 +85,12 @@ func TestHandoff_InterruptedDuringTheChecks(t *testing.T) {
 func TestHandoff_InterruptedWhileItAsksForRights(t *testing.T) {
 	c := newRightsCluster(t)
 	interrupt := interrupts(t, syscall.SIGINT)
+	// The command asks several questions at once, and a second interrupt would
+	// end the process.
+	var once sync.Once
 	c.answer = func(_, path string) int {
 		if strings.HasSuffix(path, namespaceReviews) {
-			interrupt()
+			once.Do(interrupt)
 		}
 		return 0
 	}
