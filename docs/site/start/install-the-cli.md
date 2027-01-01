@@ -188,7 +188,7 @@ Three details for such a script:
 - A `--wait` that you interrupt with Ctrl-C exits 1. A script that looks for 130 has to look for 1.
 - The controller must be 1.1.0 or newer. With an older one, a `--wait` after an apply that changed nothing ends with an error.
 
-**`--wait` ends at once at a failure.** It no longer waits for the whole `--timeout` when a task has failed, or when Kubernetes reports the rollout of a `Deployment` as stuck. This holds for both owners. For an app of the controller, a failed task ends the wait early from controller 1.9.0 on.
+**`--wait` ends at once at a failure.** It no longer waits for the whole `--timeout` when a task has failed, or when Kubernetes reports the rollout of a `Deployment` as stuck. A rollout that was stuck already before the apply does not end it, because you may have repaired the cause. This holds for both owners. For an app of the controller, a failed task ends the wait early from controller 1.9.0 on.
 
 **`--wait` sees a failed task that a policy rewrote.** When a policy of your cluster changes a task while it is made, such as its image, a second apply leaves the task as it is. `--wait` did not look at it then, and said that the app was healthy beside the failed task. Now it exits 1.
 
@@ -198,9 +198,11 @@ Three details for such a script:
 kubectl annotate deployment shop-web -n shop opmodel.dev/unmanaged-fields=.spec.replicas
 ```
 
-`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A line that names no field gives a warning and stops nothing. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
+`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A line that names no field gives a warning and stops nothing. A module sets the annotation on a component, so each object of the component gets it: there is no warning for the `Service` when the `Deployment` beside it has the field. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
 
 **An object that cannot be read is no longer applied.** When the cluster gives no answer to the read right before an object is applied, `opm` tries again for some seconds. Then it leaves the object out, applies the others, and exits with an error that names it. Before, it went on as if the object were not there. Run the apply again when the cluster answers.
+
+**`opm instance status` and `--wait` judge some objects in another way.** A custom resource whose status is about an earlier version of its spec is `NotReady` now, until its program has seen the change. And an object of another project that shares its kind with one of Kubernetes, such as the `Service` of Knative, is judged by its own `Ready` condition. Both can show `NotReady` where the status looked fine before.
 
 ### 1.6.1
 

@@ -30,11 +30,13 @@ The resources are in place. Inspect them with:
   opm instance status shop -n shop
 ```
 
-It also ends early when an object is deleted while the command waits, or when the controller reports that it could not apply the version.
+A rollout that was stuck already before the apply does not end the wait. You may have repaired the cause, such as a missing `Secret` or a full quota, and Kubernetes takes its report back only when the app is available. So the command waits until the app is healthy or the time is over. When the rollout moves on and gets stuck again, the wait ends. For an instance of the controller, a rollout with a `progressDeadlineSeconds` below 20 never ends it early.
+
+The wait also ends early when an object is deleted while the command waits, or when the controller reports that it could not apply the version.
 
 A slow or unsteady start does not end the wait. A container that crashes, or an image that cannot be pulled, counts as not ready yet, because both can still come right. So choose a `--timeout` that is long enough for a slow start and short enough for your script.
 
-A controller older than 1.9.0 does not report `JobFailed`. For an instance that it manages, a failed task ends the wait when the time is over.
+A controller older than 1.9.0 does not report `JobFailed`. For an instance that it manages, a failed task ends the wait when the time is over. It also looks less often: after a repair, the command can go on waiting until 30 seconds before the time is over, although the app runs already.
 
 ## When the time is over
 
