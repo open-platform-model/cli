@@ -29,6 +29,8 @@ const (
 	WaitGone
 	// WaitRequestRefused: the cluster refused the request to look again.
 	WaitRequestRefused
+	// WaitFailed: the controller reported that an object has failed.
+	WaitFailed
 )
 
 // HealthyWait is the wait for one instance that the controller manages.
