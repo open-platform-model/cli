@@ -1,0 +1,490 @@
+package cmd
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+
+	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/output"
+)
+
+const (
+	shopPath        = "/apis/opmodel.dev/v1alpha1/namespaces/shop/moduleinstances/shop"
+	shopDeployment  = "/apis/apps/v1/namespaces/shop/deployments/shop"
+	shopService     = "/api/v1/namespaces/shop/services/shop-front"
+	platformPath    = "/apis/opmodel.dev/v1alpha1/platforms/cluster"
+	controllerPath  = "/apis/apps/v1/namespaces/opm-system/deployments/opm-controller-manager"
+	instanceCRDPath = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/moduleinstances.opmodel.dev"
+
+	shopUUID = "6f0e1f2a-3b4c-5d6e-8f70-112233445566"
+
+	// cutOff is an answer that never comes: the connection closes.
+	cutOff = -1
+)
+
+type object = map[string]any
+
+// shopCluster is an API server with one instance, "shop" in namespace "shop",
+// and a controller. It keeps what the move depends on and client-go's fake
+// does not: a merge patch, a resourceVersion that refuses an old write, and a
+// generation that only the spec moves.
+type shopCluster struct {
+	t   *testing.T
+	url string
+
+	mu       sync.Mutex
+	objects  map[string]object
+	version  int
+	requests int
+	writes   []clusterWrite
+
+	// controller is what the controller does, one step for each read of the
+	// instance once it has something to do: after a write of the spec, or
+	// from the start with controllerBusy.
+	controller     []func()
+	controllerBusy bool
+	// beforePatch is what somebody else does in the moment before a patch of
+	// the instance arrives, one for each patch; nil is nothing.
+	beforePatch []func()
+	// loseAnswers is how many accepted patches get no answer.
+	loseAnswers int
+	// answer replaces the answer to a request when it is not 0.
+	answer func(method, path string) int
+}
+
+// clusterWrite is a request that is not a read.
+type clusterWrite struct {
+	method, path, contentType, fieldManager string
+
+	body object
+	// before is the instance as it was when the write arrived.
+	before object
+	status int
+}
+
+func (w *clusterWrite) landed() bool { return w.status == http.StatusOK }
+
+// newShopCluster holds a healthy instance of owner that the CLI applied, a
+// Deployment and a Service.
+func newShopCluster(t *testing.T, owner string) *shopCluster {
+	t.Helper()
+	c := &shopCluster{t: t, objects: map[string]object{}, version: 100}
+	c.objects[shopPath] = object{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
+		"metadata": object{
+			"name": "shop", "namespace": "shop", "uid": "uid-instance", "generation": 1, "resourceVersion": "100",
+			"labels": object{opmlabels.ManagedBy: opmlabels.ManagedByCLI},
+		},
+		"spec": object{
+			"owner":  owner,
+			"module": object{"path": "opmodel.dev/modules/web_app@v1", "version": "v1.2.0"},
+			"values": object{"replicas": 2, "host": "shop.example.com"},
+		},
+		"status": object{
+			"instanceUUID": shopUUID, "lastAppliedRenderDigest": "sha256:a", "lastAppliedConfigDigest": "sha256:b",
+			"inventory": object{"revision": 1, "digest": "sha256:one"},
+		},
+	}
+	c.add(shopDeployment, "apps/v1", "Deployment", object{"replicas": 2, "template": podTemplate("web:1")})
+	c.add(shopService, "v1", "Service", object{"ports": []any{object{"port": 80}}})
+	c.objects[controllerPath] = object{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": object{"name": "opm-controller-manager", "namespace": "opm-system"},
+		"spec":     object{"replicas": 1},
+	}
+	c.objects[platformPath] = object{
+		"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform", "metadata": object{"name": "cluster"},
+		"spec": object{"type": "kubernetes"}, "status": object{"controllerVersion": "v1.6.0"},
+	}
+	c.objects[instanceCRDPath] = object{
+		"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+		"metadata": object{"name": "moduleinstances.opmodel.dev"},
+		"spec": object{"versions": []any{object{
+			"name": "v1alpha1", "served": true, "storage": true,
+			"schema": object{"openAPIV3Schema": object{"properties": object{
+				"spec":   object{"properties": object{"owner": object{"type": "string"}}},
+				"status": object{"properties": object{"inventory": object{"type": "object"}}},
+			}}},
+		}}},
+	}
+	if owner != inventory.OwnerCLI {
+		c.edit("metadata", object{"finalizers": []any{"example.com/keep-me", inventory.CleanupFinalizer}})
+		c.report("Ready", "True", "ReconciliationSucceeded", "applied")
+	}
+
+	srv := httptest.NewServer(c)
+	t.Cleanup(srv.Close)
+	c.url = srv.URL
+	return c
+}
+
+func podTemplate(image string) object {
+	return object{"spec": object{"containers": []any{object{"name": "web", "image": image}}}}
+}
+
+// add puts an object of the instance into the cluster and its inventory.
+func (c *shopCluster) add(path, apiVersion, kind string, spec object) {
+	parts := strings.Split(path, "/")
+	name := parts[len(parts)-1]
+	c.objects[path] = object{
+		"apiVersion": apiVersion, "kind": kind,
+		"metadata": object{
+			"name": name, "namespace": "shop", "uid": "uid-" + kind + "-" + name,
+			"labels": object{opmlabels.ManagedBy: opmlabels.ManagedByCLI, opmlabels.ModuleInstanceUUID: shopUUID},
+		},
+		"spec": spec,
+	}
+	group, version, grouped := strings.Cut(apiVersion, "/")
+	if !grouped {
+		group, version = "", apiVersion
+	}
+	c.recordEntries(append(c.entries(), object{
+		"group": group, "v": version, "kind": kind, "namespace": "shop", "name": name, "component": "web",
+	})...)
+}
+
+func (c *shopCluster) at(path ...string) object {
+	at := c.objects[shopPath]
+	for _, key := range path {
+		next, ok := at[key].(object)
+		if !ok {
+			next = object{}
+			at[key] = next
+		}
+		at = next
+	}
+	return at
+}
+
+func (c *shopCluster) entries() []any {
+	entries, _ := c.at("status", "inventory")["entries"].([]any)
+	return entries
+}
+
+func (c *shopCluster) recordEntries(entries ...any) {
+	c.at("status", "inventory")["entries"] = entries
+	c.at("status", "inventory")["count"] = len(entries)
+}
+
+// edit is a change that somebody else makes to one block of the instance.
+func (c *shopCluster) edit(block string, fields object) {
+	maps.Copy(c.at(block), fields)
+	c.version++
+	c.at("metadata")["resourceVersion"] = strconv.Itoa(c.version)
+	if block == "spec" {
+		c.at("metadata")["generation"] = c.generation() + 1
+	}
+}
+
+func (c *shopCluster) generation() int {
+	generation, ok := c.at("metadata")["generation"].(int)
+	assert.True(c.t, ok)
+	return generation
+}
+
+// report writes a condition for the present generation.
+func (c *shopCluster) report(kind, status, reason, message string) {
+	var conditions []any
+	old, _ := c.at("status")["conditions"].([]any)
+	for _, condition := range old {
+		if known, ok := condition.(object); ok && known["type"] != kind {
+			conditions = append(conditions, known)
+		}
+	}
+	c.edit("status", object{"observedGeneration": c.generation(), "conditions": append(conditions, object{
+		"type": kind, "status": status, "reason": reason, "message": message, "observedGeneration": c.generation(),
+	})})
+}
+
+func (c *shopCluster) progressing() { c.report("Ready", "Unknown", "Progressing", "reconciling") }
+func (c *shopCluster) letGo()       { c.report("Ready", "Unknown", "ManagedExternally", "not mine") }
+func (c *shopCluster) silent()      {}
+
+func (c *shopCluster) retrying() {
+	c.report("Ready", "False", "ApplyFailed", "services is forbidden")
+}
+
+func (c *shopCluster) stalled() {
+	c.report("Ready", "False", "ResolutionFailed", "no version v1.2.0 of web_app")
+	c.report("Stalled", "True", "ResolutionFailed", "no version v1.2.0 of web_app")
+}
+
+// applied is the end of an apply of the controller that changed nothing but
+// who manages the objects.
+func (c *shopCluster) applied() {
+	for path, obj := range c.objects {
+		meta, _ := obj["metadata"].(object)
+		labels, _ := meta["labels"].(object)
+		if path != shopPath && labels != nil {
+			labels[opmlabels.ManagedBy] = opmlabels.ManagedByController
+		}
+	}
+	finalizers, _ := c.at("metadata")["finalizers"].([]any)
+	if !slices.Contains(finalizers, any(inventory.CleanupFinalizer)) {
+		c.edit("metadata", object{"finalizers": append(finalizers, inventory.CleanupFinalizer)})
+	}
+	c.report("Ready", "True", "ReconciliationSucceeded", "applied")
+}
+
+func (c *shopCluster) spec() object {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return clone(c.t, c.at("spec"))
+}
+
+func (c *shopCluster) finalizers() []any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	finalizers, _ := clone(c.t, c.at("metadata"))["finalizers"].([]any)
+	return finalizers
+}
+
+// landed are the writes that the API server accepted.
+func (c *shopCluster) landed() []clusterWrite {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var landed []clusterWrite
+	for i := range c.writes {
+		if c.writes[i].landed() {
+			landed = append(landed, c.writes[i])
+		}
+	}
+	return landed
+}
+
+func clone(t *testing.T, in object) object {
+	t.Helper()
+	data, err := json.Marshal(in)
+	assert.NoError(t, err)
+	out := object{}
+	assert.NoError(t, json.Unmarshal(data, &out))
+	return out
+}
+
+func (c *shopCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.requests++
+
+	status := 0
+	if c.answer != nil {
+		status = c.answer(r.Method, r.URL.Path)
+	}
+	if r.Method != http.MethodGet {
+		c.write(w, r, status)
+		return
+	}
+	switch {
+	case status == cutOff:
+		hangUp(w)
+	case status != 0:
+		refuse(w, status, "etcd or a policy said no")
+	case r.URL.Path == shopPath && c.objects[shopPath] != nil:
+		if c.controllerBusy && len(c.controller) > 0 {
+			step := c.controller[0]
+			c.controller = c.controller[1:]
+			step()
+		}
+		c.get(w, shopPath)
+	case r.URL.Path == strings.TrimSuffix(shopPath, "/shop"):
+		answerJSON(w, http.StatusOK, object{"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstanceList",
+			"metadata": object{}, "items": []any{c.objects[shopPath]}})
+	case servedKinds[r.URL.Path] != nil:
+		answerJSON(w, http.StatusOK, servedKinds[r.URL.Path])
+	default:
+		c.get(w, r.URL.Path)
+	}
+}
+
+func (c *shopCluster) get(w http.ResponseWriter, path string) {
+	if c.objects[path] == nil {
+		refuse(w, http.StatusNotFound, path+" not found")
+		return
+	}
+	answerJSON(w, http.StatusOK, c.objects[path])
+}
+
+func (c *shopCluster) write(w http.ResponseWriter, r *http.Request, status int) {
+	got := clusterWrite{method: r.Method, path: r.URL.Path,
+		contentType: r.Header.Get("Content-Type"), fieldManager: r.URL.Query().Get("fieldManager")}
+	data, err := io.ReadAll(r.Body)
+	assert.NoError(c.t, err)
+	assert.NoError(c.t, json.Unmarshal(data, &got.body), "%s %s: %s", r.Method, r.URL.Path, data)
+
+	message := "admission webhook \"freeze.example.com\" denied the request: no changes this week"
+	if status == 0 {
+		status, message = c.patchShop(&got)
+	}
+	got.status = status
+	c.writes = append(c.writes, got)
+	switch {
+	case status == http.StatusOK && c.loseAnswers > 0:
+		c.loseAnswers--
+		hangUp(w)
+	case status == http.StatusOK:
+		answerJSON(w, status, c.objects[shopPath])
+	default:
+		refuse(w, status, message)
+	}
+}
+
+func (c *shopCluster) patchShop(got *clusterWrite) (status int, message string) {
+	if got.method != http.MethodPatch || got.path != shopPath {
+		return http.StatusMethodNotAllowed, "nothing writes here"
+	}
+	if len(c.beforePatch) > 0 {
+		if step := c.beforePatch[0]; step != nil {
+			step()
+		}
+		c.beforePatch = c.beforePatch[1:]
+	}
+	if c.objects[shopPath] == nil {
+		return http.StatusNotFound, "moduleinstances shop not found"
+	}
+	got.before = clone(c.t, c.objects[shopPath])
+	if got.contentType != "application/merge-patch+json" {
+		return http.StatusUnsupportedMediaType, "the move is a merge patch"
+	}
+	patch := clone(c.t, got.body)
+	if meta, ok := patch["metadata"].(object); ok {
+		if version, given := meta["resourceVersion"]; given && version != c.at("metadata")["resourceVersion"] {
+			return http.StatusConflict, "the object has been modified"
+		}
+		delete(meta, "resourceVersion")
+	}
+	before := clone(c.t, c.at("spec"))
+	mergeInto(c.objects[shopPath], patch)
+	c.edit("metadata", nil)
+	if !reflect.DeepEqual(before, clone(c.t, c.at("spec"))) {
+		c.edit("spec", nil)
+		c.controllerBusy = true
+	}
+	return http.StatusOK, ""
+}
+
+// mergeInto is a JSON merge patch.
+func mergeInto(target, patch object) {
+	for key, value := range patch {
+		next, nested := value.(object)
+		switch at, ok := target[key].(object); {
+		case value == nil:
+			delete(target, key)
+		case nested && ok:
+			mergeInto(at, next)
+		default:
+			target[key] = value
+		}
+	}
+}
+
+func answerJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func refuse(w http.ResponseWriter, status int, message string) {
+	reasons := map[int]string{403: "Forbidden", 404: "NotFound", 405: "MethodNotAllowed", 409: "Conflict",
+		415: "UnsupportedMediaType", 500: "InternalError"}
+	answerJSON(w, status, object{"kind": "Status", "apiVersion": "v1", "status": "Failure",
+		"message": message, "reason": reasons[status], "code": status})
+}
+
+func hangUp(w http.ResponseWriter) {
+	if hijacker, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hijacker.Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
+}
+
+func kinds(groupVersion string, resources map[string]string) object {
+	list := make([]any, 0, len(resources))
+	for resource, kind := range resources {
+		list = append(list, object{"name": resource, "kind": kind, "namespaced": true, "verbs": []any{"get"}})
+	}
+	return object{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": list}
+}
+
+var servedKinds = map[string]object{
+	"/api/v1":       kinds("v1", map[string]string{"configmaps": "ConfigMap", "services": "Service"}),
+	"/apis/apps/v1": kinds("apps/v1", map[string]string{"deployments": "Deployment", "statefulsets": "StatefulSet"}),
+}
+
+// handoff runs `opm instance handoff shop -n shop` with args. Whatever it
+// does, standard output stays empty.
+func (c *shopCluster) handoff(args ...string) (code int, said string) {
+	c.t.Helper()
+	return c.opm(append([]string{"instance", "handoff", "shop", "-n", "shop"}, args...)...)
+}
+
+func (c *shopCluster) opm(args ...string) (code int, said string) {
+	t := c.t
+	t.Helper()
+	isolate(t, "")
+	dir := t.TempDir()
+	outFile, err := os.Create(dir + "/stdout")
+	require.NoError(t, err)
+	errFile, err := os.Create(dir + "/stderr")
+	require.NoError(t, err)
+
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outFile, errFile
+	code = func() int {
+		defer func() {
+			os.Stdout, os.Stderr = stdout, stderr
+			output.SetupLogging(output.LogConfig{})
+		}()
+		return Run(append(args, "--kubeconfig", kubeconfig(t, c.url)), errFile)
+	}()
+	require.NoError(t, outFile.Close())
+	require.NoError(t, errFile.Close())
+	printed, err := os.ReadFile(outFile.Name())
+	require.NoError(t, err)
+	assert.Empty(t, string(printed), "nothing goes to standard output")
+	data, err := os.ReadFile(errFile.Name())
+	require.NoError(t, err)
+	return code, string(data)
+}
+
+// failReadsAfterTheWrite lets the next reads of the instance after the first
+// write fail, and returns how many are left to fail.
+func (c *shopCluster) failReadsAfterTheWrite(reads, failure int) *int {
+	left := reads
+	c.answer = func(method, path string) int {
+		if method == http.MethodGet && path == shopPath && len(c.writes) > 0 && left > 0 {
+			left--
+			return failure
+		}
+		return 0
+	}
+	return &left
+}
+
+// assertOnlyTheRecordWritten asserts that no object of the instance and no
+// status was written.
+func (c *shopCluster) assertOnlyTheRecordWritten() {
+	c.t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.writes {
+		assert.Equal(c.t, "PATCH "+shopPath, c.writes[i].method+" "+c.writes[i].path)
+		assert.NotContains(c.t, c.writes[i].body, "status", fmt.Sprintf("write %d", i+1))
+	}
+}
