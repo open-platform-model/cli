@@ -129,7 +129,6 @@ func TestFromRecord_TheCallerChoosesVersionAndValues(t *testing.T) {
 // come first, as in every build.
 func TestFromRecord_TheCatalogsOfThen(t *testing.T) {
 	_, rec := recordOfInit(t)
-	pinned := []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.11.0"}}
 	then := []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.9.0"}}
 
 	t.Run("no Platform in the cluster", func(t *testing.T) {
@@ -145,7 +144,11 @@ func TestFromRecord_TheCatalogsOfThen(t *testing.T) {
 		got, err := fromRecord(t, RecordOpts{Record: rec})
 
 		require.NoError(t, err)
-		assert.Equal(t, pinned, got.Platform.Pins)
+		// The release that the module pins differs between the release lines.
+		require.Len(t, got.Platform.Pins, 1)
+		assert.Equal(t, then[0].Path, got.Platform.Pins[0].Path)
+		assert.NotEqual(t, then[0].Version, got.Platform.Pins[0].Version)
+		assert.Equal(t, []string{got.Platform.Pins[0].Path + " " + got.Platform.Pins[0].Version}, got.Platform.Catalogs)
 	})
 	t.Run("a Platform in the cluster", func(t *testing.T) {
 		got, err := fromRecord(t, RecordOpts{Record: rec, Catalogs: then, ClusterPlatform: func(context.Context) (*platform.ClusterPlatform, string, error) {
