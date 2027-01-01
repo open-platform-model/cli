@@ -22,6 +22,7 @@ import (
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	k8sobject "github.com/open-platform-model/library/opm/k8s/object"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 	"github.com/open-platform-model/library/opm/module"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -72,6 +73,13 @@ type versionsCluster struct {
 	// somebody else does during one.
 	asked    []render.RecordOpts
 	building func()
+	// restored changes such a build or lets it fail; nil leaves it as it is.
+	restored func(opts render.RecordOpts, built *render.Result) (*render.Result, error)
+
+	// alone is the second build of an apply, from what its revision holds alone.
+	// Nil: the apply has none. second are the versions that it was asked for.
+	alone  func(ctx context.Context, version revisions.Revision) (*render.Result, error)
+	second []revisions.Revision
 }
 
 // change is a request that writes.
@@ -103,9 +111,33 @@ func newVersionsCluster(t *testing.T) *versionsCluster {
 			c.building()
 		}
 		path, version, values := askedVersion(opts)
-		return c.version(path, version, values), nil
+		built := c.version(path, version, values)
+		if c.restored != nil {
+			return c.restored(opts, built)
+		}
+		return built, nil
 	}
 	return c
+}
+
+// newCheckedCluster is a versionsCluster in which an apply builds a second time.
+// That build gives what the module gives for the version and its values.
+func newCheckedCluster(t *testing.T) *versionsCluster {
+	t.Helper()
+	c := newVersionsCluster(t)
+	c.alone = func(_ context.Context, version revisions.Revision) (*render.Result, error) {
+		return c.plain(version), nil
+	}
+	return c
+}
+
+// plain is what the module gives for a version, without what the files set.
+func (c *versionsCluster) plain(version revisions.Revision) *render.Result {
+	values := object{}
+	if len(version.Values) > 0 {
+		assert.NoError(c.t, utiljson.Unmarshal(version.Values, &values))
+	}
+	return c.version(version.ModulePath, version.ModuleVersion, values)
 }
 
 // askedVersion is the version that render.FromRecord would build for opts.
@@ -172,13 +204,19 @@ func (c *versionsCluster) version(path, version string, values object) *render.R
 		Platform: platform.Resolution{Source: platform.SourceClusterCR, Location: "cluster"},
 		Values:   values,
 	}
-	exported := make([]k8sobject.Exported, 0, len(objects))
 	for _, obj := range objects {
-		u := c.unstructured(obj)
-		data, err := u.MarshalJSON()
+		result.Resources = append(result.Resources, c.unstructured(obj))
+	}
+	return c.digested(result)
+}
+
+// digested gives result the digest of its objects.
+func (c *versionsCluster) digested(result *render.Result) *render.Result {
+	exported := make([]k8sobject.Exported, 0, len(result.Resources))
+	for _, obj := range result.Resources {
+		data, err := obj.MarshalJSON()
 		assert.NoError(c.t, err)
-		result.Resources = append(result.Resources, u)
-		exported = append(exported, k8sobject.Exported{JSON: data, Object: u})
+		exported = append(exported, k8sobject.Exported{JSON: data, Object: obj})
 	}
 	var err error
 	result.RenderDigest, err = k8sinventory.RenderDigest(exported)
@@ -195,6 +233,13 @@ func (c *versionsCluster) files(values object) *render.Result {
 func (c *versionsCluster) apply(result *render.Result, opts apply.Options) (code int, said string) {
 	t := c.t
 	t.Helper()
+	var fromRevision func(context.Context, revisions.Revision) (*render.Result, error)
+	if c.alone != nil {
+		fromRevision = func(ctx context.Context, version revisions.Revision) (*render.Result, error) {
+			c.second = append(c.second, version)
+			return c.alone(ctx, version)
+		}
+	}
 	opts.WarnUnrecorded = true
 	opts.SuccessAppliedMessage, opts.SuccessUpToDateMessage = "Instance applied", "Instance up to date"
 	kubernetes.ResetClient()
@@ -213,7 +258,7 @@ func (c *versionsCluster) apply(result *render.Result, opts apply.Options) (code
 			output.SetupLogging(output.LogConfig{})
 		}()
 		err = apply.Execute(context.Background(), apply.Request{
-			Result: result, K8sClient: client, Log: output.InstanceLogger("shop"), Options: opts,
+			Result: result, K8sClient: client, Log: output.InstanceLogger("shop"), Options: opts, FromRevision: fromRevision,
 		})
 	}()
 	require.NoError(t, all.Close())
@@ -244,19 +289,42 @@ func (c *versionsCluster) applied(wait bool, versions ...object) {
 // entry is revision 1, 2 ... with its values, healthy unless a test changes it.
 func (c *versionsCluster) remembers(versions ...object) {
 	c.t.Helper()
-	c.applied(false, versions...)
-	entries := make([]any, 0, len(versions))
-	for i, values := range versions {
+	results := make([]*render.Result, 0, len(versions))
+	for _, values := range versions {
+		results = append(results, c.files(values))
+	}
+	c.remembersFiles(results...)
+}
+
+// remembersFiles is remembers for files that give results. Nobody checked the
+// revisions.
+func (c *versionsCluster) remembersFiles(results ...*render.Result) {
+	c.t.Helper()
+	entries := make([]any, 0, len(results))
+	for i, result := range results {
+		code, said := c.apply(result, apply.Options{AllowRolledBack: true})
+		require.Equal(c.t, 0, code, said)
 		at := fmt.Sprintf("2026-12-%02dT16:40:02Z", i+1)
 		entries = append(entries, object{
-			"revision": int64(i + 1), "module": object{"path": shopModule, "version": "v1.2.0"}, "values": exact(c.t, values),
+			"revision": int64(i + 1), "module": object{"path": result.Module.ModulePath, "version": result.Module.Version}, "values": exact(c.t, result.Values),
 			"appliedAt": at, "healthyAt": strings.Replace(at, "16:40:02", "16:41:31", 1),
-			"renderDigest": c.files(values).RenderDigest,
+			"renderDigest": result.RenderDigest,
 		})
 	}
 	c.at("status")["revisions"] = entries
 	c.moved()
-	c.changes = nil
+	c.changes, c.app.dryRuns, c.second = nil, nil, nil
+}
+
+// wereChecked notes in the revisions 1, 2 ... what the check of each gave.
+func (c *versionsCluster) wereChecked(restore ...revisions.Restore) {
+	c.t.Helper()
+	for i, check := range restore {
+		c.entry(i + 1)["restore"] = string(check)
+		if check == revisions.PackageFields {
+			c.entry(i + 1)["packageFields"] = []any{limitField}
+		}
+	}
 }
 
 // earlierApply is when earlierRelease applied.
@@ -496,11 +564,12 @@ func (c *versionsCluster) store(w change, manager string) (code int, message str
 	}
 	switch live["kind"] {
 	case "Deployment":
-		ready := 2
+		all := nested(live, "spec")["replicas"]
+		ready := all
 		if c.down[w.path] {
 			ready = 0
 		}
-		live["status"] = object{"observedGeneration": 1, "replicas": 2, "updatedReplicas": 2, "readyReplicas": ready, "availableReplicas": ready}
+		live["status"] = object{"observedGeneration": 1, "replicas": all, "updatedReplicas": all, "readyReplicas": ready, "availableReplicas": ready}
 	case "PersistentVolumeClaim":
 		live["status"] = object{"phase": "Bound"}
 	}
