@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,7 +82,8 @@ func TestWrongMarks_Nothing(t *testing.T) {
 func TestApply_WrongMarksOfTheStoredObjects(t *testing.T) {
 	for name, dryRun := range map[string]bool{"apply": false, "dry run": true} {
 		t.Run(name, func(t *testing.T) {
-			client, dyn := marksClient(withMark("by-hand", "ture"), withMark("corrected", "ture"), withMark("fine", "true"))
+			client, dyn := marksClient(withMark("by-hand", "ture"),
+				kubetest.Applied(t, nil, withMark("corrected", "ture"), theCLI), withMark("fine", "true"))
 			forbid(dyn, "patch", "refused")
 
 			result, err := Apply(context.Background(), client, []*unstructured.Unstructured{
@@ -103,16 +105,19 @@ func TestApply_WrongMarksOfTheStoredObjects(t *testing.T) {
 // The diff tells the value that an apply would store. Without a dry run it is
 // the value of the render, and the live one when the render names none.
 func TestDiff_WrongMarks(t *testing.T) {
-	const absent = "(no object)"
+	const absent, byModule, inModule = "(no object)", "set by the module, ", "left out, "
 	tests := []struct {
 		name           string
 		live, rendered string
 		want           string
 	}{
 		{"set by hand", "ture", without, "ture"},
-		{"the render sets it", "true", "yes", "yes"},
-		{"the render corrects it", "ture", "true", ""},
-		{"both are wrong", "ture", "yes", "yes"},
+		{inModule + "set by hand, the render sets another", "true", "yes", "yes"},
+		{"set by hand, the render corrects it", "ture", "true", "ture"},
+		{"set by hand, both are wrong", "ture", "yes", "ture"},
+		{byModule + "the render sets it", "true", "yes", "yes"},
+		{byModule + "the render corrects it", "ture", "true", ""},
+		{byModule + "both are wrong", "ture", "yes", "yes"},
 		{"a new object", absent, "yes", "yes"},
 		{"a new object without the annotation", absent, without, ""},
 		{"allowed", "false", without, ""},
@@ -131,7 +136,11 @@ func TestDiff_WrongMarks(t *testing.T) {
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
 				live := make([]*unstructured.Unstructured, 0, 1)
 				if tc.live != absent {
-					live = append(live, withMark("it", tc.live))
+					obj := withMark("it", tc.live)
+					if strings.HasPrefix(tc.name, byModule) {
+						obj = kubetest.Applied(t, nil, obj, theCLI)
+					}
+					live = append(live, obj)
 				}
 				client, dyn := marksClient(live...)
 				if mode.denied {
@@ -147,7 +156,7 @@ func TestDiff_WrongMarks(t *testing.T) {
 					assert.Empty(t, result.WrongMarks)
 					return
 				}
-				assert.Equal(t, []WrongMark{{Kind: "Secret", Namespace: "club", Name: "it", Value: tc.want}}, result.WrongMarks)
+				assert.Equal(t, []WrongMark{{Kind: "Secret", Namespace: "club", Name: "it", Value: tc.want, InModule: strings.HasPrefix(tc.name, inModule)}}, result.WrongMarks)
 			})
 		}
 	}

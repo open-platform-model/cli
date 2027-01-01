@@ -2,7 +2,7 @@
 
 ### Requirement: Diff shows no change for a keep mark that was set by hand
 
-`opm instance diff` SHALL compare an object whose render sets `opmodel.dev/keep` to `false`, and whose mark was set by hand, without that annotation, because an apply leaves it. This SHALL hold with and without the right to send a dry run.
+`opm instance diff` SHALL compare an object whose render sets `opmodel.dev/keep` to another value than the mark that was set by hand without that annotation, because an apply leaves it. This SHALL hold with and without the right to send a dry run.
 
 #### Scenario: Only the mark differs
 

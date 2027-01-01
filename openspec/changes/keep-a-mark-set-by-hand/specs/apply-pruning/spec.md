@@ -2,7 +2,7 @@
 
 ### Requirement: An apply leaves a keep mark that was set by hand
 
-When a rendered object sets `opmodel.dev/keep` to `false` and the live object carries a mark that something other than the CLI or the controller set, `opm instance apply` and `opm module apply` SHALL apply the object without that annotation, so that the mark stays. All other fields of the object SHALL be applied. When the owner of the annotation cannot be read, the mark SHALL count as set by hand.
+When a rendered object sets `opmodel.dev/keep` to another value than the live object, and the live object carries a mark that something other than the CLI or the controller set, `opm instance apply` and `opm module apply` SHALL apply the object without that annotation, so that the mark stays. All other fields of the object SHALL be applied. When the owner of the annotation cannot be read, the mark SHALL count as set by hand.
 
 #### Scenario: Marked with kubectl
 
@@ -19,6 +19,11 @@ When a rendered object sets `opmodel.dev/keep` to `false` and the live object ca
 - **WHEN** an earlier version of the module set `true`, nobody else set it, and the new version sets `false`
 - **THEN** the annotation says `false` after the apply
 
+#### Scenario: A wrong value of the module
+
+- **WHEN** a person set `true`, a version of the module sets `False`, and the next version sets `false` or leaves the annotation out
+- **THEN** the annotation says `true` after each apply, and the apply of `False` reports that value as the one of the module and says that the mark set by hand stays
+
 #### Scenario: The check before the first write
 
 - **WHEN** an admission policy denies an object that carries `false`, the module sets `false` and a person set `true`
@@ -33,6 +38,11 @@ When a rendered object sets `opmodel.dev/keep` to `false` and the live object ca
 
 - **WHEN** the module sets `false` and the read of the object fails with anything but "not found"
 - **THEN** the apply sends the object without the annotation, and a mark in the cluster stays
+
+#### Scenario: An object that the module marks cannot be read
+
+- **WHEN** the module sets `true` and the read of the object fails
+- **THEN** the apply sends the annotation, so that the mark of the module stays
 
 #### Scenario: Dry run
 

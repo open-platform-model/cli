@@ -67,11 +67,35 @@ func TestDiff_AnOlderControllerTakesOffAMarkSetByHand(t *testing.T) {
 	assert.Contains(t, out, opmlabels.AnnotationKeep)
 }
 
-// The version of the controller is read only when the module sets false.
+// A controller that knows the mark leaves it also when the module writes a
+// wrong value, and an older one writes that value.
+func TestDiff_AnotherValueOfTheModuleOverAMarkSetByHand(t *testing.T) {
+	for version, shown := range map[string]bool{"1.6.0": true, "1.7.0": false} {
+		for hand, module := range map[string]string{"true": "False", "ture": "true"} {
+			t.Run(version+", the module says "+module, func(t *testing.T) {
+				live := markedByHand(t, opmlabels.ManagedByController, hand)
+
+				out, err := newClub(t, live).managedByController(t, version, true, "").diffServed(t, keepingSecret("login", module))
+
+				require.NoError(t, err, out)
+				assert.Equal(t, !shown, strings.Contains(out, noDifferences), out)
+				if hand == "true" {
+					assert.Equal(t, !shown, strings.Contains(out, `has the value "False" in the module`), out)
+				}
+			})
+		}
+	}
+}
+
+// The version of the controller is read only when the module writes the
+// annotation.
 func TestDiff_NoReadOfTheVersionWithoutNeed(t *testing.T) {
 	c := newClub(t, markedByHand(t, opmlabels.ManagedByController, "true")).managedByController(t, "1.6.0", true, "")
 
-	out, err := c.diffServed(t, keepingSecret("login", "true"))
+	rendered := keepingSecret("login", "true")
+	rendered.SetAnnotations(nil)
+
+	out, err := c.diffServed(t, rendered)
 
 	require.NoError(t, err, out)
 	assert.Zero(t, c.requests("get", "platforms"))

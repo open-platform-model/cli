@@ -34,6 +34,11 @@ func wrongValue(object, value, then string) string {
 	return fmt.Sprintf(`%s: the annotation opmodel.dev/keep has the value %q; allowed are "true" and "false". %s`, object, value, then)
 }
 
+// wrongInModule is the report of a wrong value that only the module writes.
+func wrongInModule(object, value string) string {
+	return fmt.Sprintf(`%s: the annotation opmodel.dev/keep has the value %q in the module; allowed are "true" and "false". The mark set by hand stays`, object, value)
+}
+
 // keeping sets the keep annotation of obj to value.
 func keeping(obj *unstructured.Unstructured, value string) *unstructured.Unstructured {
 	obj.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: value})
@@ -136,7 +141,7 @@ func TestExecute_NoReportOfAnAllowedKeepValue(t *testing.T) {
 	runBoth(t, func(t *testing.T, dryRun bool) {
 		logBuf := captureLog(t)
 		cluster := secretsCluster(recordOf("uuid-1", secretEntry("by-hand"), secretEntry("corrected"), secretEntry("old")),
-			keeping(demoSecret("by-hand"), "true"), keeping(demoSecret("corrected"), "ture"), keeping(demoSecret("old"), "true"))
+			keeping(demoSecret("by-hand"), "true"), kubetest.Applied(t, nil, keeping(demoSecret("corrected"), "ture"), byCLI), keeping(demoSecret("old"), "true"))
 
 		captureStdout(t, func() {
 			require.NoError(t, Execute(context.Background(), cluster.rendering(Options{DryRun: dryRun}, demoSecret("by-hand"),

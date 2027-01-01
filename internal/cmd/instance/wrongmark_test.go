@@ -232,7 +232,7 @@ func TestDiff_ReportsAWrongKeepValueSetByHand(t *testing.T) {
 // The next apply corrects the first value. The others are allowed, or belong
 // to another instance.
 func TestDiff_NoReportOfAKeepValue(t *testing.T) {
-	out, err := newClub(t, keepingSecret("login", "ture"), keepingSecret("by-hand", "true"), keepingSecret("old", "false"),
+	out, err := newClub(t, kubetest.Applied(t, nil, keepingSecret("login", "ture"), byCLI), keepingSecret("by-hand", "true"), keepingSecret("old", "false"),
 		ofAnother(keepingSecret("theirs", "ture"))).
 		diffOf(t, keepingSecret("login", "true"), plainSecret("by-hand"), keepingSecret("new", "true"), plainSecret("plain"))
 
