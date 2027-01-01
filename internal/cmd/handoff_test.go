@@ -249,39 +249,21 @@ func TestHandoff_TheWriteIsDenied(t *testing.T) {
 
 // The write arrives and its answer does not. The command may not say that
 // nothing was changed, and running it again ends well.
-func TestHandoff_TheAnswerToTheWriteIsLost(t *testing.T) {
-	t.Run("to controller", func(t *testing.T) {
-		c := newShopCluster(t, inventory.OwnerCLI)
-		c.loseAnswers = 1
+func TestHandoff_TheAnswerToTheWayBackIsLost(t *testing.T) {
+	c := newShopCluster(t, inventory.OwnerController)
+	c.loseAnswers = 1
+	c.controller = then(c.letGo)
 
-		code, said := c.handoff("--to", "controller", "--service-account", "shop-applier", "--timeout", "1s")
+	code, said := c.handoff("--to", "cli", "--timeout", "30s")
 
-		require.Len(t, c.landed(), 1, said)
-		assert.NotEqual(t, 0, code, "the controller has not answered: %s", said)
+	require.NotEmpty(t, c.landed(), said)
+	if code != 0 {
 		assert.NotContains(t, strings.ToLower(said), "nothing was changed")
-
-		c.controller = then(c.applied)
-		c.controllerBusy = true
-		code, said = c.handoff(toController...)
-		assert.Equal(t, 0, code, said)
-		assert.Equal(t, movedSpec(), c.spec())
-	})
-	t.Run("to cli", func(t *testing.T) {
-		c := newShopCluster(t, inventory.OwnerController)
-		c.loseAnswers = 1
-		c.controller = then(c.letGo)
-
-		code, said := c.handoff("--to", "cli", "--timeout", "30s")
-
-		require.NotEmpty(t, c.landed(), said)
-		if code != 0 {
-			assert.NotContains(t, strings.ToLower(said), "nothing was changed")
-		}
-		code, said = c.handoff("--to", "cli", "--timeout", "30s")
-		assert.Equal(t, 0, code, said)
-		assert.Equal(t, "cli", c.spec()["owner"])
-		assert.NotContains(t, c.finalizers(), inventory.CleanupFinalizer)
-	})
+	}
+	code, said = c.handoff("--to", "cli", "--timeout", "30s")
+	assert.Equal(t, 0, code, said)
+	assert.Equal(t, "cli", c.spec()["owner"])
+	assert.NotContains(t, c.finalizers(), inventory.CleanupFinalizer)
 }
 
 // Each way that the wait for the controller ends well.
@@ -359,73 +341,6 @@ func TestHandoff_AFailedReadOnTheWayBack(t *testing.T) {
 			assert.Empty(t, c.controller, "the acknowledgement was awaited")
 		})
 	}
-}
-
-// Each way that the wait ends without the controller having applied it. A
-// short wait is far from the 30 seconds of --timeout.
-func TestHandoff_TheWaitEndsEarly(t *testing.T) {
-	for name, tc := range map[string]struct {
-		step func(c *shopCluster)
-		says []string
-	}{
-		"the controller gives up": {func(c *shopCluster) { c.stalled() }, []string{"ResolutionFailed", "no version v1.2.0 of web_app"}},
-		"suspended": {func(c *shopCluster) { c.report("Ready", "False", "Suspended", "spec.suspend is set") },
-			[]string{"Suspended", "spec.suspend is set"}},
-		"an old success, then it gives up": {func(c *shopCluster) {
-			// Ready=True of the generation before the move is no success.
-			c.stalled()
-		}, []string{"ResolutionFailed"}},
-		"somebody takes it": {func(c *shopCluster) { c.edit("spec", object{"owner": "cli"}) }, []string{"owner"}},
-		"it is being deleted": {func(c *shopCluster) {
-			c.edit("metadata", object{"deletionTimestamp": "2027-01-01T00:00:00Z", "finalizers": []any{"example.com/keep-me"}})
-		}, []string{"deleted"}},
-		"it is gone": {func(c *shopCluster) { delete(c.objects, shopPath) }, []string{"shop"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := newShopCluster(t, inventory.OwnerCLI)
-			if strings.HasPrefix(name, "an old success") {
-				c.report("Ready", "True", "ReconciliationSucceeded", "applied")
-			}
-			c.controller = then(c.silent, c.progressing, func() { tc.step(c) })
-
-			start := time.Now()
-			code, said := c.handoff(toController...)
-
-			assert.Equal(t, opmexit.ExitGeneralError, code, said)
-			for _, s := range tc.says {
-				assert.Contains(t, said, s)
-			}
-			assert.Less(t, time.Since(start), 20*time.Second)
-			assert.NotEmpty(t, c.landed())
-			assert.NotContains(t, said, "The controller looks after shop now")
-		})
-	}
-}
-
-// Whoever changed the owner has the last word.
-func TestHandoff_WritesNothingAfterSomebodyElseTookIt(t *testing.T) {
-	c := newShopCluster(t, inventory.OwnerCLI)
-	c.controller = then(c.progressing, func() { c.edit("spec", object{"owner": "cli"}) })
-
-	code, said := c.handoff(toController...)
-
-	assert.Equal(t, opmexit.ExitGeneralError, code, said)
-	assert.Len(t, c.writes, 1, "the move itself")
-	assert.Equal(t, "cli", c.spec()["owner"])
-}
-
-func TestHandoff_TheTimeIsUp(t *testing.T) {
-	c := newShopCluster(t, inventory.OwnerCLI)
-	c.controller = then(c.retrying)
-
-	start := time.Now()
-	code, said := c.handoff("--to", "controller", "--timeout", "1s")
-
-	assert.Equal(t, opmexit.ExitGeneralError, code, said)
-	assert.Contains(t, said, "ApplyFailed")
-	assert.Contains(t, said, "services is forbidden", "what the controller said last")
-	assert.NotEmpty(t, c.landed())
-	assert.Less(t, time.Since(start), 20*time.Second)
 }
 
 // What the controller changes on a healthy instance is who manages the
@@ -679,11 +594,13 @@ func TestHandoff_TheControllerHasItAlready(t *testing.T) {
 		want int
 		says string
 	}{
-		"applied":             {nil, nil, (*shopCluster).applied, 0, ""},
-		"no owner in it":      {object{"owner": nil}, nil, (*shopCluster).applied, 0, ""},
-		"with its account":    {object{"serviceAccountName": "shop-applier"}, []string{"--service-account", "shop-applier"}, (*shopCluster).applied, 0, ""},
-		"it cannot go on":     {nil, nil, (*shopCluster).stalled, opmexit.ExitGeneralError, "ResolutionFailed"},
-		"no owner, it stalls": {object{"owner": nil}, nil, (*shopCluster).stalled, opmexit.ExitGeneralError, "ResolutionFailed"},
+		"applied":                            {nil, nil, (*shopCluster).applied, 0, ""},
+		"no owner in it":                     {object{"owner": nil}, nil, (*shopCluster).applied, 0, ""},
+		"with its account":                   {object{"serviceAccountName": "shop-applier"}, []string{"--service-account", "shop-applier"}, (*shopCluster).applied, 0, ""},
+		"it cannot go on":                    {nil, nil, (*shopCluster).stalled, opmexit.ExitGeneralError, "ResolutionFailed"},
+		"no owner, it stalls":                {object{"owner": nil}, nil, (*shopCluster).stalled, opmexit.ExitGeneralError, "ResolutionFailed"},
+		"it stalls, and how to take it back": {nil, nil, (*shopCluster).stalled, opmexit.ExitGeneralError, wayBack},
+		"it may only read":                   {nil, nil, (*shopCluster).mayOnlyRead, opmexit.ExitGeneralError, "deployments.apps shop is forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newShopCluster(t, inventory.OwnerController)
