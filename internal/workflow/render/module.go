@@ -69,8 +69,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 
 	modName, synthName, synthNamespace := syntheticIdentity(mod, opts, namespace)
 
-	output.Info(fmt.Sprintf("Building synthetic instance %q for module %q", synthName, modName))
-	output.Debug("synthesizing the instance", "namespace", synthNamespace)
+	announce(opts, synthName, modName, synthNamespace)
 
 	inst, err := k.SynthesizeInstance(ctx, kernel.InstanceInput{
 		Module:    mod,
@@ -105,6 +104,7 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 		return nil, err
 	}
 	env.skipUnprovided = opts.SkipUnprovided
+	env.runtimeName = opts.RuntimeName
 	env.keepDeps(deps, platform.DepsModule, func() (*platform.ModuleDeps, error) {
 		return moduleDepsOf(mod.Source, src.moduleRoot)
 	})
@@ -115,6 +115,15 @@ func FromModule(ctx context.Context, opts ModuleOpts) (*Result, error) {
 	// after the render. A published module's bytes come from the registry: no
 	// local provenance, no module context.
 	return renderInstance(ctx, env, inst, opts.K8sConfig, src.moduleRoot, src.local)
+}
+
+// announce says which instance is made up for the build. One that exists is
+// not made up.
+func announce(opts ModuleOpts, name, modName, namespace string) {
+	if !opts.fromRecord {
+		output.Info(fmt.Sprintf("Building synthetic instance %q for module %q", name, modName))
+	}
+	output.Debug("synthesizing the instance", "namespace", namespace)
 }
 
 // checkModuleInput checks a local module directory before anything is loaded.

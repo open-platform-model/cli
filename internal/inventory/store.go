@@ -435,6 +435,8 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		rec.Inventory = Inventory{Entries: []k8sinventory.Entry{}}
 	}
 
+	rec.Suspended, _, _ = unstructured.NestedBool(obj.Object, "spec", "suspend") //nolint:errcheck // best-effort read; a wrong type reads as not suspended
+	rec.gitWriter = gitWriterOf(obj)
 	rec.Tasks = tasksFromUnstructured(obj)
 	rec.ExpiringJobs = splitList(obj.GetAnnotations()[AnnotationExpiringJobs])
 	if obj.GetAnnotations()[AnnotationSource] == SourceLocal {

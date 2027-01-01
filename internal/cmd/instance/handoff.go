@@ -19,8 +19,10 @@ import (
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
+	"github.com/open-platform-model/cli/internal/platform"
 	"github.com/open-platform-model/cli/internal/workflow/handoff"
 	"github.com/open-platform-model/cli/internal/workflow/query"
+	"github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 // handoffFlags carries the flags of the handoff command.
@@ -45,8 +47,22 @@ func NewInstanceHandoffCmd(cfg *config.GlobalConfig) *cobra.Command {
 
 An instance has one owner, recorded as spec.owner of its ModuleInstance. The
 CLI applies an instance when you run a command. The controller runs in the
-cluster and applies a change of the ModuleInstance by itself. Only the owner
-changes here: no object of the instance is replaced and no pod restarts.
+cluster and applies a change of the ModuleInstance by itself. The command
+changes only the owner and no object of the instance.
+
+The move is checked before anything is changed, and each check is printed.
+--to controller builds the app from its ModuleInstance alone, as the controller
+will, and compares it with the running objects. What somebody changed by hand
+stops the move: each field is shown with its value before and after, and
+--force accepts them, so that the controller sets them back. Nothing else can be
+accepted. The move is refused when no controller runs, when the module is not in
+the registry, when the instance is suspended or its last apply did not finish,
+when the app would start on another disk than the one with its data, and when
+the files of the instance set something beside the settings of the module, such
+as a memory limit: the ModuleInstance does not hold it, so the controller would
+drop it. --to cli is refused while Flux or Argo CD writes the ModuleInstance,
+and for an instance that registers a provider. --dry-run runs the checks and
+changes nothing. The value of a Secret is never printed.
 
 --to controller gives the instance to the controller and returns when the
 controller has applied it. The controller works as the ServiceAccount that
@@ -76,10 +92,13 @@ answer within --timeout, the CLI is the owner already. Run the same command
 again to go on from there.
 
 Exit codes: 0 when the instance is where it should be, also when it was there
-already; 1 when the move did not end well; 2 when it was refused and nothing
+already, or when --dry-run found nothing in the way; 1 when the move did not end well; 2 when it was refused and nothing
 changed; 3, 4 and 5 as listed in 'opm --help'.
 
 Examples:
+  # See whether the move can go ahead
+  opm instance handoff shop -n shop --to controller --dry-run
+
   # Give an instance to the controller
   opm instance handoff shop -n shop --to controller --service-account shop-applier
 
@@ -144,12 +163,22 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 		Client: k8sClient, Record: rec, Before: handoff.NewObjects(rec, live, unreadable),
 		ServiceAccount: flags.serviceAccount, Timeout: flags.timeout,
 		Force: flags.force, DryRun: flags.dryRun,
-		Say: func(msg string) { instanceLog.Info(msg) },
+		Say:     func(msg string) { instanceLog.Info(msg) },
+		Checked: printCheck,
+		Build: func(ctx context.Context) (*render.Result, error) {
+			return handoff.BuildRecord(ctx, render.RecordOpts{
+				Record: rec, ClusterPlatform: platform.ClusterPlatformGetterFor(k8sClient.Dynamic), K8sConfig: target.K8sConfig, Config: cfg,
+			})
+		},
 	}
 	if flags.to == inventory.OwnerCLI {
 		done, err := handoff.ToCLI(moveCtx, req)
 		if err != nil {
 			return err
+		}
+		if done.DryRun {
+			reportDryRun(done, flags.to)
+			return nil
 		}
 		reportToCLI(done, instanceLog)
 		return nil
@@ -158,8 +187,38 @@ func runInstanceHandoff(ctx context.Context, identifier string, cfg *config.Glob
 	if err != nil {
 		return withChanges(err, done, instanceLog)
 	}
+	if done.DryRun {
+		reportDryRun(done, flags.to)
+		return nil
+	}
 	reportToController(ctx, k8sClient, done, instanceLog)
 	return nil
+}
+
+// checkMarks are the marks of the checks, in ASCII.
+var checkMarks = map[handoff.CheckState]string{
+	handoff.CheckPassed: "[x]", handoff.CheckAccepted: "[x]", handoff.CheckWarned: "[!]", handoff.CheckRefused: "[ ]",
+}
+
+func printCheck(check handoff.Check) {
+	output.DetailLine(checkMarks[check.State] + " " + check.Text)
+	for _, line := range check.Lines {
+		output.DetailLine("      " + strings.ReplaceAll(line, "\n", "\n      "))
+	}
+}
+
+// reportDryRun says what the move would do.
+func reportDryRun(done *handoff.Outcome, to string) {
+	name := done.Record.Name
+	who := map[string]string{inventory.OwnerController: "The controller", inventory.OwnerCLI: "The CLI"}[to]
+	switch {
+	case !done.Already:
+		output.Details(fmt.Sprintf("The move of %s can go ahead. Nothing was changed.", name))
+	case to == inventory.OwnerCLI && done.Record.ControllerHolds():
+		output.Details(fmt.Sprintf("The CLI looks after %s already. The command would remove the controller's finalizer. Nothing was changed.", name))
+	default:
+		output.Details(fmt.Sprintf("%s looks after %s already. Nothing was changed.", who, name))
+	}
 }
 
 func reportToCLI(done *handoff.Outcome, instanceLog *log.Logger) {

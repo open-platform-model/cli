@@ -107,7 +107,7 @@ After a move to the controller the command SHALL read the objects of the instanc
 
 #### Scenario: An object may not be read
 
-- **WHEN** one object cannot be read
+- **WHEN** one object cannot be read after the move
 - **THEN** the output names it, makes no claim about it, and the move still counts as done
 
 #### Scenario: Objects stay at a delete

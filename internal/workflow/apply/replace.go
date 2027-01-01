@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -24,6 +25,18 @@ func JobVerdict(ctx context.Context, client *kubernetes.Client, rendered *unstru
 		return kubernetes.ReplaceNever, nil, nil
 	}
 	return kubernetes.JudgeReplacement(ctx, client, rendered, identities...)
+}
+
+// RefusalLine words the API server's refusal of obj. A change to a fixed field
+// is one short line, without the dump of the object that the server sends.
+func RefusalLine(obj *unstructured.Unstructured, err error) string {
+	if field, resource := immutableField(err); field != "" {
+		if resource == "" {
+			resource = strings.ToLower(obj.GetKind())
+		}
+		return fixedFieldLine(obj.GetKind(), obj.GetNamespace(), obj.GetName(), field, resource)
+	}
+	return fmt.Sprintf("%s/%s: %v", obj.GetKind(), obj.GetName(), err)
 }
 
 // runningTaskLine says why a changed task that has not finished stops an
