@@ -566,6 +566,65 @@ func TestExecute_AReplacedTaskHasTheValuesOfTheModule(t *testing.T) {
 	}
 }
 
+// The old task is deleted when the read before the new one fails, so the new
+// one is made whatever the read says.
+func TestExecute_AReplacedTaskIsMadeWhenItCannotBeRead(t *testing.T) {
+	withReleasedCLIVersion(t)
+	withItsOwnClock(t, func(t *testing.T) {
+		logBuf := captureLog(t)
+		cluster := jobCluster(t, taskNaming("v1", 5, finishedConditions))
+		// The first read after the deletion finds the old task gone.
+		deleted, gone, made := false, false, false
+		cluster.dyn.PrependReactor("*", "jobs", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			switch action.GetVerb() {
+			case "delete":
+				deleted = true
+			case "patch":
+				made = deleted && !isDryRun(action)
+			case "get":
+				if deleted && !gone {
+					gone = true
+					return false, nil, nil
+				}
+				if deleted && !made {
+					return true, nil, apierrors.NewInternalError(errors.New("etcd leader changed"))
+				}
+			}
+			return false, nil, nil
+		})
+		req := jobRequest(cluster, Options{Timeout: time.Minute})
+		render := taskNaming("v2", 1, nil)
+		req.Result.Resources = []*unstructured.Unstructured{render}
+
+		require.NoError(t, Execute(t.Context(), req), logBuf.String())
+
+		sent := cluster.sentApplies(t, render, false)
+		require.Len(t, sent, 1)
+		assert.Equal(t, render.Object, sent[0].Object)
+	})
+}
+
+// An apply that only leaves a changed field alone changes nothing, and says
+// so, as its dry run does.
+func TestExecute_LeavingAnEditAloneIsNoChange(t *testing.T) {
+	withReleasedCLIVersion(t)
+	render := naming(web(2, "shop:1"), ".spec.replicas")
+	for _, dryRun := range []bool{true, false} {
+		t.Run(fmt.Sprintf("dry run %t", dryRun), func(t *testing.T) {
+			logBuf := captureLog(t)
+			cluster := newManagedCluster(t)
+			cluster.applyAs(byCLI, render)
+			cluster.editAs(byEdit, web(0, ""), scale(5))
+
+			require.NoError(t, cluster.execute(Options{DryRun: dryRun}, render), logBuf.String())
+
+			assert.NotEmpty(t, logLine(logBuf.String(), "Deployment/default/shop", "unchanged"), logBuf.String())
+			requireLeaves(t, logBuf.String(), render, ".spec.replicas")
+			cluster.assertWeb(5, "shop:1")
+		})
+	}
+}
+
 // A finished task that differs in a named field only has not changed for the
 // apply, so it does not run again.
 func TestExecute_ATaskThatDiffersInANamedFieldIsNotReplaced(t *testing.T) {
