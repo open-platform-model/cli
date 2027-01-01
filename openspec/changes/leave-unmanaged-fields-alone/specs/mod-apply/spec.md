@@ -33,8 +33,18 @@ For an object that exists, `opm instance apply` and `opm module apply` of a CLI-
 
 #### Scenario: The live object changed during the apply
 
-- **WHEN** the apply reads the live object again because somebody wrote it in between
-- **THEN** the fields are judged on the object that was read last
+- **WHEN** somebody changes a named field between the read of the object and its apply
+- **THEN** the cluster answers the apply with a conflict, the apply reads the object again, and the field keeps the newer value
+
+#### Scenario: The object changes again and again
+
+- **WHEN** an object that names fields changes before each of several tries
+- **THEN** the object is not applied, and the command exits non-zero and names it
+
+#### Scenario: The module drops the annotation
+
+- **WHEN** only OPM set the annotation and the module no longer renders it
+- **THEN** the same apply sets the fields to the values of the module
 
 #### Scenario: No annotation
 
