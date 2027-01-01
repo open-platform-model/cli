@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"context"
 	"slices"
 
 	"github.com/open-platform-model/library/opm/k8s/fieldowner"
@@ -56,4 +57,19 @@ func markAfterApply(rendered, live *unstructured.Unstructured) *unstructured.Uns
 		return rendered
 	}
 	return live
+}
+
+// WrongMarksAfterTakeOver returns the wrong marks that the refused objects of
+// a dry run have once the apply took over what stands in its way. An object
+// that cannot be read counts as rendered.
+func WrongMarksAfterTakeOver(ctx context.Context, client *Client, refused *ApplyResult) []WrongMark {
+	after := make([]*unstructured.Unstructured, 0, len(refused.Errors))
+	for i := range refused.Errors {
+		obj := refused.Errors[i].Object
+		if live, err := fetchLiveState(ctx, client, obj); err == nil {
+			obj = markAfterApply(withoutOverwrittenMark(obj, live), live)
+		}
+		after = append(after, obj)
+	}
+	return WrongMarks(after)
 }
