@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,21 +204,19 @@ func TestExecute_CreateNamespaceIsNamedOnlyForTheInstancesOwn(t *testing.T) {
 	assert.NotContains(t, logBuf.String(), "--create-namespace")
 }
 
-// failsLater resolves the kinds of group twice, for the checks before the
-// apply (the ownership guard and the dry run), and then fails discovery for
-// them.
+// failsLater resolves the kinds of group for the checks before the apply, and
+// fails discovery for them once down is set.
 type failsLater struct {
 	kubernetes.ResourceResolver
 	group string
-	calls int
+	down  atomic.Bool
 }
 
 func (f *failsLater) ResourceFor(ctx context.Context, gvk schema.GroupVersionKind) (schema.GroupVersionResource, error) {
 	if gvk.Group != f.group {
 		return f.ResourceResolver.ResourceFor(ctx, gvk)
 	}
-	f.calls++
-	if f.calls <= 2 {
+	if !f.down.Load() {
 		return gvk.GroupVersion().WithResource("things"), nil
 	}
 	return schema.GroupVersionResource{}, &kubernetes.DiscoveryError{GroupVersion: gvk.GroupVersion(), Err: errors.New("down")}
@@ -235,7 +234,14 @@ func TestExecute_RefusedObjectIsPrintedWhenTheApplyStops(t *testing.T) {
 	req.Result.Resources = append(req.Result.Resources, &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "unknown.example/v1", "kind": "Thing", "metadata": map[string]any{"name": "t", "namespace": "default"},
 	}})
-	req.K8sClient.Resources = &failsLater{ResourceResolver: req.K8sClient.Resources, group: "unknown.example"}
+	resolver := &failsLater{ResourceResolver: req.K8sClient.Resources, group: "unknown.example"}
+	req.K8sClient.Resources = resolver
+	cluster.dyn.PrependReactor("patch", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if !isDryRun(action) {
+			resolver.down.Store(true)
+		}
+		return false, nil, nil
+	})
 
 	require.Error(t, Execute(ctx, req))
 

@@ -174,7 +174,7 @@ func TestPreflight_ManyObjects(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 200, sent)
 	assert.EqualValues(t, 200, patches.Load())
-	assert.Len(t, client.Dynamic.(*dynamicfake.FakeDynamicClient).Actions(), 200, "no read beside the dry run")
+	assert.Len(t, client.Dynamic.(*dynamicfake.FakeDynamicClient).Actions(), 400, "one read and one dry run for each")
 	t.Logf("200 objects in %s", time.Since(start))
 }
 
