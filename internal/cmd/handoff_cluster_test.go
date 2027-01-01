@@ -62,6 +62,13 @@ type shopCluster struct {
 	// an apply says about it.
 	app appBuild
 
+	// manager is who applies the objects of the instance: the CLI, unless a
+	// test says another one.
+	manager string
+	// registry is the one that the command uses, with the modules that it
+	// fetched before in cueCache. Empty: none, and nothing fetched.
+	registry, cueCache string
+
 	// controller is what the controller does, one step for each read of the
 	// instance once it has something to do: after a write of the spec, or
 	// from the start with controllerBusy.
@@ -96,7 +103,7 @@ func (w *clusterWrite) landed() bool { return w.status == http.StatusOK }
 // Deployment and a Service. Each account in it may do everything.
 func newShopCluster(t *testing.T, owner string) *shopCluster {
 	t.Helper()
-	c := &shopCluster{t: t, objects: map[string]object{}, version: 100}
+	c := &shopCluster{t: t, objects: map[string]object{}, version: 100, manager: opmlabels.ManagedByCLI}
 	c.app = appBuild{digest: "sha256:a", objects: map[string]object{}}
 	c.objects[shopPath] = object{
 		"apiVersion": "opmodel.dev/v1alpha1", "kind": "ModuleInstance",
@@ -161,7 +168,7 @@ func podTemplate(image string) object {
 	return object{"spec": object{"containers": []any{object{"name": "web", "image": image}}}}
 }
 
-// add puts an object of the instance into the cluster, as the CLI applied it,
+// add puts an object of the instance into the cluster, as its manager applied it,
 // into its inventory, and into what the module gives.
 func (c *shopCluster) add(path, apiVersion, kind string, spec object) {
 	rendered := rendered(path, apiVersion, kind)
@@ -173,7 +180,7 @@ func (c *shopCluster) add(path, apiVersion, kind string, spec object) {
 
 func (c *shopCluster) addObject(path string, rendered object) {
 	c.app.give(path, rendered)
-	live := c.applyAs(path, rendered, opmlabels.ManagedByCLI)
+	live := c.applyAs(path, rendered, c.manager)
 	meta, ok := live["metadata"].(object)
 	assert.True(c.t, ok)
 	meta["uid"] = fmt.Sprintf("uid-%s-%s", rendered["kind"], meta["name"])
@@ -529,7 +536,10 @@ func (c *shopCluster) opm(args ...string) (code int, said string) {
 func (c *shopCluster) run(args ...string) (code int, printed, said string) {
 	t := c.t
 	t.Helper()
-	isolate(t, "")
+	isolate(t, c.registry)
+	if c.cueCache != "" {
+		t.Setenv("CUE_CACHE_DIR", c.cueCache)
+	}
 	dir := t.TempDir()
 	outFile, err := os.Create(dir + "/stdout")
 	require.NoError(t, err)
