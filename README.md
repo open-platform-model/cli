@@ -117,6 +117,8 @@ controller uses has the rights for the app. When it lacks some, the move stops,
 and the YAML that gives them goes to standard output, for `kubectl apply`.
 When the controller cannot apply the instance, or you press
 Ctrl-C, the command takes the instance back. No other command changes the owner.
+An `opm instance apply` that is running during a move does not undo it: it exits
+with code 1, and another apply gives its version to the new owner.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|

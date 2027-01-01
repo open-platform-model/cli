@@ -85,15 +85,9 @@ func main() {
 	fmt.Printf("   OK: seeded at generation %d\n", gen1)
 
 	step(2, "the ownership flip changes owner and preserves module + values")
-	gen2, err := inventory.ApplySpec(ctx, client, inventory.SpecInput{
-		Name:          instanceName,
-		Namespace:     namespace,
-		Owner:         inventory.OwnerController,
-		ModulePath:    rec.ModulePath,
-		ModuleVersion: rec.ModuleVersion,
-		Values:        rec.SpecValues,
-	})
+	rec, err = inventory.PatchHandover(ctx, client, rec, inventory.Handover{Owner: inventory.OwnerController})
 	check("flipping ownership", err)
+	gen2 := rec.Generation
 
 	rec = mustGet(ctx, client)
 	requireEqual("spec.owner after flip", inventory.OwnerController, rec.Owner)

@@ -11,6 +11,7 @@ import (
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 
+	"github.com/open-platform-model/cli/internal/cmdutil"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
@@ -47,6 +48,8 @@ const (
 	recordUntouched recordState = iota
 	recordWritten
 	recordFailed
+	// recordMoved: the instance has another owner now, whose record it is.
+	recordMoved
 )
 
 func (p partialApply) record(ctx context.Context) recordState {
@@ -62,7 +65,13 @@ func (p partialApply) record(ctx context.Context) recordState {
 	defer cancel()
 	// Whether another command wrote the record too makes no difference to the
 	// caller: this apply fails and asks for another run already.
-	if _, err := writeRecord(writeCtx, p.req, p.prevRecord, entries, p.digest, true, p.log); err != nil {
+	_, err := writeRecord(writeCtx, p.req, p.prevRecord, entries, p.digest, true, p.log)
+	var moved *inventory.OwnerChangedError
+	if errors.As(err, &moved) {
+		p.log.Error(leftBehind(moved, p.prevRecord, p.result, 0).Error())
+		return recordMoved
+	}
+	if err != nil {
 		p.log.Error(notRecorded, "error", err)
 		return recordFailed
 	}
@@ -96,6 +105,8 @@ func (p partialApply) outcome(state recordState) string {
 		return fmt.Sprintf("%d applied and recorded; nothing was pruned", applied)
 	case recordFailed:
 		return fmt.Sprintf("%d applied but NOT recorded; nothing was pruned", applied)
+	case recordMoved:
+		return fmt.Sprintf("%d applied and not recorded, because the instance has another owner now; nothing was pruned", applied)
 	case recordUntouched:
 	}
 	return fmt.Sprintf("%d applied; nothing was pruned", applied)
@@ -106,6 +117,21 @@ func (p partialApply) refused(ctx context.Context, total int) error {
 	state := p.record(ctx)
 	p.log.Error(fmt.Sprintf("apply failed: %d of %d resource(s) refused, %s", len(p.result.Errors), total, p.outcome(state)))
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf("%d resource(s) failed to apply", len(p.result.Errors)), Printed: true}
+}
+
+// notPruned ends an apply that may not prune: cause is that the instance has
+// another owner now, or that nobody could tell.
+func (p partialApply) notPruned(ctx context.Context, cause error) error {
+	var moved *inventory.OwnerChangedError
+	if errors.As(cause, &moved) {
+		err := leftBehind(moved, p.prevRecord, p.result, 0)
+		p.log.Error(err.Error())
+		return movedExit(err)
+	}
+	state := p.record(ctx)
+	err := fmt.Errorf("could not see who owns the instance, so the stale resources stay: %s; run apply again to finish: %w", p.outcome(state), cause)
+	p.log.Error(err.Error())
+	return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(cause), Err: err, Printed: true}
 }
 
 // interrupted ends an apply that a signal, a cancellation or a deadline

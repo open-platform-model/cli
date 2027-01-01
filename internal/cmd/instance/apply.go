@@ -76,6 +76,11 @@ StatefulSet of the new version would mount another disk than the one that holds
 its data, so that the app would start empty. The message names both claims and
 what to do. No flag lifts it, and --dry-run shows the same.
 
+When somebody moves the instance to the controller while apply runs, the move
+stands: apply records and prunes nothing from then on, names the objects it
+created that no record lists, and exits with code 1. Run it again to give this
+version to the controller.
+
 Apply is refused with exit code 2 when a ModulePackage in the namespace installs
 the same instance already.
 

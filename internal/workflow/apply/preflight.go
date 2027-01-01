@@ -50,6 +50,14 @@ func preflight(ctx context.Context, req Request, resources []*unstructured.Unstr
 	if err != nil {
 		return nil, nil, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: fmt.Errorf("%w\n%s", err, stoppedLine(nothingChanged))}
 	}
+	// The checks took their time, and a move of the instance does not wait. What
+	// follows changes objects, the takeover first. A namespace that this apply
+	// creates holds no instance yet.
+	if len(newNamespaces) == 0 {
+		if err := checkOwner(ctx, req, nothingChanged); err != nil {
+			return nil, nil, err
+		}
+	}
 	if len(refused.Errors) == 0 {
 		return replace, unchanged, nil
 	}

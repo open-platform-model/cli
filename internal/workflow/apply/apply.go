@@ -461,6 +461,14 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		pruneExit := opmexit.ExitGeneralError
 		if !req.Options.NoPrune {
 			if len(prunable) > 0 {
+				// The controller may need what this render does not have.
+				if err := inventory.CheckOwner(ctx, req.K8sClient, name, namespace, inventory.OwnerCLI); err != nil && !canceled(ctx) {
+					partial := partialApply{
+						req: req, prevRecord: prevRecord, prevEntries: entriesWithout(prevEntries, guard.LetGo),
+						result: applyResult, digest: manifestDigest, log: instanceLog,
+					}
+					return partial.notPruned(ctx, err)
+				}
 				instanceLog.Info(fmt.Sprintf("pruning %d stale resource(s)", len(prunable)))
 				var err error
 				// Judged with the identity the record holds, the one that
@@ -495,6 +503,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		writeCtx, cancel := recordContext(ctx)
 		defer cancel()
 		overlap, err := writeRecord(writeCtx, req, prevRecord, recordEntries, manifestDigest, false, instanceLog)
+		var moved *inventory.OwnerChangedError
+		if errors.As(err, &moved) {
+			err := leftBehind(moved, prevRecord, applyResult, pruned)
+			instanceLog.Error(err.Error())
+			return movedExit(err)
+		}
 		if err != nil {
 			instanceLog.Error(notRecorded)
 			return err
@@ -883,6 +897,9 @@ var errStatusRaced = errors.New("the record changed during the write")
 // wrote the inventory since prevRecord was read, the record becomes the union
 // of both, so that no object is left out. If the other command recorded another
 // render, the record is also one of an unfinished apply; the overlap says so.
+//
+// When the instance has another owner by now, nothing is written and the error
+// is an *inventory.OwnerChangedError, which is not printed yet.
 func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record, currentEntries []k8sinventory.Entry, manifestDigest string, partial bool, instanceLog *log.Logger) (overlap, error) {
 	result := req.Result
 	modulePath, moduleVersion := workflowrender.CanonicalModuleRef(result.Module)
@@ -907,6 +924,9 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 			SkippedContracts: SkippedContracts(result),
 			ExpiringJobs:     expiringJobs(result),
 		})
+		if errors.Is(err, inventory.ErrOwnerChanged) {
+			return err
+		}
 		if err != nil {
 			instanceLog.Warn("failed to write ModuleInstance spec", "error", err)
 			return err
@@ -928,6 +948,9 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		instanceLog.Warn("failed to write ModuleInstance status", "error", err)
 		return err
 	})
+	if errors.Is(err, inventory.ErrOwnerChanged) {
+		return overlapNone, err
+	}
 	if err != nil {
 		if errors.Is(err, errStatusRaced) {
 			instanceLog.Warn("failed to write ModuleInstance status", "error", err)
