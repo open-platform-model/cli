@@ -4,7 +4,7 @@ A module can set the annotation `opmodel.dev/keep` to `false`. When a person mar
 
 ## What Changes
 
-- `opm instance apply` and `opm module apply` leave a mark that was set by hand on an object whose module sets `false`. Only a person takes it off again.
+- `opm instance apply` and `opm module apply` leave a mark that was set by hand on an object whose module sets `false` or any other value. Only a person takes it off again.
 - The dry run of each and `opm instance diff` treat such an object in the same way, so they report no change of the annotation.
 - A mark that an earlier version of the module set is still taken off by a version that sets `false`.
 - The question of a delete prints the `kubectl annotate` command with `--overwrite` for an object that carries the annotation already. Without it, `kubectl` refuses the command.

@@ -15,6 +15,10 @@ import (
 // and "false". Namespace is empty for an object that has none.
 type WrongMark struct {
 	Kind, Namespace, Name, Value string
+
+	// InModule reports that only the module writes the value: the object
+	// keeps the mark that somebody set by hand.
+	InModule bool
 }
 
 // WrongMarks returns, in input order, the wrong mark of each object that has
@@ -30,7 +34,7 @@ func WrongMarks(objects []*unstructured.Unstructured) []WrongMark {
 }
 
 // withoutOverwrittenMark is rendered as an apply sends it over live: without
-// the keep annotation when that would take off a mark that somebody set by
+// the keep annotation when that would take over a mark that somebody set by
 // hand. rendered is not changed.
 func withoutOverwrittenMark(rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
 	if !fieldowner.KeepSetByHand(fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers}) {
@@ -47,10 +51,11 @@ func withoutKeep(obj *unstructured.Unstructured) *unstructured.Unstructured {
 
 // withoutUnreadMark is rendered as an apply sends it over an object whose read
 // failed with readErr. Nobody knows whether somebody marked that object, so a
-// value that takes a mark off is left out. An object that is not there gets
-// the value of the module.
+// value that takes a mark off is left out. A value that holds the object is
+// sent: the mark may be that of the module, and it goes when its only owner no
+// longer sends it. An object that is not there gets the value of the module.
 func withoutUnreadMark(rendered *unstructured.Unstructured, readErr error) *unstructured.Unstructured {
-	if apierrors.IsNotFound(readErr) || !SetsNoMark([]*unstructured.Unstructured{rendered}) {
+	if apierrors.IsNotFound(readErr) || !setsNoMark(rendered) {
 		return rendered
 	}
 	return withoutKeep(rendered)
@@ -59,7 +64,7 @@ func withoutUnreadMark(rendered *unstructured.Unstructured, readErr error) *unst
 // asSent is withoutOverwrittenMark for a caller that may not have read the
 // live object: it is read when live is nil and the answer depends on it.
 func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
-	if !SetsNoMark([]*unstructured.Unstructured{rendered}) {
+	if !SetsKeep([]*unstructured.Unstructured{rendered}) {
 		return rendered
 	}
 	if live == nil {
@@ -71,13 +76,31 @@ func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Un
 	return withoutOverwrittenMark(rendered, live)
 }
 
-// SetsNoMark reports whether one of objects carries the keep annotation with
-// a value that does not hold it.
-func SetsNoMark(objects []*unstructured.Unstructured) bool {
+// leftOutMark is the wrong value that the module writes and that the apply of
+// module over live leaves out, because somebody marked the object by hand. When
+// the mark in the cluster is wrong too, that one is reported instead.
+func leftOutMark(module, live *unstructured.Unstructured) []WrongMark {
+	wrong := WrongMarks([]*unstructured.Unstructured{module})
+	if len(wrong) == 0 || len(WrongMarks([]*unstructured.Unstructured{live})) > 0 || withoutOverwrittenMark(module, live) == module {
+		return nil
+	}
+	wrong[0].InModule = true
+	return wrong
+}
+
+// SetsKeep reports whether one of objects carries the keep annotation,
+// whatever its value is.
+func SetsKeep(objects []*unstructured.Unstructured) bool {
 	return slices.ContainsFunc(objects, func(obj *unstructured.Unstructured) bool {
 		_, set := obj.GetAnnotations()[opmlabels.AnnotationKeep]
-		return set && !ownership.MarkedKeep(obj.GetAnnotations())
+		return set
 	})
+}
+
+// setsNoMark reports whether obj carries the keep annotation with a value that
+// does not hold it.
+func setsNoMark(obj *unstructured.Unstructured) bool {
+	return SetsKeep([]*unstructured.Unstructured{obj}) && !ownership.MarkedKeep(obj.GetAnnotations())
 }
 
 // markAfterApply is the object to look at for the mark that rendered has after
@@ -112,13 +135,15 @@ func answeredMark(answer, rendered, live *unstructured.Unstructured) *unstructur
 // a dry run have once the apply took over what stands in its way. An object
 // that cannot be read counts as rendered.
 func WrongMarksAfterTakeOver(ctx context.Context, client *Client, refused *ApplyResult) []WrongMark {
+	var leftOut []WrongMark
 	after := make([]*unstructured.Unstructured, 0, len(refused.Errors))
 	for i := range refused.Errors {
 		obj := refused.Errors[i].Object
 		if live, err := fetchLiveState(ctx, client, obj); err == nil {
+			leftOut = append(leftOut, leftOutMark(obj, live)...)
 			obj = markAfterApply(withoutOverwrittenMark(obj, live), live)
 		}
 		after = append(after, obj)
 	}
-	return WrongMarks(after)
+	return append(WrongMarks(after), leftOut...)
 }

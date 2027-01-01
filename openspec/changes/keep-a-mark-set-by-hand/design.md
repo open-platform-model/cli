@@ -1,6 +1,6 @@
 ## Context
 
-A server-side apply with force takes every field that it sends. The library answers whether that would take off a mark that a person set: `fieldowner.KeepSetByHand` is true when the render says `false`, the live object is marked, and the managed fields name a writer other than the OPM runtimes.
+A server-side apply with force takes every field that it sends. The library answers whether that would take off a mark that a person set: `fieldowner.KeepSetByHand` is true when the render sets another value than the live object has, the live object is marked, and the managed fields name a writer other than the OPM runtimes.
 
 ## Decisions
 
@@ -16,7 +16,7 @@ The same function in `internal/kubernetes` cuts the object for the apply, its dr
 
 ### The diff for a controller that is older than the mark
 
-Such a controller writes `false` over the mark. The diff then compares with the annotation, so that it shows the loss. The version is read only when the render sets the annotation to `false`.
+Such a controller writes the value of the module over the mark. The diff then compares with the annotation, so that it shows the loss. The version is read only when the render sets the annotation.
 
 ### A finished task that is replaced
 
@@ -24,4 +24,4 @@ A finished `Job` that a new version changes is deleted and created again, and ge
 
 ## Error handling
 
-The check before the first write reads an object when its module sets `false`. When that read, or the one of the apply, fails with anything but "not found", nobody knows whether the object is marked, and the annotation is left out. To stop instead would leave the instance half applied for one lost answer. A user who may not read the objects does not get this far: the ownership check refuses the apply. When the apply has to read an object again, because somebody changed it while the apply took over the fields of the controller, it looks at the mark again too. A mark set after the last read and before the apply can be missed, as with every other check of an apply.
+The check before the first write reads an object when its module sets the annotation. When that read, or the one of the apply, fails with anything but "not found", nobody knows whether the object is marked, and a `false` is left out. A value that holds the object is sent, because the mark may be that of the module, and leaving it out would take it off. So a wrong value of the module can still take over a mark set by hand when that read fails. To stop instead would leave the instance half applied for one lost answer. A user who may not read the objects does not get this far: the ownership check refuses the apply. When the apply has to read an object again, because somebody changed it while the apply took over the fields of the controller, it looks at the mark again too. A mark set after the last read and before the apply can be missed, as with every other check of an apply.

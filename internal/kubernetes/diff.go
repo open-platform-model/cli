@@ -433,6 +433,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 		}
 
 		if !diffOpts.TakesOffMarks {
+			result.WrongMarks = append(result.WrongMarks, leftOutMark(res, live)...)
 			res = withoutOverwrittenMark(res, live)
 		}
 

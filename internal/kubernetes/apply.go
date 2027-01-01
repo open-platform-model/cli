@@ -51,20 +51,27 @@ type ApplyOptions struct {
 	// keeps the object from being applied.
 	Before func(ctx context.Context, obj *unstructured.Unstructured) error
 
-	// onStored, when set, gets each object as the API server answers it.
-	onStored func(*unstructured.Unstructured)
+	// onStored, when set, gets the wrong keep annotations of each object that
+	// the API server accepted.
+	onStored func([]WrongMark)
 }
 
-// stored hands on what the API server answered to the apply of rendered over
-// live, if somebody asked for it. live is nil when it was not read.
-func (o ApplyOptions) stored(answer, rendered, live *unstructured.Unstructured) {
+// stored hands on the wrong keep annotations after the apply of rendered over
+// live, as the API server answered it, if somebody asked for them. module is
+// rendered before the apply left something out. live is nil when it was not
+// read.
+func (o ApplyOptions) stored(answer, module, rendered, live *unstructured.Unstructured) {
 	if o.onStored == nil || answer == nil {
 		return
 	}
-	if o.DryRun && live != nil {
+	if live == nil {
+		o.onStored(WrongMarks([]*unstructured.Unstructured{answer}))
+		return
+	}
+	if o.DryRun {
 		answer = answeredMark(answer, rendered, live)
 	}
-	o.onStored(answer)
+	o.onStored(append(WrongMarks([]*unstructured.Unstructured{answer}), leftOutMark(module, live)...))
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -184,7 +191,7 @@ type stageOutcome struct {
 // result so far. instanceName is used for logging only.
 func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstructured, instanceName string, opts ApplyOptions) (*ApplyResult, error) {
 	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
-	opts.onStored = result.addWrongMark
+	opts.onStored = func(wrong []WrongMark) { result.WrongMarks = append(result.WrongMarks, wrong...) }
 	instanceLog := output.InstanceLogger(instanceName)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
@@ -563,11 +570,12 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	// Check if resource already exists to determine status after apply.
 	var existingVersion string
 	var changed bool
+	var current *unstructured.Unstructured
+	module := obj
 	existing, getErr := client.ResourceClient(gvr, ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
 	if getErr == nil {
 		existingVersion = existing.GetResourceVersion()
 		obj = guardPVCResize(ctx, client, withoutOverwrittenMark(obj, existing), existing)
-		var current *unstructured.Unstructured
 		current, changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
 		if err != nil {
 			return "", false, notes, err
@@ -601,7 +609,7 @@ func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 	if patchErr != nil {
 		return "", absentBefore, notes, patchErr
 	}
-	opts.stored(result, obj, existing)
+	opts.stored(result, module, obj, current)
 
 	// Determine status from before/after comparison.
 	if existingVersion == "" {

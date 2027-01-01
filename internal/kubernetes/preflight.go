@@ -150,8 +150,8 @@ type preflightOutcome struct {
 
 // preflightOne asks the API server about obj as the apply sends it. The live
 // object is read only when more than the verdict depends on it: a definition,
-// a claim whose size the apply may keep, and an object whose module would take
-// off a mark that somebody may have set by hand.
+// a claim whose size the apply may keep, and an object whose module writes the
+// keep annotation, which somebody may have set by hand.
 func preflightOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, definition bool) preflightOutcome {
 	var live *unstructured.Unstructured
 	var out preflightOutcome

@@ -2,6 +2,7 @@ package apply
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -128,10 +129,9 @@ func TestExecute_ATakeoverReportsAWrongKeepValue(t *testing.T) {
 	for name, tc := range map[string]struct {
 		byHand, module string
 	}{
-		"set by hand":                         {byHand: "ture"},
-		"set by hand, the module says false":  {byHand: "ture", module: "false"},
-		"set by the module":                   {module: "ture"},
-		"set by the module over a hand's own": {byHand: "true", module: "ture"},
+		"set by hand":                        {byHand: "ture"},
+		"set by hand, the module says false": {byHand: "ture", module: "false"},
+		"set by the module":                  {module: "ture"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			render := func(port int64) *unstructured.Unstructured {
@@ -333,4 +333,86 @@ func TestExecute_AValueOfTheControllerThatTheModuleDropsIsNotReported(t *testing
 
 	assertReports(t, log.String())
 	assert.Empty(t, c.keepValue(deployment(80)))
+}
+
+// A person marked the object, and a version of the module writes another value.
+// The mark stays the person's, so no later version takes it off.
+func TestExecute_AnotherValueOfTheModuleLeavesAMarkSetByHand(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for _, tc := range []struct{ byHand, writes string }{
+		{"true", "False"}, {"true", "yes"}, {"true", ""}, {"ture", "true"}, {"ture", "yes"},
+	} {
+		for name, last := range map[string]*unstructured.Unstructured{
+			"false": keeping(deployment(80), "false"), "nothing": deployment(80),
+		} {
+			t.Run(fmt.Sprintf("%q by hand, then %q, then %s", tc.byHand, tc.writes, name), func(t *testing.T) {
+				c := newManagedCluster(t)
+				c.applyAs(byCLI, deployment(80))
+				c.editAs("kubectl-annotate", deployment(80), markAnd(tc.byHand, nil))
+
+				for i, rendered := range []*unstructured.Unstructured{keeping(deployment(80), tc.writes), last, keeping(deployment(80), "true")} {
+					for _, dryRun := range []bool{true, false} {
+						log := captureLog(t)
+						require.NoError(t, c.execute(Options{DryRun: dryRun}, rendered.DeepCopy()))
+						assert.Equal(t, tc.byHand, c.keepValue(deployment(80)))
+						switch {
+						case tc.byHand != "true":
+							assertReports(t, log.String(), wrongValue("Deployment/default/shop", tc.byHand, untilCorrect))
+						case i == 0:
+							assertReports(t, log.String(), wrongInModule("Deployment/default/shop", tc.writes))
+						default:
+							assertReports(t, log.String())
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// The same holds when the apply takes a port back on the object.
+func TestExecute_ATakeoverReportsAWrongValueThatItLeavesOut(t *testing.T) {
+	runBoth(t, func(t *testing.T, dryRun bool) {
+		c := newManagedCluster(t)
+		c.applyAs(byCLI, deployment(80))
+		c.editAs(byEdit, deployment(80), markAnd("true", setPort(8080)))
+
+		log := captureLog(t)
+		require.NoError(t, c.execute(Options{DryRun: dryRun}, keeping(deployment(9090), "False")))
+
+		assertReports(t, log.String(), wrongInModule("Deployment/default/shop", "False"))
+		assert.Equal(t, "true", c.keepValue(deployment(80)))
+	})
+}
+
+// Only a mark wins: the module writes its own value over a false set by hand.
+func TestExecute_AFalseSetByHandDoesNotWin(t *testing.T) {
+	withReleasedCLIVersion(t)
+	c := newManagedCluster(t)
+	c.applyAs(byCLI, deployment(80))
+	c.editAs("kubectl-annotate", deployment(80), markAnd("false", nil))
+
+	require.NoError(t, c.execute(Options{}, keeping(deployment(80), "true")))
+
+	assert.Equal(t, "true", c.keepValue(deployment(80)))
+}
+
+// Nobody marked the object by hand: one failed read must not take off the mark
+// of the module, which goes when its only owner no longer sends it.
+func TestExecute_AFailedReadLeavesTheMarkOfTheModule(t *testing.T) {
+	withReleasedCLIVersion(t)
+	for _, value := range []string{"true", "yes"} {
+		for nth := 2; nth <= 4; nth++ {
+			c := newManagedCluster(t)
+			c.applyAs(byCLI, keeping(deployment(80), value))
+			failed := c.failReads(nth, 1, apierrors.NewInternalError(errors.New("etcd is away")))
+
+			require.NoError(t, c.execute(Options{}, keeping(deployment(9090), value)))
+
+			if nth <= 3 {
+				assert.NotZero(t, *failed, "read %d, that of the check or that of the apply", nth)
+			}
+			assert.Equal(t, value, c.keepValue(deployment(80)), "read %d", nth)
+		}
+	}
 }
