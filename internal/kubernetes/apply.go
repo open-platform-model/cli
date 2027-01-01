@@ -120,6 +120,9 @@ type ApplyResult struct {
 	// caller records when the apply did not finish.
 	Objects []*unstructured.Unstructured
 
+	// New are the Objects that were not there before.
+	New []*unstructured.Unstructured
+
 	// WrongMarks are the applied objects whose keep annotation has a value
 	// that is not allowed, as the API server answered: also a value that was
 	// set by hand.
@@ -324,6 +327,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		switch status {
 		case output.StatusCreated:
 			result.Created++
+			result.New = append(result.New, res)
 		case output.StatusConfigured:
 			result.Configured++
 		case output.StatusUnchanged:
@@ -386,6 +390,7 @@ func (r *ApplyResult) addStoredTask(ctx context.Context, client *Client, obj *un
 	if err == nil && live.GetLabels()[opmlabels.ModuleInstanceUUID] == obj.GetLabels()[opmlabels.ModuleInstanceUUID] {
 		r.Created++
 		r.Objects = append(r.Objects, obj)
+		r.New = append(r.New, obj)
 	}
 }
 

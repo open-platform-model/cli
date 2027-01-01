@@ -42,6 +42,17 @@ func readModuleInstanceCRD(ctx context.Context, client *kubernetes.Client) (*uns
 	}}, nil
 }
 
+// ReadModuleInstanceCRD is the ModuleInstance CRD, or nil when its schema
+// cannot be read: what depends on it is then not known.
+func ReadModuleInstanceCRD(ctx context.Context, client *kubernetes.Client) *unstructured.Unstructured {
+	crd, err := readModuleInstanceCRD(ctx, client)
+	if err != nil {
+		output.Debug("the ModuleInstance CRD could not be read", "error", err)
+		return nil
+	}
+	return crd
+}
+
 // openAPIModuleInstance is the schema of ModuleInstance in the API's OpenAPI
 // document; served is false when the API does not serve the kind.
 func openAPIModuleInstance(client *kubernetes.Client) (root map[string]any, served bool, err error) {

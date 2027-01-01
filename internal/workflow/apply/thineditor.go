@@ -37,18 +37,21 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	marks := namespaceMarksOf(ctx, req, false)
 	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
-	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
+		return err
+	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
 	// The controller applies these objects, so a right to read them is not
 	// asked of this caller.
-	if err := guardDisks(ctx, req, rec, result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
+	if err := guardDisks(ctx, req, rec, req.Result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
 		return err
 	}
 
@@ -72,7 +75,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		SourceLocal: false,
 	})
 	if err != nil {
-		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+		return editError(err)
 	}
 	output.Debug("thin-editor spec written", "generation", generation)
 
@@ -91,6 +94,11 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 
+	if !outcome.Reconciled() && outcome.Record != nil && inventory.ResolveOwnership(outcome.Record) == inventory.ModeCLIExecutor {
+		moved := &inventory.OwnerChangedError{Now: outcome.Record}
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
+			"%w: %s, after it wrote the spec and before the controller applied it\n%s", moved, whileItRan, again(moved.Now))}
+	}
 	if !outcome.Reconciled() {
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"the controller did not reconcile the updated spec: %s\nThe spec change is written — the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s",
@@ -116,12 +124,15 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	marks := namespaceMarksOf(ctx, req, false)
 	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
-	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
+		return err
+	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -146,6 +157,30 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		req.Log.Warn(warning)
 	}
 	return nil
+}
+
+// withoutFiles is what the controller applies for the result of req. It warns of
+// what else the files of the instance set, and refuses a mark that the
+// controller would not see.
+func withoutFiles(ctx context.Context, req Request, rec *inventory.Record) (*workflowrender.Result, error) {
+	if req.WithoutFiles == nil {
+		return req.Result, nil
+	}
+	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles)
+	if err != nil {
+		return nil, err
+	}
+	built := req
+	built.Result = result
+	if err := dropped.refuseMarks(ctx, built, rec); err != nil {
+		return nil, err
+	}
+	for _, warning := range []string{dropped.Text, dropped.Warning("this command cannot say which fields of the files the controller will not apply")} {
+		if warning != "" {
+			req.Log.Warn(warning)
+		}
+	}
+	return result, nil
 }
 
 // resolveThinEditRef runs the checks that must hold before the CLI writes a

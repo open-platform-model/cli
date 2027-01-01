@@ -29,7 +29,7 @@ func TestNewInstanceCmd_Subcommands(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"init", "vet", "build", "apply", "diff",
-		"status", "tree", "events", "delete", "list",
+		"status", "tree", "events", "handoff", "delete", "list",
 	}, got)
 }
 

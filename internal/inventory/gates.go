@@ -198,6 +198,16 @@ func ControllerKnowsKeep(ctx context.Context, client *kubernetes.Client) KeepSup
 	return KeepSupport{Known: true, Knows: knows, Version: version}
 }
 
+// NamespaceMarksSince is the first controller version that follows the
+// annotations of a namespace.
+const NamespaceMarksSince = "1.8.0"
+
+// KnowsNamespaceMarks reports whether the controller follows the annotations of
+// a namespace. A version that is not known says no.
+func (s KeepSupport) KnowsNamespaceMarks() bool {
+	return s.Known && semver.Compare(semver.MajorMinor(ensureVPrefix(s.Version)), semver.MajorMinor(ensureVPrefix(NamespaceMarksSince))) >= 0
+}
+
 // UnknownMark says that the controller deletes marked objects.
 func (s KeepSupport) UnknownMark() string {
 	return fmt.Sprintf("The controller in this cluster (%s) does not know the mark %s and deletes marked objects too.", s.Version, opmlabels.AnnotationKeep)

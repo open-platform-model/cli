@@ -77,6 +77,14 @@ instance in a suspended namespace apply writes the change and warns: the
 controller applies nothing until the annotation is gone, so the wait for it ends
 with exit code 1. A user who may not read the namespace gets no warning.
 
+The controller applies the module and its values. Apply warns of each field
+that only the files of a controller-managed instance set beside the values,
+such as a memory limit, because the controller will not apply it. It applies
+nothing and exits 2, also with --force and on a dry run, when such a field is the
+annotation opmodel.dev/keep=true of an object that nobody marked by hand: a
+delete would remove that object. Set the mark in the module or with
+'kubectl annotate'.
+
 On a controller-managed instance whose controller prunes (status.prune, or
 spec.prune when the controller does not report it), apply also refuses --no-prune
 (exit code 2), and values that render nothing need --force. The same holds while
@@ -88,6 +96,11 @@ Apply is also refused with exit code 2, before anything is written, when a
 StatefulSet of the new version would mount another disk than the one that holds
 its data, so that the app would start empty. The message names both claims and
 what to do. No flag lifts it, and --dry-run shows the same.
+
+When somebody moves the instance to the controller while apply runs, the move
+stands: apply records and prunes nothing from then on, names the objects it
+created that no record lists, and exits with code 1. Run it again to give this
+version to the controller.
 
 Apply is refused with exit code 2 when a ModulePackage in the namespace installs
 the same instance already.
@@ -196,6 +209,9 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 		Result:    result,
 		K8sClient: k8sClient,
 		Log:       instanceLog,
+		WithoutFiles: func(ctx context.Context) (*render.Result, error) {
+			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
+		},
 		Options: workflowapply.Options{
 			DryRun:                 flags.DryRun,
 			CreateNS:               flags.CreateNS,
