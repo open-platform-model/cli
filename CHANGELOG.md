@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/open-platform-model/cli/compare/v1.7.0...v1.8.0) (2027-01-01)
+
+
+### Features
+
+* **instance:** name the namespace annotations and follow what the controller decides (v1) ([#585](https://github.com/open-platform-model/cli/issues/585)) ([2a214ad](https://github.com/open-platform-model/cli/commit/2a214ad356e0ce27fcffa826156acf1195134fbe))
+
 ## [1.7.0](https://github.com/open-platform-model/cli/compare/v1.6.1...v1.7.0) (2027-01-01)
 
 
