@@ -26,6 +26,8 @@ import (
 //   - internal/inventory/claim.go: the annotation on the ModuleInstance
 //     record that forces a provider delete, and the finalizer removal on the
 //     claim of a provider instance being deleted.
+//   - internal/inventory/waithealthy.go: the annotation on the ModuleInstance
+//     record that asks the controller to look at the instance again.
 //   - internal/controller/install.go:Install: the CRD step, whose objects the
 //     guard allowed in the check phase of the same command, and the --rbac
 //     objects, which belong to no instance and stay outside the guard.
@@ -46,6 +48,7 @@ var allowedApplySites = []string{
 	"internal/inventory/claim.go:AnnotateForceProviderDelete",
 	"internal/inventory/claim.go:ReleaseClaim",
 	"internal/inventory/store.go:ssaApplyReturning",
+	"internal/inventory/waithealthy.go:request",
 	"internal/kubernetes/apply.go:ApplyOne",
 	"internal/kubernetes/apply.go:applyInTurn",
 	"internal/kubernetes/apply.go:applyOne",
