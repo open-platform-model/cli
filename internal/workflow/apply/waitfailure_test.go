@@ -10,9 +10,11 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 )
 
 var (
@@ -82,17 +84,73 @@ func TestExecute_WaitEndsAtOnceWhenAnAppliedTaskFails(t *testing.T) {
 	})
 }
 
+// stuckAPI is the Deployment api past its progress deadline.
+func stuckAPI(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	obj := waitDeployment("api", 2, 1, 1)
+	require.NoError(t, unstructured.SetNestedSlice(obj.Object, []any{
+		map[string]any{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"},
+	}, "status", "conditions"))
+	return obj
+}
+
+// atLook stores objs in the cluster of req right before the Deployment api is
+// read for the given time.
+func atLook(t *testing.T, req Request, look int, objs ...*unstructured.Unstructured) {
+	t.Helper()
+	dyn := req.K8sClient.Dynamic.(*dynamicfake.FakeDynamicClient)
+	looks := 0
+	dyn.PrependReactor("get", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.GetAction).GetName() != "api" {
+			return false, nil, nil
+		}
+		looks++
+		if looks == look {
+			for _, obj := range objs {
+				require.NoError(t, dyn.Tracker().Update(kubetest.GVR(obj), obj, obj.GetNamespace()))
+			}
+		}
+		return false, nil, nil
+	})
+}
+
+// A rollout that was stuck before the apply is waited for: the command ends
+// well when it gets healthy, and names it when the time is over.
+func TestWaitForHealthy_AnOldReportOfAStuckRollout(t *testing.T) {
+	for name, healthy := range map[string]bool{"gets healthy": true, "stays": false} {
+		t.Run(name, func(t *testing.T) {
+			withItsOwnClock(t, func(t *testing.T) {
+				captureLog(t)
+				objects := []*unstructured.Unstructured{stuckAPI(t)}
+				req := waitRequest(t, objects, objects, 5*time.Minute)
+				if healthy {
+					atLook(t, req, 10, waitDeployment("api", 2, 2, 2))
+				}
+				start := time.Now()
+
+				err := waitForHealthy(context.Background(), req, objects, req.Options.Timeout, req.Log)
+
+				if healthy {
+					require.NoError(t, err)
+					return
+				}
+				requireExitCode(t, err, opmexit.ExitGeneralError)
+				assert.Equal(t, 5*time.Minute, time.Since(start))
+				assert.Contains(t, err.Error(), "Deployment/api in demo")
+				assert.NotContains(t, err.Error(), "has failed")
+			})
+		})
+	}
+}
+
 // One error names all that has failed, and what only takes its time is not
 // among it.
 func TestWaitForHealthy_NamesEachFailure(t *testing.T) {
 	withItsOwnClock(t, func(t *testing.T) {
 		captureLog(t)
-		stuck := waitDeployment("api", 2, 1, 1)
-		require.NoError(t, unstructured.SetNestedSlice(stuck.Object, []any{
-			map[string]any{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"},
-		}, "status", "conditions"))
-		objects := []*unstructured.Unstructured{waitDeployment("web", 2, 1, 1), stuck, migrationJob("v1", failedConditions)}
+		objects := []*unstructured.Unstructured{waitDeployment("web", 2, 1, 1), waitDeployment("api", 2, 1, 1), migrationJob("v1", nil)}
 		req := waitRequest(t, objects, objects, 5*time.Minute)
+		atLook(t, req, 2, stuckAPI(t), migrationJob("v1", failedConditions))
 		start := time.Now()
 
 		err := waitForHealthy(context.Background(), req, objects, req.Options.Timeout, req.Log)

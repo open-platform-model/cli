@@ -57,6 +57,13 @@ func overlay(live, sent map[string]any) map[string]any {
 // refusal is the answer to the dry run, if any.
 func diffUnmanaged(t *testing.T, owner, controllerVersion string, refusal error, live []*unstructured.Unstructured, rendered ...*unstructured.Unstructured) (string, error) {
 	t.Helper()
+	return diffUnmanagedUnread(t, owner, controllerVersion, refusal, "", live, rendered...)
+}
+
+// diffUnmanagedUnread is diffUnmanaged in a cluster that refuses to read the
+// objects of the resource unread.
+func diffUnmanagedUnread(t *testing.T, owner, controllerVersion string, refusal error, unread string, live []*unstructured.Unstructured, rendered ...*unstructured.Unstructured) (string, error) {
+	t.Helper()
 	objs := []runtime.Object{ownedModuleInstance("apps", "demo", owner)}
 	for _, obj := range live {
 		objs = append(objs, obj)
@@ -85,6 +92,11 @@ func diffUnmanaged(t *testing.T, owner, controllerVersion string, refusal error,
 		}
 		return true, &unstructured.Unstructured{Object: overlay(stands.(*unstructured.Unstructured).DeepCopy().Object, sent.Object)}, nil
 	})
+	if unread != "" {
+		fake.PrependReactor("get", unread, func(action k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, forbiddenRead(unread, action.(k8stesting.GetAction).GetName())
+		})
+	}
 	return runDiff(t, func() error {
 		return executeInstanceDiff(t.Context(), client, rendered, "demo", "apps", "uuid-demo", output.InstanceLogger("demo"))
 	})
