@@ -72,6 +72,9 @@ func stopController(ctx context.Context, client *kubernetes.Client, rec *invento
 		if len(result.Errors) > 0 {
 			return nil, 0, fmt.Errorf("deleting the controller Deployment: %w", &result.Errors[0])
 		}
+		if len(result.Marked) > 0 {
+			return nil, 0, &NotDeletedError{Reason: "it is " + result.Marked[0].Reason}
+		}
 		if len(result.LeftBehind) > 0 {
 			return nil, 0, &NotDeletedError{Reason: result.LeftBehind[0].Reason}
 		}

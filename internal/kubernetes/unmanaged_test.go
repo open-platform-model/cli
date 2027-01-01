@@ -169,7 +169,7 @@ func TestDiff_NamesOnlyWhatThereIsToName(t *testing.T) {
 		},
 		"an apply that does not know the annotation": {
 			live: scaledWeb(5, "shop:1", ".spec.replicas"), rendered: scaledWeb(2, "shop:1", ".spec.replicas"), modified: 1,
-			opts: DiffOptions{IgnoresUnmanaged: true},
+			opts: DiffOptions{IgnoresUnmanaged: func() bool { return true }},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -376,4 +376,25 @@ func TestApply_ACancelEndsTheWaitingForARead(t *testing.T) {
 		assert.Empty(t, cluster.sent)
 		assert.Equal(t, 1100*time.Millisecond, took)
 	})
+}
+
+// The diff leaves a mark that was set by hand and the named fields, and warns
+// about a wrong value of the module only.
+func TestDiff_AMarkAndNamedFieldsOnOneObject(t *testing.T) {
+	both := func(replicas int64, keep string) *unstructured.Unstructured {
+		obj := scaledWeb(replicas, "shop:1")
+		obj.SetAnnotations(map[string]string{opmlabels.AnnotationUnmanagedFields: ".spec.replicas", opmlabels.AnnotationKeep: keep})
+		return obj
+	}
+	live := heldBy(both(5, "true"), "kubectl-edit")
+
+	result := diffWeb(t, dryRunWorks, live, both(2, "False"), DiffOptions{})
+
+	assert.Equal(t, 1, result.Unchanged, result.Resources)
+	assert.Equal(t, []LeftAlone{{Kind: "Deployment", Namespace: "apps", Name: "web", Fields: []string{".spec.replicas"}}}, result.LeftAlone)
+	assert.Equal(t, []WrongMark{{Kind: "Deployment", Namespace: "apps", Name: "web", Value: "False", InModule: true}}, result.WrongMarks)
+
+	older := func() bool { return true }
+	result = diffWeb(t, dryRunWorks, live, both(2, "False"), DiffOptions{IgnoresUnmanaged: older, TakesOffMarks: true})
+	assert.Equal(t, 1, result.Modified, "a controller that knows neither writes both")
 }

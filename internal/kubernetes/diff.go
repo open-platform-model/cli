@@ -77,6 +77,9 @@ type DiffResult struct {
 	// LeftAlone lists what the apply leaves alone, an entry for each resource
 	// with something to name, also for one that counts as unchanged.
 	LeftAlone []LeftAlone
+	// WrongMarks are the rendered resources whose keep annotation has, after
+	// an apply, a value that is not allowed.
+	WrongMarks []WrongMark
 }
 
 // DiffError is a rendered resource Diff could not read or compare.
@@ -379,7 +382,27 @@ type DiffOptions struct {
 
 	// IgnoresUnmanaged is set when the apply does not know the annotation
 	// opmodel.dev/unmanaged-fields: that of an older controller.
-	IgnoresUnmanaged bool
+	// It is asked only when an object names fields; nil means that it does.
+	IgnoresUnmanaged func() bool
+	// TakesOffMarks is set when the apply overwrites a keep mark that was set
+	// by hand: that of a controller that does not know the mark.
+	TakesOffMarks bool
+}
+
+// asSent is what the apply that the diff looks ahead to sends of module over
+// live, and what it leaves alone: left when it does not know the annotation.
+// A wrong keep annotation that only the module has goes into result.
+func (o DiffOptions) asSent(module, live *unstructured.Unstructured, left LeftAlone, result *DiffResult) (*unstructured.Unstructured, LeftAlone) {
+	marked := module
+	if !o.TakesOffMarks {
+		result.WrongMarks = append(result.WrongMarks, leftOutMark(module, live)...)
+		marked = withoutOverwrittenMark(module, live)
+	}
+	send, named := leaveUnmanaged(marked, live)
+	if send != marked && asked(o.IgnoresUnmanaged) {
+		return marked, left
+	}
+	return send, named
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
@@ -424,6 +447,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 					Object:    res,
 				})
 				result.Added++
+				result.addWrongMark(res)
 				continue
 			}
 			// Any other error: the live state is unknown, so the resource
@@ -436,9 +460,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 		}
 
 		module := res
-		if !diffOpts.IgnoresUnmanaged {
-			res, left = leaveUnmanaged(module, live)
-		}
+		res, left = diffOpts.asSent(res, live, left, result)
 
 		var notes []string
 		if diffOpts.FieldManager != "" {
@@ -512,6 +534,11 @@ func withSomethingToName(all []*LeftAlone) []LeftAlone {
 	return named
 }
 
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *DiffResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
+}
+
 // findOrphans returns resources that exist in inventoryLive but are not present
 // in the rendered resource set. When inventoryLive is nil the set is empty and
 // no orphans are reported (first-time diff where no instance has been deployed yet).
@@ -541,6 +568,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 		}
 		applied, dryErr := DryRunApply(ctx, client, send, manager)
 		if dryErr == nil {
+			result.addWrongMark(answeredMark(applied, rendered, live))
 			before, after := live.DeepCopy(), applied.DeepCopy()
 			applyTransitions(after, live, rendered)
 			stripServerManagedFields(before.Object)
@@ -559,6 +587,8 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 			result.Partial = append(result.Partial, partial)
 		}
 	}
+
+	result.addWrongMark(markAfterApply(rendered, live))
 
 	// Filter the live object to the fields present in the rendered output:
 	// strip server metadata, then project to rendered paths.

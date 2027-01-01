@@ -38,7 +38,7 @@ type DiskCheck struct {
 	// caller who does not apply the objects and needs no right on them.
 	AllowUnreadable bool
 	// IgnoresUnmanaged is that of DiffOptions.
-	IgnoresUnmanaged bool
+	IgnoresUnmanaged func() bool
 }
 
 // CheckDisks reads the live StatefulSets and claims of the rendered
@@ -89,8 +89,8 @@ func liveStatefulSets(ctx context.Context, client *Client, rendered []*unstructu
 		switch {
 		case err == nil:
 			live = append(live, got)
-			if !check.IgnoresUnmanaged {
-				obj, _ = leaveUnmanaged(obj, got)
+			if send, _ := leaveUnmanaged(obj, got); send != obj && !asked(check.IgnoresUnmanaged) {
+				obj = send
 			}
 		case apierrors.IsNotFound(err) || IsKindNotServed(err):
 		case apierrors.IsForbidden(err) && check.AllowUnreadable:

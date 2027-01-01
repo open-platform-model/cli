@@ -13,9 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -270,4 +272,42 @@ func TestApplyOne_PVCResizeSendsLiveSize(t *testing.T) {
 
 	got, _, _ := unstructured.NestedString(rendered.Object, pvcStoragePath...)
 	assert.Equal(t, "20Gi", got, "the caller's object is untouched")
+}
+
+// Somebody enlarges the claim while the apply takes over what the controller
+// applied. The size is then judged on the claim as it is read again.
+func TestApplyOne_PVCEnlargedDuringTheApplyKeepsItsSize(t *testing.T) {
+	logs := captureWarnings(t)
+	live := pvc("10Gi", "Bound", "standard")
+	live.SetResourceVersion("5")
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{managedEntry("opm-controller", `{"f:spec":{"f:resources":{}}}`)})
+	enlarged := live.DeepCopy()
+	enlarged.SetResourceVersion("6")
+	require.NoError(t, unstructured.SetNestedField(enlarged.Object, "20Gi", pvcStoragePath...))
+
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), live)
+	sent := &unstructured.Unstructured{}
+	takeovers := 0
+	dyn.PrependReactor("patch", "persistentvolumeclaims", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		patch := action.(k8stesting.PatchActionImpl)
+		if patch.GetPatchType() == types.ApplyPatchType {
+			return true, enlarged.DeepCopy(), json.Unmarshal(patch.GetPatch(), &sent.Object)
+		}
+		takeovers++
+		if takeovers > 1 {
+			return true, enlarged.DeepCopy(), nil
+		}
+		require.NoError(t, dyn.Tracker().Update(action.GetResource(), enlarged.DeepCopy(), "default"))
+		return true, nil, apierrors.NewConflict(action.GetResource().GroupResource(), "data", errors.New("the object has been modified"))
+	})
+	client := &Client{Resources: kubetest.Resources(), Dynamic: dyn, Clientset: fake.NewClientset()}
+
+	_, err := ApplyOne(context.Background(), client, pvc("10Gi", "", "standard"), ApplyOptions{})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, takeovers)
+	size, _, err := unstructured.NestedString(sent.Object, pvcStoragePath...)
+	require.NoError(t, err)
+	assert.Equal(t, "20Gi", size)
+	assert.Contains(t, logs.String(), "a PersistentVolumeClaim cannot shrink")
 }

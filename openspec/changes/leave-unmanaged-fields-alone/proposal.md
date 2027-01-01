@@ -34,6 +34,7 @@ None.
 
 - `mod-apply`: what an apply sends for an object that names fields, and what it does with an object that it cannot read.
 - `inst-commands`: the diff of such an object.
+- `apply-pruning`: an object with a mark that was set by hand, when it cannot be read or also names fields.
 - `disk-guard`: the disks of a StatefulSet that names fields.
 
 ## Impact

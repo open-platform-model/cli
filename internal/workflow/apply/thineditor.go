@@ -35,6 +35,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	warnThinEditorFlags(req, name)
+	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
@@ -113,6 +114,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"owner", inventory.DisplayOwner(rec.Owner))
 
 	warnThinEditorFlags(req, name)
+	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
@@ -131,7 +133,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+
 			"          The CLI applies and prunes nothing itself in this mode.",
 		modulePath, moduleVersion)))
-	previewControllerRemoval(req, rec)
+	previewControllerRemoval(ctx, req, rec)
 	presence, warning := inventory.FindController(ctx, req.K8sClient)
 	if presence == inventory.ControllerAbsent {
 		warning = kubernetes.NoController
@@ -184,6 +186,14 @@ func warnThinEditorFlags(req Request, name string) {
 	}
 }
 
+// warnModuleMarks reports the wrong keep annotations that the module sets. The
+// controller reports the ones that were set by hand.
+func warnModuleMarks(ctx context.Context, req Request, rec *inventory.Record) {
+	if wrong := kubernetes.WrongMarks(req.Result.Resources); len(wrong) > 0 {
+		warnWrongMarks(wrong, inventory.KeepSupportOf(ctx, req.K8sClient, rec), req.Log)
+	}
+}
+
 // guardThinEdit refuses an edit of a controller-managed instance that would
 // do what the flags forbid, or remove everything without --force. Under
 // spec.prune the controller removes what the module no longer renders, so
@@ -208,7 +218,7 @@ func guardThinEdit(req Request, rec *inventory.Record) error {
 
 // previewControllerRemoval lists what the controller would do with the objects
 // the module no longer renders, by the spec of the instance.
-func previewControllerRemoval(req Request, rec *inventory.Record) {
+func previewControllerRemoval(ctx context.Context, req Request, rec *inventory.Record) {
 	sent := CurrentInventoryEntries(req.Result.Resources)
 	stale := ComputeStaleInventorySet(rec.Inventory.Entries, sent)
 	if len(stale) == 0 {
@@ -223,6 +233,7 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 	if rec.DataPolicy != dataPolicyDelete {
 		prunable, claims = inventory.SplitDataClaims(prunable)
 	}
+	prunable = previewControllerMarked(ctx, req, rec, prunable)
 	if len(prunable) > 0 {
 		req.Log.Info(fmt.Sprintf("the controller would remove %d resource(s)", len(prunable)))
 		for _, e := range prunable {
@@ -239,6 +250,29 @@ func previewControllerRemoval(req Request, rec *inventory.Record) {
 		req.Log.Info(fmt.Sprintf("the controller would leave %d resource(s) behind", len(protected)))
 		logLeftBehind(protected, req.Log)
 	}
+}
+
+// previewControllerMarked prints the entries of prunable that their keep
+// annotation holds and returns the others. A controller that does not know the
+// annotation removes them all, which is said.
+func previewControllerMarked(ctx context.Context, req Request, rec *inventory.Record, prunable []k8sinventory.Entry) []k8sinventory.Entry {
+	marked, others := inventory.SplitMarked(ctx, req.K8sClient, prunable, rec.InstanceUUID, rec.PreviousInstanceUUID)
+	if len(marked) == 0 {
+		return prunable
+	}
+	support := inventory.ControllerKnowsKeep(ctx, req.K8sClient)
+	if support.Known && !support.Knows {
+		req.Log.Warn(support.UnknownMark() + " To keep one, upgrade the controller first, or set spec.prune to false.")
+		return prunable
+	}
+	reason := kubernetes.MarkedReason
+	if !support.Known {
+		reason += fmt.Sprintf("; a controller older than %s removes it", inventory.KeepMarkSince)
+	}
+	for _, e := range marked {
+		req.Log.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept), "reason", reason)
+	}
+	return others
 }
 
 // dataPolicyDelete is the value of spec.dataPolicy that lets the controller
