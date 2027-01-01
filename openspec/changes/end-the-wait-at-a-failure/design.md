@@ -37,7 +37,7 @@ One look reads all objects before it ends, so that the error names all that fail
 
 ### An unchanged task is waited for
 
-**Decision**: the wait gets the applied resources and the tasks that the preflight left as they are.
+**Decision**: the wait gets the applied resources and the tasks that the preflight left as they are, because the API server refuses to update them.
 **Rationale**: they are objects of the version that was applied.
 **Else**: naming the gap in the help. Then `--wait` would still say "healthy" beside a failed task.
 

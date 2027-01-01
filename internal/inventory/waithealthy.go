@@ -10,6 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/open-platform-model/library/opm/k8s/health"
+
 	"github.com/open-platform-model/cli/internal/kubernetes"
 	"github.com/open-platform-model/cli/internal/output"
 )
@@ -155,23 +157,36 @@ func (w *healthyWaiter) look(ctx context.Context) (done bool, err error) {
 	return w.judge(rec)
 }
 
-// judge reads the two conditions of an instance whose report counts.
+// judge reads the two conditions of an instance whose report counts. A
+// reported failure ends the wait only once the version was reconciled; then it
+// does so also while a later reconcile runs or fails.
 func (w *healthyWaiter) judge(rec *Record) (done bool, err error) {
 	ready := rec.ReadyFor(w.Generation)
 	switch {
+	case w.reconciled:
 	case ready.IsTrue():
-	case ready != nil && ready.Status == ConditionFalse && !w.reconciled:
+		w.reconciled = true
+		w.say(fmt.Sprintf("waiting until the instance is healthy (timeout %s)", w.Timeout))
+	case ready != nil && ready.Status == ConditionFalse:
 		return false, w.end(WaitNotReconciled, ConditionTypeReady+": "+ready.Describe())
 	default:
 		return false, nil
 	}
-	if !w.reconciled {
-		w.reconciled = true
-		w.say(fmt.Sprintf("waiting until the instance is healthy (timeout %s)", w.Timeout))
-	}
 	healthy := rec.conditionFor(ConditionTypeHealthy, w.Generation)
+	if failed(healthy) {
+		return false, w.end(WaitFailed, healthy.Reason+": "+healthy.Message)
+	}
+	if !ready.IsTrue() {
+		return false, nil
+	}
 	empty := len(rec.Inventory.Entries) == 0
 	return healthy.IsTrue() || empty && healthy != nil && healthy.Status == ConditionUnknown, nil
+}
+
+// failed reports a Healthy condition that no more waiting turns into True.
+func failed(healthy *Condition) bool {
+	return healthy != nil && healthy.Status == ConditionFalse &&
+		(healthy.Reason == health.ReasonJobFailed || healthy.Reason == health.ReasonProgressDeadlineExceeded)
 }
 
 // askFirst sends the request for an instance that the write left unchanged.

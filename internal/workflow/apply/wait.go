@@ -19,8 +19,8 @@ import (
 	"github.com/open-platform-model/cli/internal/output"
 )
 
-// waitForHealthy blocks until every resource the apply applied reads healthy
-// on the cluster, or timeout runs out. The timeout is a fresh --timeout that
+// waitForHealthy blocks until every one of resources reads healthy on the
+// cluster, one of them has failed for good, or timeout runs out. The timeout is a fresh --timeout that
 // starts with this wait, not what the apply's CustomResourceDefinition wait
 // left over. It uses the shared poll loop in internal/kubernetes, so a resource that
 // disappears after being applied fails the wait at once and a timeout names
@@ -38,7 +38,7 @@ func waitForHealthy(ctx context.Context, req Request, resources []*unstructured.
 	waitCtx, cancel := context.WithDeadline(ctx, start.Add(timeout))
 	defer cancel()
 
-	if err := kubernetes.Wait(waitCtx, req.K8sClient, resources, kubernetes.HealthyPredicate, start); err != nil {
+	if err := kubernetes.WaitHealthy(waitCtx, req.K8sClient, resources, start); err != nil {
 		if canceled(ctx) {
 			return interrupted(instanceLog, "everything was applied and recorded; the wait for health was not finished")
 		}
@@ -88,7 +88,7 @@ func waitForControllerHealth(ctx context.Context, req Request, generation int64,
 	look := fmt.Sprintf("Look at it with:\n  opm instance status %s -n %s", name, namespace)
 	next := "The change is written and the controller goes on with it. " + look
 	switch unhealthy.End {
-	case inventory.WaitTimedOut:
+	case inventory.WaitTimedOut, inventory.WaitFailed:
 	case inventory.WaitNotReconciled:
 		next = fmt.Sprintf("The change is written and the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s", name, namespace)
 	case inventory.WaitGone:

@@ -2,16 +2,16 @@
 
 ## Why
 
-When a one-time task of a new version fails, `--wait` still waits until its time is over, five minutes unless set, although Kubernetes has said at once that the task will not succeed. And for an instance that the CLI manages, a failed task that the apply left as it was is not looked at at all: the command says that the instance is healthy.
+When a one-time task of a new version fails, `--wait` still waits until its time is over, five minutes unless set, although Kubernetes has said at once that the task will not succeed. And where a policy of the cluster rewrote a task when it was made, such as its image, a second apply of the same version leaves the task as it is and does not look at it: beside a failed task, the command says that the instance is healthy.
 
 ## What Changes
 
 - A wait with `--wait` ends at once when Kubernetes reports that an object has failed: a Job that ended in failure, or a Deployment past its progress deadline. The error names the object and the reason. It holds for instances of the CLI and of the controller.
-- For an instance of the CLI, the wait also covers a one-time task that the apply left unchanged. A task that finished and was cleaned up is still not waited for.
+- For an instance of the CLI, the wait also covers an unchanged one-time task that the cluster refuses to update. Every other unchanged task is waited for already. A task that finished and was cleaned up is still not waited for.
 
 Everything else that is not healthy still means "not yet".
 
-SemVer: MINOR. No command, flag or exit code is new. A script can fail where a failed task was not seen before.
+SemVer: MINOR. No command, flag or exit code is new. A script can fail where the failure of such a rewritten task was not seen before.
 
 ## User stories
 
