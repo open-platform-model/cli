@@ -29,8 +29,7 @@ func warnSuspended(marks inventory.NamespaceMarks, instanceLog *log.Logger) {
 
 // warnControllerSuspended warns that the controller will not apply the edit. A
 // controller that reports no status.prune can be older than the annotation.
-func warnControllerSuspended(ctx context.Context, req Request, rec *inventory.Record) {
-	marks := namespaceMarksOf(ctx, req, false)
+func warnControllerSuspended(req Request, rec *inventory.Record, marks inventory.NamespaceMarks) {
 	if !marks.Suspends() {
 		return
 	}

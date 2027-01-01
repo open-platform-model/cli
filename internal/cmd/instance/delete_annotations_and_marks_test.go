@@ -164,3 +164,20 @@ func TestDiff_NamesTheMarkAndTheAnnotation(t *testing.T) {
 		assertNamesAnnotation(t, lineWith(stays, object, "kept:"), opmlabels.AnnotationPrune, "club")
 	}
 }
+
+// The diff follows the annotation that the namespace has now, also before the
+// controller has reported it.
+func TestDiff_FollowsAnAnnotationThatIsNotReportedYet(t *testing.T) {
+	diff := func(d decided, value string) string {
+		return newClub(t, markedAndPlain()...).managedByController(t, "1.8.0", true, "").decide(t, d).
+			annotated(t, map[string]string{opmlabels.AnnotationPrune: value}).diff(t)
+	}
+
+	goes := diff(decided{value: false, from: inventory.PruneFromDefault}, "true")
+	assert.Contains(t, lineWith(goes, "Secret/login"), "kept: marked with opmodel.dev/keep")
+	assert.Contains(t, lineWith(goes, "Secret/web"), fateByController)
+	assertNamesAnnotation(t, lineWith(goes, "Secret/web"), opmlabels.AnnotationPrune, "club")
+
+	stays := diff(decided{spec: yes(), value: true, from: inventory.PruneFromSpec}, "false")
+	assertNamesAnnotation(t, lineWith(stays, "Secret/web", "kept:"), opmlabels.AnnotationPrune, "club")
+}
