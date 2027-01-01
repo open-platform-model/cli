@@ -391,6 +391,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		Owner:                   nestedString(obj.Object, "spec", "owner"),
 		ModulePath:              nestedString(obj.Object, "spec", "module", "path"),
 		ModuleVersion:           nestedString(obj.Object, "spec", "module", "version"),
+		ServiceAccountName:      nestedString(obj.Object, "spec", "serviceAccountName"),
 		InstanceUUID:            nestedString(obj.Object, "status", "instanceUUID"),
 		PreviousInstanceUUID:    nestedString(obj.Object, "status", "previousInstanceUUID"),
 		LastAppliedRenderDigest: nestedString(obj.Object, "status", "lastAppliedRenderDigest"),
@@ -414,6 +415,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.prune reads as false, matching the controller's own default
 	if prune, ok, _ := unstructured.NestedBool(obj.Object, "spec", "prune"); ok {
 		rec.Prune = prune
+		rec.SpecPrune = &prune
 	}
 
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep

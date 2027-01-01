@@ -98,7 +98,7 @@ The wait SHALL end at once, as a failure, when the controller reports for the aw
 
 ### Requirement: The command says what the move did
 
-After a move to the controller the command SHALL read the objects of the instance and say how many there are and how many were created, deleted, replaced or restarted since before the move, name each object that it could not read, say what a delete of the instance will now do with its objects, and print the command that moves it back. A workload counts as restarted when its pod template changed.
+After a move to the controller the command SHALL read the objects of the instance and say how many there are and how many were created, deleted, replaced or restarted since before the move, name each object that it could not read, say what a delete of the instance will now do with its objects and, when it tracks PersistentVolumeClaims, with those, and print the command that moves it back. A workload counts as restarted when its pod template changed.
 
 #### Scenario: A healthy instance
 
@@ -128,6 +128,21 @@ The move to the CLI SHALL write `spec.owner: cli`, wait until the controller has
 
 - **WHEN** the acknowledgement does not come within `--timeout`
 - **THEN** the finalizer stays, and the command exits 1, says that the CLI owns the instance, that the controller may still be writing, and that the same command goes on from there
+
+#### Scenario: No controller runs
+
+- **WHEN** there is no controller Deployment, or it asks for no replica
+- **THEN** the command does not wait, removes the finalizer and exits 0
+
+#### Scenario: Nobody can tell whether a controller runs
+
+- **WHEN** the caller may not read the controller Deployment and no acknowledgement comes within 15 seconds
+- **THEN** the command warns, removes the finalizer and exits 0
+
+#### Scenario: A controller that never took it over
+
+- **WHEN** the instance has no finalizer of the controller and no acknowledgement comes within 10 seconds
+- **THEN** the command warns and exits 0
 
 #### Scenario: The owner changes again during the wait
 

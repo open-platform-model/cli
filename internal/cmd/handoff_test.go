@@ -716,3 +716,54 @@ func TestHandoff_TheControllerHasItWithAnotherAccount(t *testing.T) {
 	assert.Contains(t, said, "shop-applier")
 	assert.Empty(t, c.writes)
 }
+
+// Whoever has rights in one namespace only cannot see a controller. The way
+// back must work for them, and say what is not known.
+func TestHandoff_ToCLIWhenNobodyCanTell(t *testing.T) {
+	blind, grace := inventory.HandoverBlindWait, inventory.HandoverGrace
+	inventory.HandoverBlindWait, inventory.HandoverGrace = time.Second, time.Second
+	t.Cleanup(func() { inventory.HandoverBlindWait, inventory.HandoverGrace = blind, grace })
+
+	t.Run("the Deployment may not be read", func(t *testing.T) {
+		c := newShopCluster(t, inventory.OwnerController)
+		c.answer = func(_, path string) int {
+			if path == controllerPath {
+				return http.StatusForbidden
+			}
+			return 0
+		}
+
+		code, said := c.handoff("--to", "cli", "--timeout", "30s")
+
+		assert.Equal(t, 0, code, said)
+		assert.Contains(t, said, "could not see whether a controller runs")
+		assert.Equal(t, []any{"example.com/keep-me"}, c.finalizers())
+	})
+	t.Run("the controller never took it over", func(t *testing.T) {
+		c := newShopCluster(t, inventory.OwnerController)
+		c.edit("metadata", object{"finalizers": []any{"example.com/keep-me"}})
+
+		code, said := c.handoff("--to", "cli", "--timeout", "30s")
+
+		assert.Equal(t, 0, code, said)
+		assert.Contains(t, said, "did not answer")
+		assert.Len(t, c.writes, 1, "there is no finalizer to remove")
+	})
+}
+
+// A delete does not treat a disk as the other objects.
+func TestHandoff_SaysWhatADeleteDoesWithADisk(t *testing.T) {
+	for policy, says := range map[string]string{"Delete": "data on them included", "Keep": "PersistentVolumeClaims"} {
+		t.Run(policy, func(t *testing.T) {
+			c := newShopCluster(t, inventory.OwnerCLI)
+			c.edit("spec", object{"dataPolicy": policy})
+			c.add("/api/v1/namespaces/shop/persistentvolumeclaims/data", "v1", "PersistentVolumeClaim", nil)
+			c.controller = then(c.applied)
+
+			code, said := c.handoff(toController...)
+
+			assert.Equal(t, 0, code, said)
+			assert.Contains(t, said, says)
+		})
+	}
+}

@@ -125,14 +125,33 @@ func nothingToAwait(rec *Record) bool {
 func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(context.Context) (*Record, error),
 	timeout time.Duration, waiting func(),
 ) (warning string, err error) {
+	w, err := awaitAcknowledgement(ctx, client, read, timeout, waiting)
+	switch {
+	case err != nil:
+		return "", err
+	case w.answered:
+		return "", nil
+	case w.found.runs == runsNone:
+		return w.noController(), nil
+	}
+	return w.unanswered()
+}
+
+// awaitAcknowledgement is the wait behind AwaitHandover. It returns when there
+// is nothing to await, when no controller runs or when the time is up, and
+// leaves it to the caller what follows from that.
+func awaitAcknowledgement(ctx context.Context, client *kubernetes.Client, read func(context.Context) (*Record, error),
+	timeout time.Duration, waiting func(),
+) (*handoverWait, error) {
 	rec, err := read(ctx)
 	if err != nil {
-		return "", fmt.Errorf("reading inventory: %w", err)
+		return nil, fmt.Errorf("reading inventory: %w", err)
 	}
-	w := handoverWait{start: time.Now(), timeout: ResolveTimeout(timeout)}
+	w := &handoverWait{start: time.Now(), timeout: ResolveTimeout(timeout)}
 	for first := true; ; first = false {
 		if err == nil && nothingToAwait(rec) {
-			return "", nil
+			w.last, w.readErr, w.answered = rec, nil, true
+			return w, nil
 		}
 		if err == nil {
 			w.last, w.readErr = rec, nil
@@ -142,23 +161,23 @@ func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(con
 		if w.found.runs == runsUnasked {
 			w.found, w.runsErr = findRunningController(ctx, client)
 			if w.found.runs == runsNone {
-				return w.noController(), nil
+				return w, nil
 			}
 		}
 		if first {
 			waiting()
 		}
 		if time.Since(w.start) >= w.limit() {
-			return w.unanswered()
+			return w, nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(handoverPoll):
 		}
 		rec, err = read(ctx)
 		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
-			return "", fmt.Errorf("reading inventory: %w", err)
+			return nil, fmt.Errorf("reading inventory: %w", err)
 		}
 	}
 }
@@ -167,6 +186,9 @@ func AwaitHandover(ctx context.Context, client *kubernetes.Client, read func(con
 type handoverWait struct {
 	start   time.Time
 	timeout time.Duration
+	// answered says that nothing is left to await for last, which is nil when
+	// the record is gone.
+	answered bool
 	// last is the record as last read, readErr the failure of the reads
 	// since.
 	last    *Record
@@ -188,6 +210,13 @@ func (w *handoverWait) noController() string {
 
 func (w *handoverWait) tookOver() bool {
 	return slices.Contains(w.last.Finalizers, CleanupFinalizer)
+}
+
+// acknowledgedBefore reports that the controller let go of an earlier spec of
+// the instance.
+func (w *handoverWait) acknowledgedBefore() bool {
+	ready := w.last.ReadyCondition()
+	return ready != nil && ready.Reason == reasonManagedExternally
 }
 
 // limit is how long the wait lasts, never longer than the caller's timeout.
@@ -214,13 +243,11 @@ func (w *handoverWait) unanswered() (warning string, err error) {
 		return "", fmt.Errorf("the instance could not be read again while waiting for the controller, so its list of objects "+
 			"may be an old one; nothing was deleted: reading inventory: %w", w.readErr)
 	}
-	ready := w.last.ReadyCondition()
-	acknowledgedBefore := ready != nil && ready.Reason == reasonManagedExternally
 	switch {
 	case w.found.runs == runsUnseen:
 		return fmt.Sprintf("could not see whether a controller runs (no right to read its Deployment) and instance %q was not "+
 			"acknowledged within %s: if a controller was still applying it, objects it added may stay in the cluster", name, after), nil
-	case !w.tookOver() || acknowledgedBefore:
+	case !w.tookOver() || w.acknowledgedBefore():
 		return fmt.Sprintf("the controller did not answer within %s; going on with the recorded list of objects", after), nil
 	case w.runsErr != nil:
 		return "", fmt.Errorf("the controller has not acknowledged instance %q within %s, and whether one runs is not known; "+

@@ -37,4 +37,4 @@ None.
 
 ## Impact
 
-`internal/cmd/instance`, a new package `internal/workflow/handoff`, `internal/inventory`. The README, the page `provider-not-registered` and the upgrade notes say today that no command changes the owner.
+`internal/cmd/instance`, a new package `internal/workflow/handoff`, `internal/inventory`. The README and the page `provider-not-registered` say today that no command changes the owner.
