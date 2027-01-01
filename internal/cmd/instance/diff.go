@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 
@@ -221,13 +222,13 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	warnWrongMarks(ctx, k8sClient, rec, slices.Concat(diffResult.WrongMarks, orphans), instanceLog)
 
 	dropUnchangedTasks(diffResult, rec, removal.RenderDigest)
-	warnPartial(diffResult, instanceLog)
-	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec))
-
 	// The refusal of the apply for a disk is the refusal of the diff.
 	diskErr := kubernetes.CheckDisks(ctx, k8sClient, resources, kubernetes.DiskCheck{
 		Instance: name, SameRender: rec.LastApplied(removal.RenderDigest), AllowUnreadable: true,
 	})
+	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec), byController, diskErr != nil)
+	warnPartial(diffResult, instanceLog)
+
 	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
 }
 
@@ -337,6 +338,9 @@ func printDifferences(diffResult *kubernetes.DiffResult, fates, notes map[string
 			} else {
 				output.Println(fmt.Sprintf("+++ %s/%s [new resource]", rd.Kind, rd.Name))
 			}
+			if note := notes[fateKey(rd.Kind, rd.Namespace, rd.Name)]; note != "" {
+				output.Println(note)
+			}
 		case kubernetes.ResourceOrphaned:
 			fate, ok := fates[fateKey(rd.Kind, rd.Namespace, rd.Name)]
 			if !ok {
@@ -392,10 +396,13 @@ func warnPartial(diffResult *kubernetes.DiffResult, instanceLog *log.Logger) {
 	}
 }
 
-// refusalNotes is the line of each resource whose apply the cluster would
-// refuse, or answers by replacing a finished task.
-func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string) map[string]string {
+// refusalNotes is the lines of each resource whose apply the cluster would
+// refuse, whose finished task it answers by a replacement, or for which it
+// first takes back what kubectl changed. stops says that the apply stops before
+// it takes anything back, whatever the cluster says of the resources.
+func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, identities []string, byController, stops bool) map[string]string {
 	notes := map[string]string{}
+	refused := &kubernetes.ApplyResult{}
 	for i := range diffResult.Resources {
 		rd := &diffResult.Resources[i]
 		if rd.Refused == nil {
@@ -408,11 +415,78 @@ func refusalNotes(ctx context.Context, k8sClient *kubernetes.Client, diffResult 
 			notes[key] = "would replace: " + workflowapply.ReplacedReason
 		case err == nil && verdict == kubernetes.ReplaceRunning:
 			notes[key] = "apply would stop: the task still runs, and a running task is never touched"
+			stops = true
 		default:
 			notes[key] = "apply would be refused: " + rd.Refused.Error()
+			refused.AddRefusal(rd.Object, rd.Refused)
 		}
 	}
+	// The apply takes something back only when that answers every object, so
+	// one without a verdict counts too, and so does one the caller may not write.
+	for _, p := range diffResult.Partial {
+		if kubernetes.StopsTakeOver(p.Err) {
+			refused.AddRefusal(p.Object, p.Err)
+		}
+	}
+	plan, ok := kubernetes.PlanTakeOver(ctx, k8sClient, refused, applyManager(byController))
+	if ok && !stops && othersAccepted(ctx, k8sClient, diffResult, len(plan) > 0, byController, notes) {
+		for i, t := range plan {
+			e := &refused.Errors[i]
+			notes[fateKey(e.Kind, e.Namespace, e.Name)] = strings.Join(t.DiffLines(byController), "\n")
+		}
+		// These were an answer after all.
+		diffResult.Partial = slices.DeleteFunc(diffResult.Partial, func(p *kubernetes.DiffError) bool { return kubernetes.Unanswered(p.Err) })
+		return notes
+	}
+	noteOtherPrograms(diffResult, refused, notes)
 	return notes
+}
+
+// othersAccepted reports that no object outside the refused ones stops the
+// apply. The new objects are asked about only when the apply takes something
+// over; what the cluster refuses of them goes into notes.
+func othersAccepted(ctx context.Context, k8sClient *kubernetes.Client, diffResult *kubernetes.DiffResult, takes, byController bool, notes map[string]string) bool {
+	if len(diffResult.Errors) > 0 || (diffResult.NoDryRun && !byController) {
+		return false
+	}
+	var added []*unstructured.Unstructured
+	for i := range diffResult.Resources {
+		if rd := &diffResult.Resources[i]; rd.State == kubernetes.ResourceAdded {
+			added = append(added, rd.Object)
+		}
+	}
+	if !takes || len(added) == 0 {
+		return true
+	}
+	refused, _, err := kubernetes.Preflight(ctx, k8sClient, added, kubernetes.ApplyOptions{})
+	if err != nil {
+		return false
+	}
+	stay := slices.Concat(refused.Errors, refused.Unjudged)
+	for i := range stay {
+		if e := &stay[i]; !e.Unanswered {
+			notes[fateKey(e.Kind, e.Namespace, e.Name)] = "apply would be refused: " + e.Err.Error()
+		}
+	}
+	return len(stay) == 0 && (byController || len(refused.Denied) == 0)
+}
+
+// noteOtherPrograms names in notes the programs whose fields the apply does
+// not take.
+func noteOtherPrograms(diffResult *kubernetes.DiffResult, refused *kubernetes.ApplyResult, notes map[string]string) {
+	for i := range refused.Errors {
+		e := &refused.Errors[i]
+		if len(e.HeldBy) == 0 {
+			continue
+		}
+		note := "apply would be refused: " + e.Err.Error()
+		for _, f := range e.HeldBy {
+			note += "\n" + kubernetes.HeldByText(f)
+		}
+		notes[fateKey(e.Kind, e.Namespace, e.Name)] = note
+		// This was an answer after all.
+		diffResult.Partial = slices.DeleteFunc(diffResult.Partial, func(p *kubernetes.DiffError) bool { return p.Object == e.Object })
+	}
 }
 
 // identitiesOfRecord is the identities the instance's objects may carry.
