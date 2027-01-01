@@ -27,7 +27,7 @@ import (
 func TestInstanceApply_EveryFlagOnAControllerManagedInstance(t *testing.T) {
 	// honored: the flag works as its help says, or what it asks for holds
 	// already.
-	honored := []string{"values", "namespace", "kubeconfig", "context", "dry-run", "create-namespace", "force", "wait", "timeout"}
+	honored := []string{"values", "namespace", "kubeconfig", "context", "dry-run", "create-namespace", "force", "wait", "timeout", "allow-rolled-back"}
 	// The others are refused or warned about.
 	answered := map[string]struct {
 		set  func(*workflowapply.Options)

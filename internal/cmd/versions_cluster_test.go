@@ -263,10 +263,14 @@ func (c *versionsCluster) remembers(versions ...object) {
 const earlierApply = "2026-12-20T08:00:00Z"
 
 // earlierRelease applies values as opm 1.6.0 does, which leaves the list as it
-// is, or leaves the record without one.
+// is, or leaves the record without one. It does not know the stop after a way
+// back either.
 func (c *versionsCluster) earlierRelease(values object) {
 	c.t.Helper()
-	c.leavingTheList(func() { c.applied(false, values) })
+	c.leavingTheList(func() {
+		code, said := c.apply(c.files(values), apply.Options{AllowRolledBack: true})
+		require.Equal(c.t, 0, code, said)
+	})
 	c.at("status")["lastAppliedAt"] = earlierApply
 }
 
@@ -276,7 +280,7 @@ func (c *versionsCluster) earlierReleaseRefused(values object) {
 	c.t.Helper()
 	c.leavingTheList(func() {
 		c.before = refusedMidway
-		code, said := c.apply(c.files(values), apply.Options{})
+		code, said := c.apply(c.files(values), apply.Options{AllowRolledBack: true})
 		c.before = nil
 		require.Equal(c.t, opmexit.ExitGeneralError, code, said)
 		require.Equal(c.t, exact(c.t, values), c.at("spec")["values"])
