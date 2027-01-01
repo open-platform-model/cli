@@ -230,10 +230,10 @@ func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
 		fate := "The mark set by hand stays"
 		if !s.Known || s.Unread {
 			fate = fmt.Sprintf("A controller from %s on leaves the mark set by hand, an older one writes this value over it", KeepMarkSince)
-			if m.Kind == "Job" {
+			if m.Kind == kindJob {
 				fate += ". A Job that is replaced has this value"
 			}
-		} else if m.Kind == "Job" {
+		} else if m.Kind == kindJob {
 			fate += ", unless the Job is replaced"
 		}
 		return fmt.Sprintf(`%s: the annotation %s has the value %q in the module; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)

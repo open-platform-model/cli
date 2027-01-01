@@ -8,6 +8,9 @@ import (
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 )
 
+// kindJob is the kind of a one-time task.
+const kindJob = "Job"
+
 // ConditionTypeReady is the ModuleInstance status condition the controller sets
 // to report reconcile outcome. The CLI only ever reads it (enhancement 0006:
 // conditions are controller-owned status).
@@ -152,7 +155,7 @@ func (r *Record) CleanedUp(e k8sinventory.Entry) bool {
 	// Only a finished apply of the CLI says that the task was created.
 	created := r.LastAppliedRenderDigest != "" ||
 		slices.ContainsFunc(r.Tasks, func(t Task) bool { return t.Namespace == e.Namespace && t.Name == e.Name })
-	return e.Kind == "Job" && created && slices.Contains(r.ExpiringJobs, e.Namespace+"/"+e.Name)
+	return e.Kind == kindJob && created && slices.Contains(r.ExpiringJobs, e.Namespace+"/"+e.Name)
 }
 
 // LastApplied reports that renderDigest is that of the render last applied with
