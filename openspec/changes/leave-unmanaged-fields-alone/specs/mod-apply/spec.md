@@ -122,3 +122,12 @@ Right before it applies an object, the apply reads it. When the cluster gives no
 
 - **WHEN** an object cannot be read in the check before the first write
 - **THEN** the apply stops and nothing is applied
+
+### Requirement: A task that the apply deleted for its replacement is always made anew
+
+An apply that has just deleted a finished task to replace it SHALL create the new one, also when the read before it fails.
+
+#### Scenario: The read after the deletion fails
+
+- **WHEN** the apply has deleted a finished task for its replacement, and every read of it fails from then on
+- **THEN** the new task is created and the command exits 0
