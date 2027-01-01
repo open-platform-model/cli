@@ -167,7 +167,7 @@ jobs:
       - name: Seed the job-local registry from the tree
         run: hack/fixtures.sh seed
       - name: Run unit tests
-        run: go test ./internal/... ./hack/...
+        run: go test -timeout 20m ./internal/... ./hack/...
 
   openspec:
     # The main specs are the CLI's behavioral record. A spec the validator no

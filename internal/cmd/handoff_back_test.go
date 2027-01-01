@@ -12,6 +12,7 @@ import (
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 
+	cmdinstance "github.com/open-platform-model/cli/internal/cmd/instance"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/workflow/handoff"
@@ -54,6 +55,7 @@ func TestHandoff_HowLongTheWayBackMayTake(t *testing.T) {
 	assert.Equal(t, time.Minute, handoff.LetGoWait)
 	assert.GreaterOrEqual(t, handoff.ReturnWait, 20*time.Second)
 	assert.Equal(t, 15*time.Second, inventory.HandoverBlindWait)
+	assert.Equal(t, 3*time.Second, cmdinstance.PruneAnswerWait)
 }
 
 // Whatever makes the move fail, the instance is as it was before, and the
