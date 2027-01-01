@@ -193,6 +193,8 @@ A controller that has `spec.dataPolicy` reads two fields of the `ModuleInstance`
 | `true` | not set, or `Keep` | Deletes the tracked resources and keeps PersistentVolumeClaims and the data on them. |
 | `true` | `Delete` | Deletes the tracked resources, PersistentVolumeClaims and the data on them included. |
 
+From controller 1.8.0 on, the annotation `opmodel.dev/prune` on the namespace and a default of the controller can stand in for `spec.prune`, or overrule it. `status.prune` of the `ModuleInstance` holds the answer that counts, and `opm` goes by it. Claims still need `spec.dataPolicy: Delete`. See [Suspend or protect a namespace](/docs/operating/suspend-or-protect-a-namespace/).
+
 The same holds for the prune of the controller: a claim that a new render no longer produces is kept unless `spec.dataPolicy` is `Delete`. A kept claim stays in the cluster and the controller no longer tracks it.
 
 Only `Delete` makes the controller delete claims. `opm` shows the value as it is written; a value other than `Keep` and `Delete` is shown in quotes and read as `Keep`, which is also how the controller reads it.
@@ -224,9 +226,9 @@ When you apply a version that no longer has a marked object, `opm instance diff`
 
 ### What the confirmation prompt says
 
-Before it asks, `opm instance delete` reads the `ModuleInstance`, with its `spec.prune`, its `spec.dataPolicy` and its inventory, and the resources that the inventory tracks. For a controller-managed instance it then checks that the controller is ready: it reads the four CRDs of the controller and the Deployment of its controller. A controller that is not ready, or that `opm` cannot read, ends the command with a refusal, before any question. From the `ModuleInstance` CRD that this check reads, `opm` also takes whether the controller has `spec.dataPolicy`.
+Before it asks, `opm instance delete` reads the `ModuleInstance`, with its `spec.prune`, its `status.prune`, its `spec.dataPolicy` and its inventory, and the resources that the inventory tracks. For a controller-managed instance it then checks that the controller is ready: it reads the four CRDs of the controller and the Deployment of its controller. A controller that is not ready, or that `opm` cannot read, ends the command with a refusal, before any question. From the `ModuleInstance` CRD that this check reads, `opm` also takes whether the controller has `spec.dataPolicy`.
 
-When `spec.prune` is set and the inventory tracks a PersistentVolumeClaim, the prompt says one of these:
+When the controller deletes and the inventory tracks a PersistentVolumeClaim, the prompt says one of these:
 
 | The cluster | The prompt says |
 | --- | --- |
@@ -238,6 +240,8 @@ When `spec.prune` is set and the inventory tracks a PersistentVolumeClaim, the p
 When marked objects stay, the prompt leaves them out: `the controller deletes its tracked resources (but not the 2 marked to stay)`. When `opm` cannot read the version of the controller, it says `(a controller from 1.7.0 on keeps the 2 marked to stay)`.
 
 An instance that tracks no PersistentVolumeClaim gets no sentence about tracked claims. The lines about marked objects, and about a claim that goes with a deleted object, stand before these sentences.
+
+When the instance was changed and the controller has not looked at it yet, the prompt says that the controller may delete the tracked resources.
 
 On a controller without the field:
 

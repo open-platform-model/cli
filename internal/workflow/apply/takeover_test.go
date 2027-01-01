@@ -339,6 +339,8 @@ func TestExecute_AnAcceptedApplySendsNothingInAddition(t *testing.T) {
 		// write and right before the apply.
 		"get deployments": 3, "dry run deployments": 1, "patch deployments": 1,
 		"get services": 3, "dry run services": 1, "patch services": 1,
+		// The annotations of the namespace.
+		"get namespaces": 1,
 	}, count)
 	assert.Zero(t, cluster.takeovers)
 }
