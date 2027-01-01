@@ -74,6 +74,9 @@ type DiffResult struct {
 	Partial []*DiffError
 	// NoDryRun reports that the caller may not send a dry run.
 	NoDryRun bool
+	// WrongMarks are the rendered resources whose keep annotation has, after
+	// an apply, a value that is not allowed.
+	WrongMarks []WrongMark
 }
 
 // DiffError is a rendered resource Diff could not read or compare.
@@ -82,6 +85,9 @@ type DiffError struct {
 	Namespace string
 	Name      string
 	Err       error
+
+	// Object is the rendered object, in DiffResult.Partial.
+	Object *unstructured.Unstructured
 }
 
 func (e *DiffError) Error() string {
@@ -370,6 +376,10 @@ type DiffOptions struct {
 	// would store, so that added and removed fields show and server defaults
 	// do not. Empty compares only the fields the render holds.
 	FieldManager string
+
+	// TakesOffMarks is set when the apply overwrites a keep mark that was set
+	// by hand: that of a controller that does not know the mark.
+	TakesOffMarks bool
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
@@ -407,8 +417,10 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 					Name:      name,
 					Namespace: ns,
 					State:     ResourceAdded,
+					Object:    res,
 				})
 				result.Added++
+				result.addWrongMark(res)
 				continue
 			}
 			// Any other error: the live state is unknown, so the resource
@@ -418,6 +430,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Err: fmt.Errorf("reading the live object: %w", err),
 			})
 			continue
+		}
+
+		if !diffOpts.TakesOffMarks {
+			result.WrongMarks = append(result.WrongMarks, leftOutMark(res, live)...)
+			res = withoutOverwrittenMark(res, live)
 		}
 
 		var notes []string
@@ -476,6 +493,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	return result, nil
 }
 
+// addWrongMark records the wrong keep annotation of obj, if it has one.
+func (r *DiffResult) addWrongMark(obj *unstructured.Unstructured) {
+	r.WrongMarks = append(r.WrongMarks, WrongMarks([]*unstructured.Unstructured{obj})...)
+}
+
 // findOrphans returns resources that exist in inventoryLive but are not present
 // in the rendered resource set. When inventoryLive is nil the set is empty and
 // no orphans are reported (first-time diff where no instance has been deployed yet).
@@ -505,6 +527,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 		}
 		applied, dryErr := DryRunApply(ctx, client, send, manager)
 		if dryErr == nil {
+			result.addWrongMark(answeredMark(applied, rendered, live))
 			before, after := live.DeepCopy(), applied.DeepCopy()
 			applyTransitions(after, live, rendered)
 			stripServerManagedFields(before.Object)
@@ -513,7 +536,7 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 			diff, err = comparer.Compare(after, before)
 			return diff, nil, err
 		}
-		partial := &DiffError{Kind: rendered.GetKind(), Namespace: rendered.GetNamespace(), Name: rendered.GetName(), Err: dryErr}
+		partial := &DiffError{Kind: rendered.GetKind(), Namespace: rendered.GetNamespace(), Name: rendered.GetName(), Err: dryErr, Object: rendered}
 		switch DryRunVerdictOf(ctx, client, rendered, dryErr) {
 		case DryRunRefused:
 			refused = dryErr
@@ -523,6 +546,8 @@ func compareLive(ctx context.Context, client *Client, comparer Comparer, rendere
 			result.Partial = append(result.Partial, partial)
 		}
 	}
+
+	result.addWrongMark(markAfterApply(rendered, live))
 
 	// Filter the live object to the fields present in the rendered output:
 	// strip server metadata, then project to rendered paths.

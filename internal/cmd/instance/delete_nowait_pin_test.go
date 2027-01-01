@@ -77,7 +77,7 @@ var noWaitRequests = []string{
 	"get namespaces",
 	"get persistentvolumeclaims",
 	"get transformerregistrations",
-	"list modulepackages",
+	"list modulepackages", "list persistentvolumeclaims",
 	"delete configmaps",
 	"delete moduleinstances",
 }

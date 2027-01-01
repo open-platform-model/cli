@@ -3,10 +3,12 @@ package instance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/open-platform-model/cli/internal/cmdutil"
@@ -96,6 +98,8 @@ type leftAfterPrune struct {
 	ending     []k8sinventory.Entry
 	unreadable []inventory.UnreadableEntry
 	protected  []k8sinventory.Entry
+	// marked are kept by their keep annotation.
+	marked []kubernetes.LeftBehindResource
 }
 
 // readLeftAfterPrune reads every tracked resource: only one the read does not
@@ -113,9 +117,20 @@ func readLeftAfterPrune(ctx context.Context, k8sClient *kubernetes.Client, inv *
 	left.unreadable = unreadable
 	keptClaims := claims.fate() == claimsKept || claims.fate() == claimsUndecided
 	for _, obj := range live {
+		if kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip == ownership.SkipMarkedKeep {
+			left.marked = append(left.marked, kubernetes.Marked(ctx, k8sClient, obj))
+			continue
+		}
 		left.add(obj, keptClaims)
 	}
 	return left
+}
+
+// keepsForMark reports whether e is still there because it is marked.
+func (l *leftAfterPrune) keepsForMark(e k8sinventory.Entry) bool {
+	return slices.ContainsFunc(l.marked, func(m kubernetes.LeftBehindResource) bool {
+		return m.Kind == e.Kind && m.Namespace == e.Namespace && m.Name == e.Name
+	})
 }
 
 func (l *leftAfterPrune) add(obj *unstructured.Unstructured, keptClaims bool) {
@@ -135,6 +150,10 @@ func (l *leftAfterPrune) add(obj *unstructured.Unstructured, keptClaims bool) {
 func (l *leftAfterPrune) log(instanceLog *log.Logger) {
 	for _, e := range l.protected {
 		instanceLog.Warn(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusLeftBehind), "reason", kubernetes.ProtectedKindReason)
+	}
+	for i := range l.marked {
+		m := &l.marked[i]
+		instanceLog.Info(output.FormatResourceLine(m.Kind, m.Namespace, m.Name, output.StatusKept))
 	}
 	for _, e := range l.ending {
 		instanceLog.Warn(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusTerminating))

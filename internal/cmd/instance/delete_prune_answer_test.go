@@ -103,7 +103,7 @@ func (s *claimScenario) annotateNamespace(t *testing.T, name string, annotations
 
 // assertNamesAnnotation checks that out names the annotation and, beside it,
 // the namespace.
-func assertNamesAnnotation(t *testing.T, out, annotation, namespace string) { //nolint:unparam // the namespace reads beside the annotation at every call
+func assertNamesAnnotation(t *testing.T, out, annotation, namespace string) {
 	t.Helper()
 	key, ns := regexp.QuoteMeta(annotation), `\b`+regexp.QuoteMeta(namespace)+`\b`
 	assert.Regexp(t, key+`[^\n]{0,90}`+ns+`|`+ns+`[^\n]{0,90}`+key, out)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -50,7 +52,7 @@ func NewInstanceDeleteCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Use:   "delete <file|name|uuid>",
 		Short: "Delete instance resources from cluster",
 		Long: `Delete the resources belonging to an OPM instance from a Kubernetes cluster
-(CRDs and Namespaces are left behind, PersistentVolumeClaims are kept).
+(CRDs and Namespaces are left behind, tracked PersistentVolumeClaims are kept).
 
 Deleting a provider that other instances use is refused, also on a dry run,
 and the refusal names those instances. Pass --force-provider to delete it
@@ -68,7 +70,22 @@ instance; the confirmation prompt then names each claim. Claims a StatefulSet
 created from volumeClaimTemplates are not tracked by OPM and are never deleted
 here, with or without the flag: Kubernetes keeps them by default.
 
-None of this holds for a controller-managed instance: there the controller
+An object with the annotation opmodel.dev/keep=true is kept, a
+PersistentVolumeClaim also with --delete-data. Set it in the module or with
+'kubectl annotate'. Each such object is listed as "kept", the exit code stays
+0, and the closing output prints the command that deletes it. Only "true" and
+"false" are allowed: another value keeps the object too and is reported.
+
+A PersistentVolumeClaim can still go: Kubernetes deletes it when the object it
+belongs to is deleted, such as the database an operator runs. The annotation on
+the claim itself does not help there: mark the object it belongs to. The
+confirmation prompt names each claim that belongs directly to an object this
+command deletes, and the command that marks that object to stay. It names no
+claim that belongs to the object in another way, and none in another namespace
+when the object has no namespace. When the claims cannot be read, the prompt
+says so. With --yes and --dry-run the same lines are printed as warnings.
+
+For a controller-managed instance the claims depend on the controller: it
 deletes what the instance tracks when spec.prune is set, and leaves all of it
 running otherwise. The annotation opmodel.dev/prune on the namespace and the
 default of the controller can decide it too: "false" on the namespace wins over
@@ -79,9 +96,11 @@ PersistentVolumeClaims unless that field of the instance is Delete; a
 controller without the field deletes them. The confirmation prompt says which
 holds: it reads both answers from the instance, and from the
 ModuleInstance CRD whether the controller has the field. --delete-data does not
-change what the controller does. When the resources were to stay and that
-changes before the delete, for example while the prompt is open, the command
-deletes nothing and exits 2.
+change what the controller does. A controller older than ` + inventory.KeepMarkSince + ` does not know
+opmodel.dev/keep and deletes marked objects too; the prompt then says so.
+
+When the resources were to stay and that changes before the delete, for example
+while the prompt is open, the command deletes nothing and exits 2.
 
 An instance that the CLI applies is deleted whatever the annotations of its
 namespace say. When opmodel.dev/suspend suspends the namespace, or
@@ -264,36 +283,39 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	}
 	instanceLog = output.InstanceLogger(rsf.LogName())
 
-	// Said before the question: on a controller-managed instance the flag
-	// does not change what the controller does, and the user must know that
-	// when they answer.
 	controllerManaged := inventory.ResolveOwnership(inv) == inventory.ModeControllerOwned
-	if controllerManaged && flags.DeleteData {
-		instanceLog.Warn(workflowapply.DeleteDataControllerManagedNote)
-	}
-	if message := inv.PruneMessage(); controllerManaged && message != "" {
-		instanceLog.Warn(message)
+	if controllerManaged {
+		warnControllerManaged(inv, flags, instanceLog)
 	}
 	if flags.DryRun {
 		instanceLog.Info("dry run - no changes will be made")
 	}
 
-	confirm := func(opClaims controllerClaims) bool {
+	confirm := func(opClaims *controllerClaims) bool {
+		asked := !flags.DryRun && !flags.SkipConfirm
+		deleteData := flags.DeleteData
 		// The controller follows the annotations of the namespace by itself;
 		// opm only names them.
 		var notices []string
-		if !controllerManaged {
+		if controllerManaged {
+			deleteData = opClaims.fate() == claimsDeleted
+		} else {
 			notices = namespaceNotices(ctx, k8sClient, inv.Namespace)
 		}
-		if flags.DryRun || flags.SkipConfirm {
-			for _, notice := range notices {
-				instanceLog.Warn(notice)
+		notes := deleteView{inv: inv, live: liveResources, unreadable: unreadable, deleteData: deleteData, asked: asked}.notes(ctx, k8sClient)
+		opClaims.exceptMarked = notes.exceptMarked
+		if !asked {
+			for _, line := range append(notices, notes.lines...) {
+				instanceLog.Warn(line)
 			}
 			return true
 		}
-		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData))
+		prompt := deletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, claimsToDelete(inv, liveResources, flags.DeleteData), notes.trackedGoes)
 		if controllerManaged {
-			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv, opClaims)
+			prompt = controllerManagedDeletePrompt(rsf.InstanceName, rsf.InstanceID, namespace, inv, *opClaims)
+		}
+		if len(notes.lines) > 0 {
+			prompt = strings.Join(notes.lines, "\n") + "\n" + prompt
 		}
 		for _, notice := range notices {
 			output.Prompt("Warning: " + notice + ".\n")
@@ -303,6 +325,18 @@ func confirmAndDelete(ctx context.Context, k8sClient *kubernetes.Client, rsf *cm
 	}
 
 	return deleteResolvedInstance(ctx, k8sClient, rsf, namespace, inv, liveResources, unreadable, confirm, flags, instanceLog)
+}
+
+// warnControllerManaged says, before the question, what the user must know
+// when they answer: --delete-data does not change what the controller does,
+// and an annotation of the namespace has a value that is not allowed.
+func warnControllerManaged(inv *inventory.Record, flags deleteFlags, instanceLog *log.Logger) {
+	if flags.DeleteData {
+		instanceLog.Warn(workflowapply.DeleteDataControllerManagedNote)
+	}
+	if message := inv.PruneMessage(); message != "" {
+		instanceLog.Warn(message)
+	}
 }
 
 // namespaceNotices names each annotation of the namespace that speaks against
@@ -356,8 +390,9 @@ func awaitHandover(ctx context.Context, k8sClient *kubernetes.Client, rsf *cmdut
 // confirmFunc asks whether the delete goes ahead. It is called once, after
 // the checks that can refuse the delete, with what the controller does with the
 // instance's PersistentVolumeClaims (the zero value for a CLI-owned instance).
-// A run that skips the question answers yes.
-type confirmFunc func(opClaims controllerClaims) bool
+// It sets what the controller does with the marked objects. A run that skips
+// the question answers yes.
+type confirmFunc func(opClaims *controllerClaims) bool
 
 // claimsToDelete lists, as "<namespace>/<name>", the PersistentVolumeClaims a
 // delete with these flags removes: the live tracked claims of a CLI-owned
@@ -369,8 +404,10 @@ func claimsToDelete(inv *inventory.Record, live []*unstructured.Unstructured, de
 	}
 	var claims []string
 	for _, obj := range live {
-		// A claim the user took the instance label off is not removed.
-		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && !disks.Released(obj.GetLabels()) {
+		// A claim the user took the instance label off is not removed, and
+		// neither is one that is marked to stay.
+		if kubernetes.IsDataClaim(obj.GroupVersionKind().Group, obj.GetKind()) && !disks.Released(obj.GetLabels()) &&
+			kubernetes.JudgeLive(obj, inv.InstanceUUID, inv.PreviousInstanceUUID).Skip != ownership.SkipMarkedKeep {
 			claims = append(claims, obj.GetNamespace()+"/"+obj.GetName())
 		}
 	}
@@ -411,7 +448,7 @@ func deleteResolvedInstance(ctx context.Context, k8sClient *kubernetes.Client, r
 	if err := guardPackageDelete(ctx, k8sClient, inv); err != nil {
 		return err
 	}
-	if !confirm(controllerClaims{}) {
+	if !confirm(&controllerClaims{}) {
 		instanceLog.Info("deletion canceled")
 		return nil
 	}
@@ -513,7 +550,7 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 	inv.ComparePrune(inventory.ReadNamespaceMarks(ctx, k8sClient, inv.Namespace))
 
 	claims := controllerClaimsOf(inv, crd)
-	if !confirm(claims) {
+	if !confirm(&claims) {
 		instanceLog.Info("deletion canceled")
 		return nil
 	}
@@ -582,9 +619,9 @@ func deleteControllerOwned(ctx context.Context, k8sClient *kubernetes.Client, in
 func announceControllerDelete(inv *inventory.Record, claims controllerClaims, instanceLog *log.Logger) {
 	switch {
 	case inv.PruneUnsettled():
-		instanceLog.Warn("deleting the ModuleInstance: "+unsettledPrune+claims.outcome(), "instance", inv.Name)
+		instanceLog.Warn("deleting the ModuleInstance: "+unsettledPrune+claims.exceptMarked+claims.outcome(), "instance", inv.Name)
 	case inv.Prune:
-		instanceLog.Info(fmt.Sprintf("deleting the ModuleInstance: %s, so the controller prunes its resources%s", inv.PruneReason(), claims.outcome()), "instance", inv.Name)
+		instanceLog.Info(fmt.Sprintf("deleting the ModuleInstance: %s, so the controller prunes its resources%s%s", inv.PruneReason(), claims.exceptMarked, claims.outcome()), "instance", inv.Name)
 	default:
 		instanceLog.Warn(inv.PruneReason()+" — the controller will remove the ModuleInstance but leave its resources running",
 			"instance", inv.Name, "resources", len(inv.Inventory.Entries))
@@ -644,14 +681,14 @@ func previewControllerDelete(inv *inventory.Record, claims controllerClaims, tak
 	entries := len(inv.Inventory.Entries)
 	if inv.PruneUnsettled() {
 		instanceLog.Info(fmt.Sprintf(
-			"dry run complete: ModuleInstance %q would be deleted; it has %d tracked resource(s), and %s%s",
-			inv.Name, entries, unsettledPrune, claims.outcome()))
+			"dry run complete: ModuleInstance %q would be deleted; it has %d tracked resource(s), and %s%s%s",
+			inv.Name, entries, unsettledPrune, claims.exceptMarked, claims.outcome()))
 		return
 	}
 	if inv.Prune {
 		instanceLog.Info(fmt.Sprintf(
-			"dry run complete: ModuleInstance %q would be deleted, and because %s, the controller would prune its %d tracked resource(s)%s",
-			inv.Name, inv.PruneReason(), entries, claims.outcome()))
+			"dry run complete: ModuleInstance %q would be deleted, and because %s, the controller would prune its %d tracked resource(s)%s%s",
+			inv.Name, inv.PruneReason(), entries, claims.exceptMarked, claims.outcome()))
 		return
 	}
 	instanceLog.Info(fmt.Sprintf(
@@ -764,13 +801,16 @@ func reportInstanceDelete(deleteResult *kubernetes.DeleteResult, flags deleteFla
 		output.Details("Remove them with 'kubectl delete' once nothing else needs them.")
 	default:
 		switch {
-		case len(deleteResult.Kept) > 0:
+		case len(deleteResult.Kept)+len(deleteResult.Marked) > 0:
 		case flags.Wait:
 			instanceLog.Info("all resources have been deleted")
 		default:
 			instanceLog.Info(deleteRequested)
 		}
 		output.Println(output.FormatCheckmark("Instance deleted"))
+	}
+	if !dryRun {
+		reportMarked(deleteResult.Marked)
 	}
 	reportKeptClaims(deleteResult.Kept, dryRun, instanceLog)
 	return nil
@@ -805,6 +845,25 @@ func reportTerminating(deleteResult *kubernetes.DeleteResult, instanceLog *log.L
 		"Run the same command again to wait again; re-running is safe.\n" +
 		"Without --wait the command deletes the ModuleInstance and does not wait for them.")
 	return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
+}
+
+// reportMarked closes a delete that kept objects because of their keep
+// annotation: how many, that OPM no longer tracks them, and the command that
+// deletes each one.
+func reportMarked(marked []kubernetes.LeftBehindResource) {
+	if len(marked) == 0 {
+		return
+	}
+	var b strings.Builder
+	if len(marked) == 1 {
+		b.WriteString("Kept 1 marked object. OPM no longer tracks it.\nApplying the instance again takes it back. To delete it:")
+	} else {
+		fmt.Fprintf(&b, "Kept %d marked objects. OPM no longer tracks them.\nApplying the instance again takes them back. To delete them:", len(marked))
+	}
+	for i := range marked {
+		b.WriteString("\n  kubectl delete " + marked[i].KubectlArgs())
+	}
+	output.Details(b.String())
 }
 
 // reportKeptClaims closes a delete that kept PersistentVolumeClaims: how many,
@@ -842,8 +901,9 @@ func reportKeptClaims(all []kubernetes.LeftBehindResource, dryRun bool, instance
 
 // deletePrompt is the confirmation question of instance delete. claims are
 // the PersistentVolumeClaims this run deletes ("<namespace>/<name>"); when
-// there are any, the prompt names each one before the question.
-func deletePrompt(instanceName, instanceID, namespace string, claims []string) string {
+// there are any, the prompt names each one before the question. trackedGoes is
+// whether another tracked claim goes with its owner, so that not all are kept.
+func deletePrompt(instanceName, instanceID, namespace string, claims []string, trackedGoes bool) string {
 	var b strings.Builder
 	if len(claims) > 0 {
 		b.WriteString("--delete-data: these PersistentVolumeClaims and the data on them will be deleted:\n")
@@ -855,9 +915,12 @@ func deletePrompt(instanceName, instanceID, namespace string, claims []string) s
 	if instanceName == "" {
 		subject = fmt.Sprintf("instance-id %q", instanceID)
 	}
-	left := "CRDs and Namespaces are left behind, PersistentVolumeClaims are kept"
-	if len(claims) > 0 {
+	left := "CRDs and Namespaces are left behind, the PersistentVolumeClaims it tracks are kept"
+	switch {
+	case len(claims) > 0:
 		left = "CRDs and Namespaces are left behind"
+	case trackedGoes:
+		left = "CRDs and Namespaces are left behind, the other PersistentVolumeClaims it tracks are kept"
 	}
 	fmt.Fprintf(&b, "Delete the resources for %s in namespace %q (%s)? [y/N]: ", subject, namespace, left)
 	return b.String()
@@ -882,13 +945,19 @@ func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, in
 		}
 		output.Println(output.FormatCheckmark(fmt.Sprintf("Instance deleted: the controller finished its cleanup, and %d of %d tracked resource(s) are gone", left.gone, total)))
 		left.log(instanceLog)
+		reportMarked(left.marked)
 		return
 	}
 
 	output.Println(output.FormatCheckmark("Instance deleted: the controller finished its cleanup"))
 	left.log(instanceLog)
+	unmarked := slices.DeleteFunc(slices.Clone(claims.tracked), left.keepsForMark)
+	if len(unmarked) == 0 {
+		reportMarked(left.marked)
+		return
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "The instance tracked %d PersistentVolumeClaim(s). A controller that has spec.dataPolicy keeps them\n", len(claims.tracked))
+	fmt.Fprintf(&b, "The instance tracked %d PersistentVolumeClaim(s). A controller that has spec.dataPolicy keeps them\n", len(unmarked))
 	fmt.Fprintf(&b, "and the data on them (%s), and OPM no longer tracks them.\n", describeDataPolicy(claims.dataPolicy))
 	if claims.fate() == claimsUndecided {
 		b.WriteString("A controller without spec.dataPolicy, or older than its CRDs, deleted them, and opm could not read\n")
@@ -898,11 +967,12 @@ func reportControllerPrune(ctx context.Context, k8sClient *kubernetes.Client, in
 	}
 	fmt.Fprintf(&b, "  kubectl get pvc -n %s\n", inv.Namespace)
 	b.WriteString("To delete a claim and its data:\n")
-	for _, c := range claims.tracked {
+	for _, c := range unmarked {
 		fmt.Fprintf(&b, "  kubectl delete pvc %s -n %s\n", c.Name, c.Namespace)
 	}
 	b.WriteString("To have the controller delete claims with an instance, set spec.dataPolicy to Delete before deleting it.")
 	output.Details(b.String())
+	reportMarked(left.marked)
 }
 
 // dataPolicyDelete is the one value of a ModuleInstance's spec.dataPolicy
@@ -952,6 +1022,9 @@ type controllerClaims struct {
 	tracked    []k8sinventory.Entry
 	dataPolicy string
 	field      controller.FieldSupport
+	// exceptMarked follows "its tracked resources" when some of them stay
+	// because they are marked; empty when none does.
+	exceptMarked string
 }
 
 // controllerClaimsOf builds the controllerClaims of a controller-managed instance
@@ -1051,7 +1124,7 @@ func controllerManagedDeletePrompt(instanceName, instanceID, namespace string, i
 	}
 	question := fmt.Sprintf("Delete the ModuleInstance for %s in namespace %q? [y/N]: ", subject, namespace)
 	if inv.PruneUnsettled() {
-		return "This instance is controller-managed: " + unsettledPrune + claims.outcome() + ".\n" + question
+		return "This instance is controller-managed: " + unsettledPrune + claims.exceptMarked + claims.outcome() + ".\n" + question
 	}
 	lead := "This instance is controller-managed: " + inv.PruneReason()
 	if !inv.Prune {
@@ -1060,17 +1133,17 @@ func controllerManagedDeletePrompt(instanceName, instanceID, namespace string, i
 
 	switch claims.fate() {
 	case claimsDeleted:
-		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources, PersistentVolumeClaims and the data on them included.\n",
-			lead, claims.reason()) + question
+		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources%s, PersistentVolumeClaims and the data on them included.\n",
+			lead, claims.reason(), claims.exceptMarked) + question
 	case claimsKept:
-		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources and keeps PersistentVolumeClaims and the data on them.\n",
-			lead, claims.reason()) + keptClaimsHedge + "\n" + question
+		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources%s and keeps PersistentVolumeClaims and the data on them.\n",
+			lead, claims.reason(), claims.exceptMarked) + keptClaimsHedge + "\n" + question
 	case claimsUndecided:
-		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources.\n", lead, claims.reason()) +
+		return fmt.Sprintf("%s and %s, so the controller deletes its tracked resources%s.\n", lead, claims.reason(), claims.exceptMarked) +
 			undecidedClaimsNote + "\n" + question
 	case claimsNone:
 	}
-	return lead + ", so the controller deletes its tracked resources.\n" + question
+	return lead + ", so the controller deletes its tracked resources" + claims.exceptMarked + ".\n" + question
 }
 
 // readConfirmation reads one line and reports whether it says yes. Anything
