@@ -113,8 +113,9 @@ with exit code 1. A user who may not read the namespace gets no warning.
 
 On a controller-managed instance whose controller prunes (status.prune, or
 spec.prune when the controller does not report it), apply also refuses --no-prune
-(exit code 2), and values that render nothing need --force. The dry run lists
-what the controller would remove. --platform changes only the local render
+(exit code 2), and values that render nothing need --force. The same holds while
+it is not known yet whether the controller prunes, as right after its upgrade.
+The dry run lists what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
 
 Apply is refused with exit code 2 when a ModulePackage in the namespace installs

@@ -49,12 +49,17 @@ When a controller-owned instance has no `status.prune` and the installed `Module
 - **THEN** it SHALL say that the controller may delete the tracked resources
 
 ### Requirement: Diff and apply answer before the first report
-When such an instance is diffed or applied, the annotation that its Namespace has now and `spec.prune` SHALL decide as for a change that the controller has not seen. When neither says anything, `opm instance diff` and an apply SHALL take it that the controller may delete, and say so.
+When such an instance is diffed or applied, the annotation that its Namespace has now and `spec.prune` SHALL decide as for a change that the controller has not seen. When neither says anything, or `spec.prune` is true and the annotation says no, `opm instance diff` and an apply SHALL take it that the controller may delete, and say so.
 
 #### Scenario: No-prune before the first report
 - **GIVEN** a CRD with `status.prune`, an instance without it, and a namespace with `opmodel.dev/prune: "true"`
 - **WHEN** `opm instance apply` runs with `--no-prune`
 - **THEN** it SHALL refuse with exit code 2 and name `opmodel.dev/prune`
+
+#### Scenario: An older controller still runs
+- **GIVEN** the same CRD and instance, `spec.prune: true`, and a namespace with `opmodel.dev/prune: "false"`
+- **WHEN** `opm instance apply` runs with `--no-prune`
+- **THEN** it SHALL refuse with exit code 2 and say that the controller may remove the objects
 
 #### Scenario: Nothing decides yet
 - **GIVEN** the same CRD and instance, no annotation and no `spec.prune`

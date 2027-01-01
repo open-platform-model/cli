@@ -207,15 +207,15 @@ func guardThinEdit(req Request, rec *inventory.Record) error {
 	if !rec.Prune {
 		return nil
 	}
-	removes, prunes := "removes", "would prune"
+	removes, prunes, otherwise := "removes", "would prune", "Leave the flag out"
 	if rec.PruneDecidedBy() == "" {
-		removes, prunes = "may remove", "may prune"
+		removes, prunes, otherwise = "may remove", "may prune", "Run it again when the controller has looked at the instance"
 	}
 	if req.Options.NoPrune {
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"--no-prune has no effect on instance %q: the opm-controller manages it and %s what the module no longer renders, because %s\n"+
-				"Leave the flag out, or set spec.prune to false to keep those objects",
-			req.Result.Instance.Name, removes, rec.PruneReason())}
+				"%s, or set spec.prune to false to keep those objects",
+			req.Result.Instance.Name, removes, rec.PruneReason(), otherwise)}
 	}
 	if tracked := len(rec.Inventory.Entries); len(req.Result.Resources) == 0 && tracked > 0 && !req.Options.Force {
 		return fmt.Errorf(
