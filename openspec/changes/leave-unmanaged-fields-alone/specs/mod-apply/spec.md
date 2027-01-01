@@ -1,0 +1,90 @@
+# mod-apply
+
+## ADDED Requirements
+
+### Requirement: An apply leaves the fields alone that an object names
+
+For an object that exists, `opm instance apply` and `opm module apply` of a CLI-managed instance SHALL send what the library's `fieldowner.KeepUnmanaged` returns for the live object and the render, so that each field that the annotation `opmodel.dev/unmanaged-fields` names keeps the value of the cluster. The check before the first write, the takeover of a list entry, the dry run and the apply SHALL all use it. An object that does not exist, or that is made anew, SHALL be sent as it is rendered.
+
+#### Scenario: A field was changed by hand
+
+- **WHEN** a live Deployment has the annotation with the line `.spec.replicas` and five replicas, and the module renders two and another image
+- **THEN** the apply sets the image and the Deployment keeps five replicas
+
+#### Scenario: The module sets the annotation
+
+- **WHEN** the rendered object has the annotation and the live object has none
+- **THEN** the apply leaves the named fields alone
+
+#### Scenario: A second apply
+
+- **WHEN** the same version is applied again after an apply that left a field alone
+- **THEN** the object is reported as unchanged
+
+#### Scenario: Another program holds the field
+
+- **WHEN** an autoscaler holds the named field `.spec.replicas`
+- **THEN** the apply does not send the field, and the autoscaler stays its only other owner
+
+#### Scenario: A finished task is replaced
+
+- **WHEN** a finished Job names a field and the apply deletes it and makes it anew
+- **THEN** the new Job has the values of the module
+
+#### Scenario: The live object changed during the apply
+
+- **WHEN** the apply reads the live object again because somebody wrote it in between
+- **THEN** the fields are judged on the object that was read last
+
+#### Scenario: No annotation
+
+- **WHEN** neither the rendered nor the live object has the annotation
+- **THEN** the apply sends the object as it is rendered and prints no line about fields
+
+### Requirement: An apply names the fields that it left alone
+
+An apply and its dry run SHALL print one line for each field that was left alone and whose value is not the one of the module, with the object, the field and the annotation. They SHALL print one warning for each line of the annotation that the library cannot follow. Such a line SHALL NOT fail the command. No output SHALL show a value of a field. Each line SHALL be printed once for each object.
+
+#### Scenario: A field differs
+
+- **WHEN** an apply leaves `.spec.replicas` of the Deployment `web` alone and the value is not the one of the module
+- **THEN** it prints `Deployment/web: leaves .spec.replicas alone (opmodel.dev/unmanaged-fields)`
+
+#### Scenario: A field is the same
+
+- **WHEN** the value in the cluster is the one of the module
+- **THEN** there is no line about the field
+
+#### Scenario: A typing error
+
+- **WHEN** the annotation holds the line `.spec.replica`
+- **THEN** the apply warns `Deployment/web: opmodel.dev/unmanaged-fields holds ".spec.replica", which names no field that OPM can leave alone`, goes on, and exits 0
+
+#### Scenario: A key of a Secret
+
+- **WHEN** an apply leaves `.data.password` of a Secret alone
+- **THEN** the line names the key and no value
+
+### Requirement: An object that cannot be read is not applied
+
+Right before it applies an object, the apply reads it. When the cluster gives no answer to this read, the apply SHALL try again for some seconds. When the object still cannot be read, or the cluster refuses the read, the apply SHALL NOT send the object, SHALL go on with the others, and SHALL end as for an object that the cluster refused: with a non-zero exit code and the object named. An object that does not exist SHALL be created as before.
+
+#### Scenario: A short failure
+
+- **WHEN** the first read of an object is answered with status 500 and the second one works
+- **THEN** the object is applied and the command exits 0
+
+#### Scenario: A lasting failure
+
+- **WHEN** every read of one object is answered with status 500
+- **THEN** the object is not sent, the other objects are applied, and the command exits non-zero and names it
+
+#### Scenario: The cluster is away
+
+- **WHEN** the reads of many objects get no answer
+- **THEN** the apply waits for some seconds in all and not for some seconds for each object
+
+#### Scenario: The read fails before the first write
+
+- **WHEN** an object cannot be read in the check before the first write
+- **THEN** the apply stops and nothing is applied
