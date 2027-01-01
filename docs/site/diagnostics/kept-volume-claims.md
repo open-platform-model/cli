@@ -91,6 +91,8 @@ When `opm instance apply` keeps a marked object that the module no longer has, O
 INFO r:Secret/shop/key                                 = kept reason="marked with opmodel.dev/keep; no longer tracked"
 ```
 
+The printed `kubectl` commands act on the current context of `kubectl`. When you ran `opm` with `--context` or `--kubeconfig`, add the same flag to them.
+
 OPM does not delete such an object later, also not when you take the mark off. When a version of the module has the object again, the apply takes it back.
 
 The mark binds only OPM. `kubectl delete` still deletes the object, and deleting its Namespace deletes everything in it.
@@ -110,6 +112,8 @@ When you marked the object yourself and only the module writes a wrong value, th
 A claim can belong to another object. CloudNativePG, for example, makes the claim for the disk of each `Cluster`. The claim belongs to the `Cluster`, and Kubernetes deletes it, with its data, when the `Cluster` is deleted. The rule at the top of this page does not help there, because `opm` does not delete the claim itself.
 
 **A mark on the claim does not help either:** Kubernetes does not know the mark. Mark the object that the claim belongs to.
+
+The same holds for every other object that names a deleted object as its owner: Kubernetes deletes it, marked or not. For such an object `opm` does not say so, and lists a marked one as `kept`. An apply that drops both the owner and a marked claim does that for the claim too.
 
 So the question before a delete names each claim that belongs directly to an object that is deleted:
 
@@ -215,6 +219,8 @@ When `opm` cannot read the version, it says from which version on a controller k
 Marked to stay (a controller older than 1.7.0 deletes them, and their disk claims with them):
   Cluster/club/guestbook-db
 ```
+
+When you apply a version that no longer has a marked object, `opm instance diff` and `opm instance apply --dry-run` say what this controller does with it. The apply itself does not. An older controller also writes the value of the module over a mark that you set by hand. So upgrade the controller before you set the first mark.
 
 ### What the confirmation prompt says
 
