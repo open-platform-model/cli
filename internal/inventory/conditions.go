@@ -1,7 +1,11 @@
 package inventory
 
 import (
+	"slices"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 )
 
 // ConditionTypeReady is the ModuleInstance status condition the controller sets
@@ -140,6 +144,15 @@ func (r *Record) Stale(c *Condition) bool {
 // it. A record the CLI wrote a spec of and no status is neither.
 func (r *Record) InventoryKnown() bool {
 	return r.Inventory.Revision > 0 || ResolveOwnership(r) == ModeControllerOwned
+}
+
+// CleanedUp reports that the missing object e is a task that the cluster
+// deleted after it finished.
+func (r *Record) CleanedUp(e k8sinventory.Entry) bool {
+	// Only a finished apply of the CLI says that the task was created.
+	created := r.LastAppliedRenderDigest != "" ||
+		slices.ContainsFunc(r.Tasks, func(t Task) bool { return t.Namespace == e.Namespace && t.Name == e.Name })
+	return e.Kind == "Job" && created && slices.Contains(r.ExpiringJobs, e.Namespace+"/"+e.Name)
 }
 
 // LastApplied reports that renderDigest is that of the render last applied with

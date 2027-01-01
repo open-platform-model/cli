@@ -58,7 +58,8 @@ type CRDFields struct {
 	// Tasks is status.tasks. Unlike the others it is false for a CRD that
 	// cannot be checked: a write of a field the schema lacks fails.
 	Tasks bool
-	// Revisions is status.revisions.
+	// Revisions is status.revisions. It is true for a CRD that cannot be
+	// checked: the answer to a write says whether the list was kept.
 	Revisions bool
 }
 
@@ -79,7 +80,7 @@ func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, e
 		return CRDFields{}, fmt.Errorf("reading ModuleInstance CRD: %w", err)
 	}
 	if crd == nil {
-		return CRDFields{RequiredContracts: true, PreviousInstanceUUID: true}, nil
+		return CRDFields{RequiredContracts: true, PreviousInstanceUUID: true, Revisions: true}, nil
 	}
 	if err := CheckCRDFieldFloor(crd); err != nil {
 		return CRDFields{}, err
@@ -91,7 +92,10 @@ func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, e
 	if fields.PreviousInstanceUUID, err = ModuleInstanceCRDHasField(crd, "status", "previousInstanceUUID"); err != nil {
 		return CRDFields{}, err
 	}
-	fields.Tasks, err = ModuleInstanceCRDHasField(crd, "status", "tasks")
+	if fields.Tasks, err = ModuleInstanceCRDHasField(crd, "status", "tasks"); err != nil {
+		return CRDFields{}, err
+	}
+	fields.Revisions, err = ModuleInstanceCRDHasField(crd, "status", "revisions")
 	return fields, err
 }
 

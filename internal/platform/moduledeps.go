@@ -13,6 +13,7 @@ import (
 	"cuelang.org/go/mod/module"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 
 	"github.com/open-platform-model/cli/pkg/loader"
 )
@@ -53,6 +54,28 @@ type ModuleDeps struct {
 	// (a published module).
 	Replacements []loader.LocalReplacement
 	ModuleRoot   string
+}
+
+// RevisionDeps is the deps of a platform with just the given catalogs, those
+// that an earlier version of an instance was built with.
+func RevisionDeps(catalogs []revisions.Catalog) (*ModuleDeps, error) {
+	const name = "the catalogs of the revision"
+	deps := make(map[string]*modfile.Dep, len(catalogs))
+	for _, c := range catalogs {
+		if _, err := module.NewVersion(c.Path, c.Version); err != nil || !strings.HasPrefix(c.Path, CatalogPathPrefix) {
+			return nil, fmt.Errorf("%s: %q at %q is no catalog and its version", name, c.Path, c.Version)
+		}
+		deps[c.Path] = &modfile.Dep{Version: c.Version}
+	}
+	data, err := modfile.Format(&modfile.File{
+		Module:   "opmodel.dev/platforms/revision@v0",
+		Language: &modfile.Language{Version: platformmodule.LanguageVersion},
+		Deps:     deps,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return &ModuleDeps{ModFile: data, ModFileName: name}, nil
 }
 
 // GenerateModuleDepsModule writes the platform module for deps under

@@ -85,8 +85,27 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance tree` | Show instance resource hierarchy |
 | `instance delete` | Delete instance resources from a cluster (for a CLI-managed instance, PersistentVolumeClaims are kept unless `--delete-data`; `--wait` returns only when the deleted resources are gone) |
 | `instance handoff` | Move an instance between the CLI and the controller (`--to controller` or `--to cli`) |
+| `instance history` | Show the versions of an instance that were applied, and which settings each one changed; `--revision` shows one with its values |
+| `instance rollback` | Bring an earlier version of an instance back with its values, and wait until the app is healthy |
 | `instance list` | List deployed instances |
 | `instance events` | Show events for an instance |
+
+#### Going back to an earlier version
+
+Each apply of a CLI-managed instance that changes the module, its version or its
+values adds a revision to the `ModuleInstance`. `opm instance history <name>`
+lists them, and `opm instance rollback <name> <revision>` brings one back: it
+builds that version again from the record and the registry, applies it with the
+checks of every apply, and waits until the app is healthy. The files of the
+instance are not changed, so their next apply brings their version back.
+
+The contents of disks do not go back. When the newer version changed a database,
+the earlier one may not be able to read it, and OPM cannot know that.
+
+The `ModuleInstance` holds the values of the last ten revisions in plain text,
+as `spec.values` holds those of today. Whoever may read it can read them. An
+earlier definition of `ModuleInstance` has no place for them: run
+`opm controller install --crds-only` once.
 
 #### CLI-managed vs controller-managed instances
 

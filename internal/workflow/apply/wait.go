@@ -34,13 +34,15 @@ func waitForHealthy(ctx context.Context, req Request, resources []*unstructured.
 
 	if err := kubernetes.Wait(waitCtx, req.K8sClient, resources, kubernetes.HealthyPredicate, start); err != nil {
 		if canceled(ctx) {
-			return interrupted(instanceLog, "everything was applied and recorded; the wait for health was not finished")
+			return interrupted(instanceLog, "everything was applied and recorded; the wait for health was not finished"+req.finish())
 		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"instance %q was applied but is not healthy: %w\nThe resources are in place. Inspect them with:\n  opm instance status %s -n %s",
 			req.Result.Instance.Name, err, req.Result.Instance.Name, req.Result.Instance.Namespace)}
 	}
 
-	output.Println(output.FormatCheckmark("Instance healthy"))
+	if req.Restore == nil {
+		output.Println(output.FormatCheckmark("Instance healthy"))
+	}
 	return nil
 }
