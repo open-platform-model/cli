@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -27,6 +29,48 @@ type LeftAlone struct {
 	Fields []string
 	// Ignored are the lines that name no field that can be left alone.
 	Ignored []string
+}
+
+// judgedObject is a rendered object with what its apply leaves alone.
+type judgedObject struct {
+	rendered *unstructured.Unstructured
+	left     *LeftAlone
+}
+
+// dropComponentLines takes from all the ignored lines that another object of
+// the component has from the module too, and can follow: a module sets the
+// annotation on a component, which gives it to each of its objects. An object
+// that was not judged against a live one counts as one that can follow its
+// lines.
+func dropComponentLines(all []judgedObject) {
+	type key struct{ component, line string }
+	followed := map[key]bool{}
+	for _, o := range all {
+		component := o.rendered.GetLabels()[opmlabels.ComponentName]
+		for _, line := range linesFromModule(o.rendered) {
+			if component != "" && !slices.Contains(o.left.Ignored, line) {
+				followed[key{component, line}] = true
+			}
+		}
+	}
+	for _, o := range all {
+		component, fromModule := o.rendered.GetLabels()[opmlabels.ComponentName], linesFromModule(o.rendered)
+		o.left.Ignored = slices.DeleteFunc(slices.Clone(o.left.Ignored), func(line string) bool {
+			return slices.Contains(fromModule, line) && followed[key{component, line}]
+		})
+	}
+}
+
+// linesFromModule are the lines of the annotation in a render, as the library
+// returns them.
+func linesFromModule(rendered *unstructured.Unstructured) []string {
+	var lines []string
+	for line := range strings.Lines(rendered.GetAnnotations()[opmlabels.AnnotationUnmanagedFields]) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // Lines words the fields, a line for each.
@@ -55,9 +99,17 @@ func (l LeftAlone) Warnings() []string {
 
 // Print logs each line.
 func (l LeftAlone) Print(to *log.Logger) {
+	l.printLines(to)
+	l.printWarnings(to)
+}
+
+func (l LeftAlone) printLines(to *log.Logger) {
 	for _, line := range l.Lines() {
 		to.Info(line)
 	}
+}
+
+func (l LeftAlone) printWarnings(to *log.Logger) {
 	for _, line := range l.Warnings() {
 		to.Warn(line)
 	}

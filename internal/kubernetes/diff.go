@@ -403,7 +403,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	}
 
 	// Compare each rendered resource against live state
+	judged := make([]judgedObject, 0, len(resources))
+	var shown []*LeftAlone
 	for _, res := range resources {
+		_, left := leaveUnmanaged(res, nil)
+		judged = append(judged, judgedObject{rendered: res, left: &left})
 		kind := res.GetKind()
 		name := res.GetName()
 		ns := res.GetNamespace()
@@ -431,7 +435,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		module, left := res, LeftAlone{}
+		module := res
 		if !diffOpts.IgnoresUnmanaged {
 			res, left = leaveUnmanaged(module, live)
 		}
@@ -453,9 +457,7 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		if len(left.Fields)+len(left.Ignored) > 0 {
-			result.LeftAlone = append(result.LeftAlone, left)
-		}
+		shown = append(shown, &left)
 
 		if diffOutput == "" && refused == nil && len(notes) == 0 {
 			// No differences
@@ -481,6 +483,9 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 		}
 	}
 
+	dropComponentLines(judged)
+	result.LeftAlone = withSomethingToName(shown)
+
 	// Detect orphaned resources (on cluster but not in local render)
 	orphans := findOrphans(renderedKeys, diffOpts.InventoryLive)
 	for _, orphan := range orphans {
@@ -494,6 +499,17 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	}
 
 	return result, nil
+}
+
+// withSomethingToName keeps the objects with a field or a line to name.
+func withSomethingToName(all []*LeftAlone) []LeftAlone {
+	var named []LeftAlone
+	for _, left := range all {
+		if len(left.Fields)+len(left.Ignored) > 0 {
+			named = append(named, *left)
+		}
+	}
+	return named
 }
 
 // findOrphans returns resources that exist in inventoryLive but are not present
