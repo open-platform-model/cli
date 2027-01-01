@@ -40,12 +40,15 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	if err != nil {
 		return err
 	}
+	if req.Result, err = withoutFiles(ctx, req); err != nil {
+		return err
+	}
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
 	// The controller applies these objects, so a right to read them is not
 	// asked of this caller.
-	if err := guardDisks(ctx, req, rec, result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
+	if err := guardDisks(ctx, req, rec, req.Result.Resources, nil, true, !req.Options.AfterCallerWrites); err != nil {
 		return err
 	}
 
@@ -119,6 +122,9 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	if err != nil {
 		return err
 	}
+	if req.Result, err = withoutFiles(ctx, req); err != nil {
+		return err
+	}
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -141,6 +147,20 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		req.Log.Warn(warning)
 	}
 	return nil
+}
+
+// withoutFiles is what the controller applies for the result of req. It warns of
+// what else the files of the instance set.
+func withoutFiles(ctx context.Context, req Request) (*workflowrender.Result, error) {
+	if req.WithoutFiles == nil {
+		return req.Result, nil
+	}
+	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles,
+		"this command cannot say which fields of the files the controller will not apply", req.Log)
+	if dropped != "" {
+		req.Log.Warn(dropped)
+	}
+	return result, err
 }
 
 // resolveThinEditRef runs the checks that must hold before the CLI writes a

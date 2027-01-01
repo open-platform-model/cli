@@ -38,7 +38,9 @@ func NewInstanceDiffCmd(cfg *config.GlobalConfig) *cobra.Command {
 		Short: "Show differences between instance file and cluster",
 		Long: `Show differences between an instance file and live cluster state.
 
-On a controller-owned instance the diff renders as the controller.
+On a controller-owned instance the diff shows what the controller will apply:
+the module and its values. Fields that only the files set beside the values are
+listed below the differences, because the controller will not apply them.
 
 When apply would be refused because an app would start on another disk than the
 one that holds its data, diff prints the differences, then the same refusal, and
@@ -82,6 +84,8 @@ type removalFlags struct {
 	DeleteData bool
 	// RenderDigest is the digest of the whole render, not a flag.
 	RenderDigest string
+	// Dropped names what the controller will not apply, not a flag.
+	Dropped string
 }
 
 // runInstanceDiff executes the instance diff command.
@@ -132,13 +136,26 @@ func runInstanceDiff(instanceFile string, cfg *config.GlobalConfig, rff *cmdutil
 		}
 	}
 
+	// The controller applies what module and values give. What else the files
+	// set is listed apart.
+	var dropped string
+	if !result.SourceLocal && controllerOwned(ctx, k8sClient, result.Instance.Name, result.Instance.Namespace) {
+		withoutFiles := func(ctx context.Context) (*render.Result, error) {
+			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
+		}
+		if result, dropped, err = workflowapply.ControllerBuild(ctx, result, withoutFiles,
+			"the diff shows the files, and the controller may not apply all of it", instanceLog); err != nil {
+			return err
+		}
+	}
+
 	// A finished task the cluster cleaned up is not created again.
 	resources := result.Resources
 	if rec, err := inventory.GetRecord(ctx, k8sClient, result.Instance.Name, result.Instance.Namespace); err == nil {
 		resources, _ = workflowapply.WithoutFinishedTasks(ctx, k8sClient, resources, rec, result.RenderDigest, instanceLog)
 	}
 
-	flags.RenderDigest = result.RenderDigest
+	flags.RenderDigest, flags.Dropped = result.RenderDigest, dropped
 	return executeInstanceDiff(ctx, k8sClient, resources, result.Instance.Name, result.Instance.Namespace, result.Instance.UUID, instanceLog, flags)
 }
 
@@ -192,6 +209,7 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	}
 	if rendersNothing && len(diffOpts.InventoryLive) == 0 {
 		instanceLog.Info("no resources to diff")
+		printDropped(removal.Dropped)
 		return nil
 	}
 
@@ -221,19 +239,24 @@ func executeInstanceDiff(ctx context.Context, k8sClient *kubernetes.Client, reso
 	notes := refusalNotes(ctx, k8sClient, diffResult, identitiesOfRecord(instanceID, rec), byController, diskErr != nil)
 	warnPartial(diffResult, instanceLog)
 
-	return reportDiff(diffResult, fates, notes, diskErr, instanceLog)
+	return reportDiff(diffResult, fates, notes, removal.Dropped, diskErr, instanceLog)
 }
 
 // reportDiff prints the differences, then every resource that could not be
 // read or compared, and returns the command's error: an incomplete diff, else
 // what the disk check said.
-func reportDiff(diffResult *kubernetes.DiffResult, fates, notes map[string]string, diskErr error, instanceLog *log.Logger) error {
+func reportDiff(diffResult *kubernetes.DiffResult, fates, notes map[string]string, dropped string, diskErr error, instanceLog *log.Logger) error {
 	switch {
 	case !diffResult.IsEmpty():
 		printDifferences(diffResult, fates, notes)
 	case len(diffResult.Errors) == 0 && diskErr == nil:
-		output.Println("No differences found")
+		if dropped == "" {
+			output.Println("No differences found")
+		} else {
+			output.Println("No other differences found")
+		}
 	}
+	printDropped(dropped)
 	if len(diffResult.Errors) == 0 {
 		return diskFailure(diskErr)
 	}
@@ -250,6 +273,13 @@ func reportDiff(diffResult *kubernetes.DiffResult, fates, notes map[string]strin
 	instanceLog.Error(incomplete.Error())
 	output.Details("Fix the cause (for example missing RBAC) and run the diff again.")
 	return &opmexit.ExitError{Code: failureExitCode(failures), Err: incomplete, Printed: true}
+}
+
+// printDropped prints what the controller will not apply.
+func printDropped(dropped string) {
+	if dropped != "" {
+		output.Println(strings.ToUpper(dropped[:1]) + dropped[1:])
+	}
 }
 
 // diskFailure is the exit of a diff whose disk check refused or failed: the

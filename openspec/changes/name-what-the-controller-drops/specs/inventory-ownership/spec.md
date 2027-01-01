@@ -29,6 +29,11 @@ Before `opm instance apply` writes the spec of an instance of the controller, an
 - **WHEN** the files set the module and the values only
 - **THEN** the output is as without this requirement
 
+#### Scenario: Another platform than that of the cluster
+
+- **WHEN** the build of the files used `--platform`, or the catalogs that the files pin because the Platform cannot be read
+- **THEN** the second build uses the same platform, and nothing that comes from it is named
+
 #### Scenario: Dry run
 
 - **WHEN** `--dry-run` is given
@@ -47,11 +52,6 @@ When the build without the files fails, `opm instance apply` SHALL warn that it 
 
 - **WHEN** the build without the files fails
 - **THEN** the command warns, writes module and values, and its exit code follows the controller
-
-#### Scenario: The Platform cannot be read
-
-- **WHEN** the files set such a field, and the build could not use the Platform of the cluster
-- **THEN** the warning also says that the catalogs of the controller may be others
 
 #### Scenario: Interrupt
 

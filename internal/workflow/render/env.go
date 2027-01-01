@@ -83,19 +83,24 @@ func resolvePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.Globa
 	}
 	sel.ConfigPath = cfg.ConfigPath
 	sel.Registry = cfg.Registry
-	dir, res, err := platform.Resolve(ctx, sel)
+	_, res, err := platform.Resolve(ctx, sel)
 	if err != nil {
 		return nil, platformResolveError(ctx, cfg, sel, err)
 	}
-	skew, skewNote := skewPolicyFor(res, cfg)
+	_, skewNote := skewPolicyFor(res, cfg)
 	output.Info(res.Describe() + skewNote)
+	return acquirePlatformEnv(ctx, k, cfg, res)
+}
 
-	p, err := k.AcquirePlatformFromDir(ctx, dir)
+// acquirePlatformEnv acquires the platform that res found.
+func acquirePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.GlobalConfig, res platform.Resolution) (*renderEnv, error) {
+	skew, _ := skewPolicyFor(res, cfg)
+	p, err := k.AcquirePlatformFromDir(ctx, res.Dir)
 	if err != nil {
-		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(dir)...); failed != nil {
+		if failed := cmdutil.FetchFailure(ctx, cfg, err, cmdutil.Dependencies(res.Dir)...); failed != nil {
 			return nil, failed
 		}
-		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: findings.Wrap(fmt.Sprintf("building platform module %s (source %s)", dir, res.Source), err)}
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: findings.Wrap(fmt.Sprintf("building platform module %s (source %s)", res.Dir, res.Source), err)}
 	}
 
 	return &renderEnv{kernel: k, platform: p, resolution: res, skew: skew}, nil
