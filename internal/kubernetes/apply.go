@@ -97,6 +97,9 @@ type ApplyResult struct {
 	// Objects are the objects applied without error, in apply order: what a
 	// caller records when the apply did not finish.
 	Objects []*unstructured.Unstructured
+
+	// New are the Objects that were not there before.
+	New []*unstructured.Unstructured
 }
 
 // OnlyUnanswered reports that every error is a dry run without an answer:
@@ -295,6 +298,7 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		switch status {
 		case output.StatusCreated:
 			result.Created++
+			result.New = append(result.New, res)
 		case output.StatusConfigured:
 			result.Configured++
 		case output.StatusUnchanged:
@@ -352,6 +356,7 @@ func (r *ApplyResult) addStoredTask(ctx context.Context, client *Client, obj *un
 	if err == nil && live.GetLabels()[opmlabels.ModuleInstanceUUID] == obj.GetLabels()[opmlabels.ModuleInstanceUUID] {
 		r.Created++
 		r.Objects = append(r.Objects, obj)
+		r.New = append(r.New, obj)
 	}
 }
 

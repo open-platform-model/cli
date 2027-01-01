@@ -2,7 +2,7 @@
 
 ### Requirement: An apply never takes a move back
 
-When an instance got another owner since an apply read it, the apply SHALL write neither the spec nor the status of the `ModuleInstance`, SHALL say who looks after the instance now, and SHALL exit 1. This SHALL hold for a move in either direction, for every write of the record, and also when the owner changes between the read and the write. A `ModuleInstance` without `spec.owner` SHALL count as one of the controller.
+When an instance got another owner since an apply read it, the apply SHALL write neither the spec nor the status of the `ModuleInstance`, SHALL say who looks after the instance now, and SHALL exit 1. This SHALL hold for a move in either direction, for every write of the record, and also when the owner changes between the read and the write. No other requirement to write the record SHALL apply then. A `ModuleInstance` without `spec.owner` SHALL count as one of the controller.
 
 #### Scenario: The move comes while the objects are applied
 
@@ -38,6 +38,11 @@ When an instance got another owner since an apply read it, the apply SHALL write
 
 - **WHEN** the read of the `ModuleInstance` before the record write fails
 - **THEN** the record is not written, and the command fails as it does when the record write fails
+
+#### Scenario: The owner cannot be read before the prune
+
+- **WHEN** the read of the `ModuleInstance` before the prune fails
+- **THEN** nothing is pruned, and the command exits with an error
 
 ### Requirement: An apply looks at the owner before it changes or deletes an object
 

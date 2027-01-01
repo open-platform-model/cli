@@ -67,7 +67,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		SourceLocal: false,
 	})
 	if err != nil {
-		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
+		return editError(err)
 	}
 	output.Debug("thin-editor spec written", "generation", generation)
 
@@ -86,6 +86,11 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err}
 	}
 
+	if !outcome.Reconciled() && outcome.Record != nil && inventory.ResolveOwnership(outcome.Record) == inventory.ModeCLIExecutor {
+		moved := &inventory.OwnerChangedError{Now: outcome.Record}
+		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
+			"%w: %s, after it wrote the spec and before the controller applied it\n%s", moved, whileItRan, again(moved.Now))}
+	}
 	if !outcome.Reconciled() {
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
 			"the controller did not reconcile the updated spec: %s\nThe spec change is written — the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s",
