@@ -150,17 +150,26 @@ func TestHistory_Structured(t *testing.T) {
 	}
 }
 
-// Somebody wrote the record after the newest revision, so none of them runs.
+// Nobody can tell then what runs: the objects can be of both versions.
 func TestHistory_NoneRunsWhenTheRecordHoldsAnotherVersion(t *testing.T) {
-	c := newVersionsCluster(t)
-	c.remembers(object{"port": 80}, object{"port": 8080})
-	c.somebody("spec", object{"values": object{"port": int64(9999)}})
+	for name, prepare := range map[string]func(c *versionsCluster){
+		"an apply that did not finish": func(c *versionsCluster) { c.earlierReleaseRefused(object{"port": 9999}) },
+		"the controller has not applied it yet": func(c *versionsCluster) {
+			c.somebody("spec", object{"owner": inventory.OwnerController, "values": object{"port": int64(9999)}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newVersionsCluster(t)
+			c.remembers(object{"port": 80}, object{"port": 8080})
+			prepare(c)
 
-	code, printed, said := c.history()
+			code, printed, said := c.history()
 
-	require.Equal(t, 0, code, said)
-	assert.Contains(t, lineOf(t, printed, "2"), "port")
-	assert.NotContains(t, printed, "runs now")
+			require.Equal(t, 0, code, said)
+			assert.Contains(t, lineOf(t, printed, "2"), "port")
+			assert.NotContains(t, printed, "runs now")
+		})
+	}
 }
 
 func TestHistory_NothingRememberedYet(t *testing.T) {

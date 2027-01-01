@@ -81,3 +81,16 @@ func TestRollback_InterruptedWhileItWaits(t *testing.T) {
 	delete(c.down, shopDeployment)
 	c.assertFinishedByTheSameCommand(said)
 }
+
+func TestRollback_InterruptedWithoutANumber(t *testing.T) {
+	c := newVersionsCluster(t)
+	c.remembers(web(1), web(2), web(3))
+	c.neverHealthy(3)
+	c.interruptAt(shopService, interrupts(t, syscall.SIGINT))
+
+	code, said := c.rollback()
+
+	assert.Equal(t, opmexit.ExitGeneralError, code, said)
+	assert.Contains(t, said, "interrupted")
+	c.assertFinishedWithoutANumber()
+}
