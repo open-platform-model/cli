@@ -146,6 +146,7 @@ func TestDescribeWrongMark_InTheModule(t *testing.T) {
 		"a controller that knows marks": {KeepSupport{Known: true, Knows: true, Version: "1.7.0"}, "Secret", "The mark set by hand stays"},
 		"a task":                        {KeepSupport{Known: true, Knows: true}, "Job", "The mark set by hand stays, unless the Job is replaced"},
 		"an unknown controller":         {KeepSupport{}, "Secret", older},
+		"a task of an unknown one":      {KeepSupport{}, "Job", older + ". A Job that is replaced has this value"},
 		"a version not asked for":       {KeepSupport{Known: true, Knows: true, Unread: true}, "Secret", older},
 	} {
 		t.Run(name, func(t *testing.T) {
