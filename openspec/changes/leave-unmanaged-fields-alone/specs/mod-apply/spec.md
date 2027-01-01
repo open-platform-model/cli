@@ -77,7 +77,7 @@ An apply and its dry run SHALL print one line for each field that was left alone
 
 ### Requirement: A line that fits another object of the component gives no warning
 
-A module sets the annotation on a component, and each object of the component gets it. An apply and its dry run SHALL NOT warn about a line that an object has from the module when another object of the same component, by the label `component.opmodel.dev/name`, has the field. An object that does not exist yet, or that could not be read, SHALL count as one that has it. A line that only the object in the cluster holds, and a line that no object of the component has, SHALL give the warning.
+An apply and its dry run SHALL NOT warn about a line that an object has from the module, which sets the annotation on a whole component, when another object of the same component, by the label `component.opmodel.dev/name`, has the line and the field. An object that does not exist yet, or could not be read, counts as one that has it. A line that only the object in the cluster holds, and a line that no object of the component has, SHALL give the warning.
 
 #### Scenario: A Service beside a Deployment
 

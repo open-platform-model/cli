@@ -63,6 +63,38 @@ type ApplyOptions struct {
 	// onLeftAlone gets what the apply of the object leaves alone, accepted or
 	// not. Nil prints that of an accepted one.
 	onLeftAlone func(LeftAlone)
+
+	// judged is what Apply leaves alone on each of its objects.
+	judged *applyJudged
+}
+
+// applyJudged holds what an apply leaves alone on each object, from the start
+// for all of them, and which of them were accepted.
+type applyJudged struct {
+	all      map[*unstructured.Unstructured]*LeftAlone
+	accepted []*LeftAlone
+}
+
+func newApplyJudged(objs []*unstructured.Unstructured) *applyJudged {
+	j := &applyJudged{all: make(map[*unstructured.Unstructured]*LeftAlone, len(objs))}
+	for _, obj := range objs {
+		_, left := leaveUnmanaged(obj, nil)
+		j.all[obj] = &left
+	}
+	return j
+}
+
+// warn prints the warnings about the accepted objects. It runs after the last
+// one, because only then it is known which lines another object can follow.
+func (j *applyJudged) warn(to *log.Logger) {
+	all := make([]judgedObject, 0, len(j.all))
+	for obj, left := range j.all {
+		all = append(all, judgedObject{rendered: obj, left: left})
+	}
+	dropComponentLines(all)
+	for _, left := range j.accepted {
+		left.printWarnings(to)
+	}
 }
 
 // defaultEstablishTimeout bounds the CustomResourceDefinition wait when the
@@ -186,6 +218,8 @@ func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstru
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
 	SortObjects(sorted, object.Ascending)
 	definitions, rest := splitClusterDefinitions(sorted)
+	opts.judged = newApplyJudged(sorted)
+	defer opts.judged.warn(instanceLog)
 
 	applied, err := applyStage(ctx, client, definitions, opts, dryRunSkips{}, result, instanceLog)
 	if err != nil {
@@ -283,8 +317,8 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 			}
 		}
 
-		var left LeftAlone
-		opts.onLeftAlone = func(l LeftAlone) { left = l }
+		left := opts.judged.all[res]
+		opts.onLeftAlone = func(l LeftAlone) { *left = l }
 
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
@@ -306,14 +340,15 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 				Name:      name,
 				Namespace: ns,
 				HeldBy:    heldBy,
-				LeftAlone: &left,
+				LeftAlone: left,
 				Object:    res,
 				Err:       err,
 			})
 			continue
 		}
 
-		left.Print(instanceLog)
+		left.printLines(instanceLog)
+		opts.judged.accepted = append(opts.judged.accepted, left)
 
 		result.Applied++
 		switch status {
@@ -611,7 +646,8 @@ type applyTurn struct {
 // prepareApply reads the object, does what has to come before its apply, and
 // says what to send. An error means that the object must not be applied.
 func prepareApply(ctx context.Context, client *Client, resources dynamic.ResourceInterface, obj *unstructured.Unstructured, opts ApplyOptions) (applyTurn, error) {
-	turn := applyTurn{send: obj}
+	turn := applyTurn{}
+	turn.send, turn.left = leaveUnmanaged(obj, nil)
 	live, err := readForApply(ctx, resources, obj.GetName(), opts.rereads)
 	// An object that was removed for its replacement is made anew, whatever
 	// the read says.
