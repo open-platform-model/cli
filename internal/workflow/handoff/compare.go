@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/open-platform-model/library/opm/k8s/disks"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	"github.com/open-platform-model/library/opm/k8s/ownership"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -33,8 +34,10 @@ type comparison struct {
 	// fromFiles are the fields that only the files of the instance set, by
 	// object.
 	fromFiles map[objectKey][]render.Field
+	// marked says that one of them keeps its object from being deleted.
+	marked bool
 	// Lines of the output, each about one object or one field.
-	files, differences, rejected, unread, denied, unjudged []string
+	files, differences, stays, rejected, unread, denied, unjudged []string
 }
 
 // compare checks the running app against result. registers are the providers
@@ -48,7 +51,7 @@ func (c *checks) compare(ctx context.Context, result *render.Result) (registers 
 	resources, _ = apply.WithoutFinishedTasks(ctx, c.req.Client, resources, rec, result.RenderDigest, log.New(io.Discard))
 	d := &comparison{checks: c}
 	built := d.readable(resources)
-	compared := kubernetes.CompareApply(ctx, c.req.Client, built)
+	compared := kubernetes.CompareApply(ctx, c.req.Client, built, c.marks.Known && !c.marks.Knows)
 	compared = slices.DeleteFunc(compared, func(o kubernetes.Comparison) bool {
 		// The controller leaves a task alone that did not change.
 		return o.Live != nil && apply.TaskUnchanged(rec, o.Rendered, result.RenderDigest)
@@ -62,7 +65,11 @@ func (c *checks) compare(ctx context.Context, result *render.Result) (registers 
 		d.object(ctx, &compared[i])
 	}
 	for _, live := range besides {
-		if d.fromFiles[keyOfObject(live)] == nil && controllerDeletes(rec, live) {
+		switch {
+		case d.fromFiles[keyOfObject(live)] != nil || !controllerDeletes(rec, live):
+		case c.marks.Knows && ownership.MarkedKeep(live.GetAnnotations()):
+			d.stays = append(d.stays, d.named(live))
+		default:
 			c.deletes = append(c.deletes, live)
 			d.differences = append(d.differences, d.named(live)+"  the controller would delete it")
 		}
@@ -161,6 +168,7 @@ func (d *comparison) findFileFields(result *render.Result, compared []kubernetes
 		return
 	}
 	var running []*unstructured.Unstructured
+	byHand := map[objectKey]bool{}
 	stored := map[objectKey]*kubernetes.Comparison{}
 	for i := range compared {
 		if live := compared[i].Live; live != nil {
@@ -173,14 +181,21 @@ func (d *comparison) findFileFields(result *render.Result, compared []kubernetes
 			running = append(running, live)
 		}
 	}
+	for _, live := range running {
+		byHand[keyOfObject(live)] = kubernetes.MarkedByHand(live)
+	}
 	for _, field := range render.FileOnlyFieldsOf(running, result) {
 		key := objectKey{field.Group, field.Kind, field.Namespace, field.Name}
+		if field.Keeps() && byHand[key] {
+			continue // the mark stays without the files
+		}
 		if c := stored[key]; c != nil && c.Stores(field.Path) {
 			continue
 		}
 		d.fromFiles[key] = append(d.fromFiles[key], field)
 		line := field.In(d.req.Record.Namespace)
 		if field.Keeps() {
+			d.marked = true
 			d.files = slices.Insert(d.files, 0, line)
 			continue
 		}
@@ -268,9 +283,16 @@ func (d *comparison) report() {
 	if len(d.unjudged) > 0 {
 		d.warn("the cluster does not say what it would store, so only the fields that the module sets were compared", d.unjudged...)
 	}
+	if len(d.stays) > 0 {
+		d.warn("the module no longer has these objects. They stay, because they are marked with "+opmlabels.AnnotationKeep+", and nobody tracks them after the move", d.stays...)
+	}
 	if len(d.files) > 0 {
+		advice := "Make each one a setting of the module, or take it out of the files and run 'opm instance apply'."
+		if d.marked {
+			advice += " Then set the mark with kubectl: it stays when the instance moves."
+		}
 		d.refuse("the files of the instance set what the ModuleInstance does not hold, and the controller would drop it", append(d.files,
-			"Make each one a setting of the module, or take it out of the files and run 'opm instance apply'.",
+			advice,
 			"If your files do not have them, the platform changed since the last apply: run 'opm instance apply' first")...)
 	}
 	switch {

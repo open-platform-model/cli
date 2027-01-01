@@ -82,6 +82,14 @@ func stillNamingCLI(ctx context.Context, client *kubernetes.Client, entries []k8
 	return slices.DeleteFunc(slices.Clone(entries), func(e k8sinventory.Entry) bool { return !naming[keyOf(e)] })
 }
 
+// trackedBy are those of entries that rec tracks. The controller writes nothing
+// to an object that the module no longer has, and takes it off its list.
+func trackedBy(rec *inventory.Record, entries []k8sinventory.Entry) []k8sinventory.Entry {
+	return slices.DeleteFunc(slices.Clone(entries), func(e k8sinventory.Entry) bool {
+		return !slices.ContainsFunc(rec.Inventory.Entries, func(tracked k8sinventory.Entry) bool { return keyOf(tracked) == keyOf(e) })
+	})
+}
+
 // Changes counts what happened to the objects of an instance.
 type Changes struct {
 	// Objects is how many the instance has.

@@ -62,6 +62,8 @@ Set the mark in the module, or on the object in the cluster:
 kubectl annotate clusters.postgresql.cnpg.io guestbook-db -n club opmodel.dev/keep=true
 ```
 
+When the controller applies the instance, do not set the mark in the files of the instance beside the values. The controller does not see it there, and `opm instance apply` stops before it changes anything.
+
 A mark that you set by hand stays when you apply the instance again, also when the module sets the annotation to `false` or to another value. Then `kubectl annotate` needs `--overwrite`, because the object carries a value already. Only you take such a mark off again: remove the annotation, or set it to `false`. A mark that the module set goes when a new version of the module sets `false` or leaves the annotation out.
 
 One case differs. When the module already marks the object `true` and you set `true` too, `kubectl` changes nothing, and Kubernetes does not record that you want the mark. A later version that says `false`, or no longer sets the mark, then takes it off. To hold the mark yourself, take it off and set it again.

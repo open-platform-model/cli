@@ -37,15 +37,15 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	marks := namespaceMarksOf(ctx, req, false)
 	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
-	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
-	if req.Result, err = withoutFiles(ctx, req); err != nil {
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
 		return err
 	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -124,15 +124,15 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	marks := namespaceMarksOf(ctx, req, false)
 	rec.JudgePrune(ctx, req.K8sClient, marks)
 	warnThinEditorFlags(req, name)
-	warnModuleMarks(ctx, req, rec)
 
 	modulePath, moduleVersion, err := resolveThinEditRef(req, name, namespace)
 	if err != nil {
 		return err
 	}
-	if req.Result, err = withoutFiles(ctx, req); err != nil {
+	if req.Result, err = withoutFiles(ctx, req, rec); err != nil {
 		return err
 	}
+	warnModuleMarks(ctx, req, rec)
 	if err := guardThinEdit(req, rec); err != nil {
 		return err
 	}
@@ -160,17 +160,27 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 }
 
 // withoutFiles is what the controller applies for the result of req. It warns of
-// what else the files of the instance set.
-func withoutFiles(ctx context.Context, req Request) (*workflowrender.Result, error) {
+// what else the files of the instance set, and refuses a mark that the
+// controller would not see.
+func withoutFiles(ctx context.Context, req Request, rec *inventory.Record) (*workflowrender.Result, error) {
 	if req.WithoutFiles == nil {
 		return req.Result, nil
 	}
-	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles,
-		"this command cannot say which fields of the files the controller will not apply", req.Log)
-	if dropped != "" {
-		req.Log.Warn(dropped)
+	result, dropped, err := ControllerBuild(ctx, req.Result, req.WithoutFiles)
+	if err != nil {
+		return nil, err
 	}
-	return result, err
+	built := req
+	built.Result = result
+	if err := dropped.refuseMarks(ctx, built, rec); err != nil {
+		return nil, err
+	}
+	for _, warning := range []string{dropped.Text, dropped.Warning("this command cannot say which fields of the files the controller will not apply")} {
+		if warning != "" {
+			req.Log.Warn(warning)
+		}
+	}
+	return result, nil
 }
 
 // resolveThinEditRef runs the checks that must hold before the CLI writes a
