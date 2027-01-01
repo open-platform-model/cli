@@ -42,7 +42,7 @@ The wait also ends early, with exit code 1, when it can no longer tell how your 
 
 - Somebody applies another version, or deletes the instance, while the command waits.
 - Somebody deletes an object of an instance that `opm` manages.
-- The controller reports that it could not apply the version, or that the instance is suspended. The message says what suspends it.
+- The controller reports that it could not apply the version, or that the instance is suspended, also when somebody suspends its namespace while the command waits. The message says what suspends it. It also has the command that lets the controller go on, unless you may not read the namespace.
 
 A slow or unsteady start does not end the wait. A container that crashes, or an image that cannot be pulled, counts as not ready yet, because both can still come right. So choose a `--timeout` that is long enough for a slow start and short enough for your script.
 
