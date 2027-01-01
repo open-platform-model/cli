@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
 
 // Inventory is the status.inventory block the CLI records on a
@@ -84,6 +85,10 @@ type Record struct {
 	// PruneOutdated says that the namespace no longer has the annotation that
 	// PruneReport was made from. ComparePrune sets it.
 	PruneOutdated bool
+
+	// pruneMark is opmodel.dev/prune as the namespace has it now, nil when it
+	// was not read. ComparePrune sets it.
+	pruneMark *opmlabels.NamespaceMark
 
 	// DataPolicy is the CR's spec.dataPolicy as it is written, empty when the
 	// field is absent. The controller reads it to decide whether a prune or a

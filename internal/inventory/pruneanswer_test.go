@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -111,4 +112,46 @@ func TestPruneReason_NamesAWrongValueAsOne(t *testing.T) {
 	r := &Record{Namespace: "shop", PruneReport: &PruneReport{From: PruneFromNamespace, Message: "wrong"}}
 	assert.Contains(t, r.PruneReason(), "has a value that is not allowed")
 	assert.NotContains(t, r.PruneReason(), `"false"`)
+}
+
+// The annotation that the namespace has now counts before the controller has
+// reported it, in the order of the controller.
+func TestComparePrune_TheAnnotationOfNowDecides(t *testing.T) {
+	yes := opmlabels.NamespaceMark{Set: true, Value: true, Written: "true"}
+	no := opmlabels.NamespaceMark{Set: true, Written: "false"}
+	wrong := opmlabels.NamespaceMark{Set: true, Invalid: true, Written: "ture"}
+	tests := []struct {
+		name      string
+		spec      any
+		status    any
+		observed  int64
+		mark      opmlabels.NamespaceMark
+		want      bool
+		unsettled bool
+		reason    string
+	}{
+		{"yes, set a moment ago", nil, pruneStatus(false, "Default"), 2, yes, true, true, `opmodel.dev/prune on the namespace shop is "true"`},
+		{"no, set a moment ago", true, pruneStatus(true, "Spec"), 2, no, false, true, `opmodel.dev/prune on the namespace shop is "false"`},
+		{"a wrong value, set a moment ago", true, pruneStatus(true, "Spec"), 2, wrong, false, true, "has a value that is not allowed"},
+		{"no, and spec.prune set a moment ago", true, pruneStatus(false, "Default"), 1, no, false, true, "opmodel.dev/prune"},
+		{"corrected from no to yes", nil, pruneStatus(false, "Namespace"), 2, yes, true, true, `is "true"`},
+		{"taken off, spec.prune true", true, pruneStatus(false, "Namespace"), 2, opmlabels.NamespaceMark{}, true, true, "spec.prune is set"},
+		{"taken off, the default is not known", nil, pruneStatus(false, "Namespace"), 2, opmlabels.NamespaceMark{}, true, true, "has not looked"},
+		{"spec.prune false", false, pruneStatus(false, "Spec"), 2, yes, false, false, "spec.prune is false"},
+		{"as reported", nil, pruneStatus(true, "Namespace"), 2, yes, true, false, `is "true"`},
+		{"none, and the default decided", nil, pruneStatus(true, "Default"), 1, opmlabels.NamespaceMark{}, true, true, "by default"},
+		{"an older controller", nil, nil, 2, yes, false, false, "spec.prune is not set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, err := GetRecord(context.Background(), newDynamicClient(decidedInstance(tt.spec, tt.status, 2, tt.observed)), "web", "shop")
+			require.NoError(t, err)
+
+			rec.ComparePrune(NamespaceMarks{Namespace: "shop", Prune: tt.mark})
+
+			assert.Equal(t, tt.want, rec.Prune)
+			assert.Equal(t, tt.unsettled, rec.PruneUnsettled())
+			assert.Contains(t, rec.PruneReason(), tt.reason)
+		})
+	}
 }

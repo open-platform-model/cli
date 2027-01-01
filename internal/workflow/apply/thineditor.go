@@ -34,6 +34,8 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — editing its spec and waiting for the controller",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
+	marks := namespaceMarksOf(ctx, req, false)
+	rec.ComparePrune(marks)
 	warnThinEditorFlags(req, name)
 	warnModuleMarks(ctx, req, rec)
 
@@ -50,7 +52,7 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return err
 	}
 
-	warnControllerSuspended(ctx, req, rec)
+	warnControllerSuspended(req, rec, marks)
 
 	// The edit carries the instance's CURRENT owner, not an empty one. Under
 	// server-side apply this manager's document is its complete declared
@@ -111,6 +113,8 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	req.Log.Info("instance is controller-managed — previewing the spec edit",
 		"owner", inventory.DisplayOwner(rec.Owner))
 
+	marks := namespaceMarksOf(ctx, req, false)
+	rec.ComparePrune(marks)
 	warnThinEditorFlags(req, name)
 	warnModuleMarks(ctx, req, rec)
 
@@ -127,7 +131,7 @@ func previewThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		return err
 	}
 
-	warnControllerSuspended(ctx, req, rec)
+	warnControllerSuspended(req, rec, marks)
 
 	output.Println(output.FormatCheckmark(fmt.Sprintf(
 		"Dry run: would set spec.module to %s@%s and update spec.values, then wait for the controller to reconcile.\n"+

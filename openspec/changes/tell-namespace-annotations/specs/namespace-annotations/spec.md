@@ -65,7 +65,12 @@ Before `opm instance delete` deletes a controller-owned instance whose resources
 - **THEN** the instance SHALL stay, and the command SHALL exit with code 2
 
 ### Requirement: Diff and apply take the answer the controller will reach
-While the controller has not looked at the last change, `opm instance diff` and an apply SHALL take the answer that it will most likely reach: no while the annotation says no, else yes when `spec.prune` is true, else the reported value, and yes when what decided it is gone.
+While the controller has not looked at the last change, `opm instance diff` and an apply SHALL take the answer that it will most likely reach: no while the annotation says no, else yes when `spec.prune` is true or the annotation says yes, else the reported value, and yes when what decided it is gone. When the Namespace can be read, the annotation that it has now SHALL count, also when the controller has not reported it.
+
+#### Scenario: No-prune right after the annotation was set
+- **GIVEN** `status.prune.value: false` with `from: Default`, and a namespace with `opmodel.dev/prune: "true"`
+- **WHEN** `opm instance apply` runs with `--no-prune`
+- **THEN** it SHALL refuse with exit code 2 and name `opmodel.dev/prune`
 
 #### Scenario: No-prune right after spec.prune was set
 - **GIVEN** `status.prune.value: false` with `from: Default`, and a `spec.prune: true` that the controller has not observed

@@ -25,9 +25,9 @@ type PruneReport struct {
 }
 
 // ComparePrune holds the report against the annotations that the namespace has
-// now. The controller reports a changed annotation a moment later, and the
-// generation of the instance does not show it. Marks that could not be read
-// change nothing.
+// now, and decides Prune anew. The controller reports a changed annotation a
+// moment later, and the generation of the instance does not show it. Marks
+// that could not be read change nothing.
 func (r *Record) ComparePrune(marks NamespaceMarks) {
 	if r.PruneReport == nil || marks.Namespace == "" {
 		return
@@ -38,6 +38,8 @@ func (r *Record) ComparePrune(marks NamespaceMarks) {
 	default:
 		r.PruneOutdated = r.PruneReport.Value != marks.Prune.Value
 	}
+	r.pruneMark = &marks.Prune
+	r.Prune, _ = r.decidePrune()
 }
 
 // PruneUnsettled reports that the controller has not looked at the last change
@@ -79,7 +81,11 @@ func (r *Record) PruneReason() string {
 	switch r.PruneDecidedBy() {
 	case PruneFromNamespace:
 		subject := fmt.Sprintf("the annotation %s on the namespace %s", opmlabels.AnnotationPrune, r.Namespace)
-		if r.PruneReport.Message != "" {
+		wrong := r.PruneReport.Message != ""
+		if r.pruneMark != nil && r.PruneUnsettled() {
+			wrong = r.pruneMark.Invalid
+		}
+		if wrong {
 			return subject + " has a value that is not allowed"
 		}
 		return fmt.Sprintf("%s is %q", subject, fmt.Sprint(r.Prune))
@@ -116,12 +122,34 @@ func (r *Record) decidePrune() (value bool, by string) {
 		return false, PruneFromSpec
 	case report == nil:
 		return specDeletes, PruneFromSpec
-	case !r.PruneUnsettled(), report.From == PruneFromNamespace && !report.Value:
+	case !r.PruneUnsettled():
 		return report.Value, report.From
+	case r.pruneMark != nil:
+		return r.decideByMark(specDeletes)
+	case report.From == PruneFromNamespace && !report.Value:
+		return false, PruneFromNamespace
 	case specDeletes:
 		return true, PruneFromSpec
 	case report.From == PruneFromNamespace, report.From == PruneFromDefault:
 		return report.Value, report.From
+	default:
+		return true, ""
+	}
+}
+
+// decideByMark is decidePrune for a report that is out of date, when the
+// annotation that the namespace has now is known. It follows the order of the
+// controller. The default is known only when it decided the last report.
+func (r *Record) decideByMark(specDeletes bool) (value bool, by string) {
+	switch {
+	case r.pruneMark.Set && !r.pruneMark.Value:
+		return false, PruneFromNamespace
+	case specDeletes:
+		return true, PruneFromSpec
+	case r.pruneMark.Set:
+		return true, PruneFromNamespace
+	case r.PruneReport.From == PruneFromDefault:
+		return r.PruneReport.Value, PruneFromDefault
 	default:
 		return true, ""
 	}

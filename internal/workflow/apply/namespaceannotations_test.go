@@ -391,16 +391,20 @@ func statusPrune(value bool, from string) map[string]any {
 // --no-prune is refused when the controller prunes, whatever decided that, and
 // the refusal names it. Nothing is written.
 func TestThinEditor_NoPruneFollowsWhatTheControllerReports(t *testing.T) {
+	deletes := map[string]string{opmlabels.AnnotationPrune: "true"}
+	annotation := regexp.QuoteMeta(opmlabels.AnnotationPrune) + `[^\n]{0,90}\bshop\b|\bshop\b[^\n]{0,90}` + regexp.QuoteMeta(opmlabels.AnnotationPrune)
 	for name, tt := range map[string]struct {
-		prune map[string]any
-		names string
+		prune       map[string]any
+		annotations map[string]string
+		names       string
 	}{
-		"the annotation deletes": {statusPrune(true, "Namespace"), regexp.QuoteMeta(opmlabels.AnnotationPrune) + `[^\n]{0,90}\bshop\b|\bshop\b[^\n]{0,90}` + regexp.QuoteMeta(opmlabels.AnnotationPrune)},
-		"the default deletes":    {statusPrune(true, "Default"), `(?i)default`},
+		"the annotation deletes":                   {statusPrune(true, "Namespace"), deletes, annotation},
+		"the annotation deletes, not reported yet": {statusPrune(false, "Default"), deletes, annotation},
+		"the default deletes":                      {statusPrune(true, "Default"), nil, `(?i)default`},
 	} {
 		for _, dryRun := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, dry run %t", name, dryRun), func(t *testing.T) {
-				c := controllerShop(t, nil, tt.prune, "ReconciliationSucceeded", nil)
+				c := controllerShop(t, nil, tt.prune, "ReconciliationSucceeded", tt.annotations)
 				_, err := c.apply(Options{NoPrune: true, DryRun: dryRun}, "keep")
 				requireExitCode(t, err, opmexit.ExitValidationError)
 				assert.Contains(t, err.Error(), "--no-prune")
@@ -465,6 +469,27 @@ func TestThinEditor_AnOlderControllerFollowsSpecPruneAlone(t *testing.T) {
 	assert.NotContains(t, log, opmlabels.AnnotationPrune)
 
 	c = controllerShop(t, nil, nil, "ReconciliationSucceeded", map[string]string{opmlabels.AnnotationPrune: "true"})
+	log, err = c.apply(Options{DryRun: true, NoPrune: true}, "keep")
+	require.NoError(t, err, log)
+	assert.Contains(t, log, "the controller would keep 1 resource(s)")
+}
+
+// The annotation that the namespace has now counts for an apply, also before
+// the controller has reported it. It is read once.
+func TestThinEditor_FollowsAnAnnotationThatIsNotReportedYet(t *testing.T) {
+	c := controllerShop(t, nil, statusPrune(false, "Default"), "ReconciliationSucceeded", map[string]string{opmlabels.AnnotationPrune: "true"})
+	log, err := c.apply(Options{DryRun: true}, "keep")
+	require.NoError(t, err, log)
+	assert.NotEmpty(t, logLine(log, "ConfigMap/shop/stale", output.StatusWouldPrune), log)
+	assert.Equal(t, 1, c.namespaceReads(t))
+
+	c = controllerShop(t, nil, statusPrune(false, "Default"), "ReconciliationSucceeded", map[string]string{opmlabels.AnnotationPrune: "true"})
+	_, err = c.apply(Options{Timeout: 5 * time.Second})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--force")
+	assert.Empty(t, c.stored())
+
+	c = controllerShop(t, true, statusPrune(true, "Spec"), "ReconciliationSucceeded", protected())
 	log, err = c.apply(Options{DryRun: true, NoPrune: true}, "keep")
 	require.NoError(t, err, log)
 	assert.Contains(t, log, "the controller would keep 1 resource(s)")
