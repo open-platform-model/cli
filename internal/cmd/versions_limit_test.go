@@ -143,6 +143,26 @@ func TestApply_TheLastApplyBeforeTheUpdateDidNotFinish(t *testing.T) {
 	})
 }
 
+// A value that somebody wrote into the record never ran.
+func TestApply_SomebodyEditedTheRecord(t *testing.T) {
+	for name, prepare := range map[string]func(c *versionsCluster){
+		"without a list": func(c *versionsCluster) { c.earlierRelease(web(1)) },
+		"with one":       func(c *versionsCluster) { c.remembers(web(1)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newVersionsCluster(t)
+			prepare(c)
+			had := len(c.revisions())
+			c.somebody("spec", object{"values": exact(t, web(9))})
+
+			c.applied(false, web(2))
+
+			assert.Len(t, c.revisions(), had+1)
+			assert.Equal(t, exact(t, web(2)), c.entry(had + 1)["values"])
+		})
+	}
+}
+
 // The record holds the new version by the time of the second try.
 func TestApply_TheAnswerToBothVersionsIsLost(t *testing.T) {
 	c := newVersionsCluster(t)

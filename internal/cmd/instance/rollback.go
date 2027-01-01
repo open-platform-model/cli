@@ -36,10 +36,15 @@ func NewInstanceRollbackCmd(cfg *config.GlobalConfig) *cobra.Command {
 	)
 
 	c := &cobra.Command{
-		Use:   "rollback <name> <revision>",
+		Use:   "rollback <name> [revision]",
 		Short: "Bring an earlier version of an instance back with its values",
 		Long: `Bring an earlier version of an instance back: the module, its version and its
-values. 'opm instance history' shows the revisions that there are.
+values. Without a revision it is the last version that was healthy: not the one
+that runs now, and none that somebody went back from. The command names it and
+those that it passes over. 'opm instance history' shows all that there are.
+
+An app can look healthy and still not work, for example when it listens on
+another port than before. Name the revision when you know a better one.
 
 The version is built again from the ModuleInstance and the registry; the files of
 the instance are not needed and not changed. So the next 'opm instance apply' of
@@ -59,21 +64,28 @@ An instance that the controller looks after is refused.
 
 Exit codes: 0 when the app runs in that version and is healthy; 1 for a usage
 error, when the version was applied and is not healthy in time, or when the apply
-failed; 2 when it was refused and nothing changed; 3, 4 and 5 as listed in
+failed; 2 when it was refused and nothing changed, also when no earlier version
+was seen healthy and no revision is named; 3, 4 and 5 as listed in
 'opm --help', and 5 also when there is no such revision.
 
 Examples:
-  # See what would change
-  opm instance rollback shop 2 -n shop --dry-run
+  # See where it would go, and what would change
+  opm instance rollback shop -n shop --dry-run
+
+  # Bring the last healthy version back
+  opm instance rollback shop -n shop
 
   # Bring revision 2 back
   opm instance rollback shop 2 -n shop`,
-		Args: cobra.ExactArgs(2),
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
-			number, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil || number < 1 {
-				return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
-					"%q is no revision: give a number from 1, as 'opm instance history %s' shows it", args[1], args[0])}
+			number := int64(0) // the last healthy version
+			if len(args) > 1 {
+				var err error
+				if number, err = strconv.ParseInt(args[1], 10, 64); err != nil || number < 1 {
+					return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
+						"%q is no revision: give a number from 1, as 'opm instance history %s' shows it", args[1], args[0])}
+				}
 			}
 			return runInstanceRollback(c.Context(), args[0], number, cfg, &kf, namespace, flags)
 		},
@@ -118,6 +130,9 @@ func runInstanceRollback(ctx context.Context, identifier string, number int64, c
 		return err
 	}
 	output.DetailLine(whereTo(way))
+	for _, line := range way.PassedOver() {
+		output.DetailLine("Skipped " + line + ".")
+	}
 	output.DetailLine("The contents of disks do not go back.")
 
 	done, err := rollback.Execute(ctx, rollback.Request{
@@ -151,7 +166,10 @@ func whereTo(way *rollback.Target) string {
 		healthy = "never seen healthy"
 	}
 	head := fmt.Sprintf("Going back from revision %d to %d", way.From.Number, to.Number)
-	if way.From.Number == to.Number {
+	switch way.From.Number {
+	case 0:
+		head = fmt.Sprintf("Going back to revision %d from a version whose apply did not finish", to.Number)
+	case to.Number:
 		head = fmt.Sprintf("Applying revision %d again, the newest one", to.Number)
 	}
 	return fmt.Sprintf("%s: %s, applied %s, %s.", head, to.ModuleVersion, to.AppliedAt.Format("2006-01-02"), healthy)

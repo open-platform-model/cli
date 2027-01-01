@@ -31,41 +31,149 @@ var BuildRecord = render.FromRecord
 
 // Target is where a way back goes.
 type Target struct {
-	// From is the revision that runs, and To the one that comes back.
+	// From is the revision that runs, and To the one that comes back. From has
+	// no number when an apply that did not finish left another version, which
+	// no list has.
 	From, To revisions.Revision
+	// Skipped are the revisions that a way back without a number passes over,
+	// the newest first.
+	Skipped []revisions.Revision
 }
 
-// Plan chooses the revision of rec with the number to. It refuses an instance
-// of the controller and a number that the record does not have.
+// Plan chooses the revision of rec with the number to, or the last healthy
+// version when to is 0. It refuses an instance of the controller, a number that
+// the record does not have, and a version without its values.
 func Plan(rec *inventory.Record, to int64) (*Target, error) {
 	if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"the controller looks after instance %q, and this command brings back only what the CLI looks after\nNothing was changed", rec.Name)}
 	}
-	found, err := Find(rec, to)
-	if err != nil {
-		return nil, err
+	all := rec.Versions()
+	if len(all) == 0 {
+		return nil, noList(rec)
 	}
-	return &Target{From: *rec.NewestRevision(), To: *found}, nil
+	way := &Target{From: all[len(all)-1]}
+	halfway := rec.ApplyUnfinished()
+	if halfway && !rec.Holds(way.From) {
+		running, err := rec.RunningVersion()
+		if err != nil {
+			return nil, err
+		}
+		way.From = running
+		all = append(slices.Clone(all), running)
+	}
+	switch {
+	case to != 0:
+		found, err := Find(rec, to)
+		if err != nil {
+			return nil, err
+		}
+		way.To = *found
+	case halfway && way.From.RestoredFrom != 0:
+		// The same command again finishes a way back, and goes no further.
+		way.To = way.From
+	default:
+		var ok bool
+		if way.To, way.Skipped, ok = revisions.LastHealthy(all); !ok {
+			return nil, way.noneHealthy(rec)
+		}
+	}
+	if err := HasValues(rec, &way.To); err != nil {
+		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+			"%w\nApply that version from its files, or name another revision. Nothing was changed", err)}
+	}
+	return way, nil
+}
+
+// PassedOver says in lines which revisions were skipped and why.
+func (t *Target) PassedOver() []string {
+	var lines []string
+	numbers := make([]string, 0, len(t.Skipped))
+	reason := ""
+	say := func() {
+		if len(numbers) > 0 {
+			they := "it was"
+			if len(numbers) > 1 {
+				they = "they were"
+			}
+			lines = append(lines, strings.Join(numbers, ", ")+": "+strings.ReplaceAll(reason, "it was", they))
+		}
+		numbers = numbers[:0]
+	}
+	for i := range t.Skipped {
+		if why := t.why(&t.Skipped[i]); why != reason {
+			say()
+			reason = why
+		}
+		numbers = append(numbers, strconv.FormatInt(t.Skipped[i].Number, 10))
+	}
+	say()
+	return lines
+}
+
+// why is the reason for which a revision is passed over.
+func (t *Target) why(r *revisions.Revision) string {
+	switch {
+	case r.HealthyAt.IsZero():
+		return "it was never seen healthy"
+	case revisions.SameVersion(*r, t.From):
+		return "the same version runs now"
+	default:
+		return "somebody went back from that version"
+	}
+}
+
+// noneHealthy is the refusal of a way back without a number.
+func (t *Target) noneHealthy(rec *inventory.Record) error {
+	refuse := func(format string, args ...any) error {
+		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(format+"\nNothing was changed", args...)}
+	}
+	if len(t.Skipped) == 0 {
+		return refuse("instance %q has no earlier version: only the one that runs is remembered", rec.Name)
+	}
+	return refuse("instance %q has no earlier version to go back to without a number\n  %s\n"+
+		"Look at them with 'opm instance history %s -n %s', and name one: opm instance rollback %s <revision> -n %s",
+		rec.Name, strings.Join(t.PassedOver(), "\n  "), rec.Name, rec.Namespace, rec.Name, rec.Namespace)
+}
+
+// noList is the refusal for an instance without a list.
+func noList(rec *inventory.Record) error {
+	err := fmt.Errorf("no version of instance %q is remembered yet; the next apply adds the first", rec.Name)
+	if rec.RevisionLimit() == 0 {
+		err = fmt.Errorf("no version of instance %q is remembered: %s", rec.Name, TurnedOff)
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: err}
+}
+
+// TurnedOff says why an instance has no list.
+const TurnedOff = "remembering is turned off for it, spec.revisionHistoryLimit of the ModuleInstance is 0"
+
+// HasValues refuses a revision whose values were not kept.
+func HasValues(rec *inventory.Record, r *revisions.Revision) error {
+	if r.Restore != revisions.TooLarge {
+		return nil
+	}
+	return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
+		"revision %d of instance %q has no values: they were too large to keep", r.Number, rec.Name)}
 }
 
 // Find is the revision of rec with a number. Its error names those that there
 // are.
 func Find(rec *inventory.Record, number int64) (*revisions.Revision, error) {
-	if len(rec.Revisions) == 0 {
-		return nil, &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf(
-			"no version of instance %q is remembered yet; the next apply adds the first", rec.Name)}
+	all := rec.Versions()
+	if len(all) == 0 {
+		return nil, noList(rec)
 	}
-	at := slices.IndexFunc(rec.Revisions, func(r revisions.Revision) bool { return r.Number == number })
+	at := slices.IndexFunc(all, func(r revisions.Revision) bool { return r.Number == number })
 	if at < 0 {
-		numbers := make([]string, 0, len(rec.Revisions))
-		for i := range rec.Revisions {
-			numbers = append(numbers, strconv.FormatInt(rec.Revisions[i].Number, 10))
+		numbers := make([]string, 0, len(all))
+		for i := range all {
+			numbers = append(numbers, strconv.FormatInt(all[i].Number, 10))
 		}
 		return nil, &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: fmt.Errorf(
 			"instance %q has no revision %d; it has %s", rec.Name, number, strings.Join(numbers, ", "))}
 	}
-	return &rec.Revisions[at], nil
+	return &all[at], nil
 }
 
 // Request is one way back.
@@ -112,6 +220,7 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 			"revision %d gives no object now, and gave some when it was applied\nNothing was changed", to.Number)}
 	}
 
+	all := req.Record.Versions()
 	var done *Outcome
 	err = apply.Execute(ctx, apply.Request{
 		Result: result, K8sClient: req.Client, Log: req.Log,
@@ -121,7 +230,7 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 			Force: asThen,
 		},
 		Restore: &apply.Restore{
-			To: to.Number, From: req.Target.From.Number, Command: req.command(),
+			To: to.Number, From: all[len(all)-1].Number, Command: req.command(),
 			Done: func(did apply.Outcome) { done = &Outcome{Outcome: did} },
 		},
 	})
@@ -131,7 +240,7 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 	case err == nil && !req.DryRun:
 		// The apply has nothing to do and leaves the record as it is.
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
-			"neither revision %d nor %d has an object\nNothing was changed", req.Target.From.Number, to.Number)}
+			"neither the version that runs nor revision %d has an object\nNothing was changed", to.Number)}
 	}
 	return done, err
 }

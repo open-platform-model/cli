@@ -8,8 +8,8 @@ import (
 
 // Restore is what an apply has to know when it brings an earlier version back.
 type Restore struct {
-	// To is the revision that comes back, and From the newest one when the
-	// command read the record. The apply changes nothing when it is another one
+	// To is the revision that comes back, and From the last one of
+	// Record.Versions when the command read the record. The apply changes nothing when it is another one
 	// by then.
 	To, From int64
 	// Command is what finishes the way back when it was cut short. An apply of

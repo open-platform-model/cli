@@ -45,8 +45,11 @@ seen healthy and what it changed: the module, its version, and the names of the
 settings. It never shows the value of a setting. The line of the version that
 runs now says so.
 
-The ModuleInstance remembers ten revisions. The newest one and the last one
-before it that was healthy always stay. 'opm instance rollback' brings a
+The ModuleInstance remembers ten revisions, or as many as
+spec.revisionHistoryLimit says. With 0 it remembers none, and the next apply
+removes those that there are. The newest one and the last healthy one that an app
+can go back to always stay. Values above 256 KiB in all revisions together are
+not kept. 'opm instance rollback' brings a
 revision back.
 
 --revision shows one revision with the values of its settings, which can hold a
@@ -106,9 +109,14 @@ func runInstanceHistory(ctx context.Context, identifier string, cfg *config.Glob
 		if err != nil {
 			return err
 		}
+		if err := rollback.HasValues(rec, one); err != nil {
+			return err
+		}
 		return printRevision(rec, one, format)
 	}
-	return printHistory(historyOf(rec), format)
+	all := historyOf(rec)
+	all.turnedOff = rec.RevisionLimit() == 0
+	return printHistory(all, format)
 }
 
 // instanceHistory is the list as -o json and -o yaml show it. It holds no value
@@ -118,6 +126,8 @@ type instanceHistory struct {
 	Namespace string        `json:"namespace"`
 	Owner     string        `json:"owner"`
 	Revisions []revisionRow `json:"revisions"`
+
+	turnedOff bool
 }
 
 type revisionRow struct {
@@ -127,10 +137,16 @@ type revisionRow struct {
 	HealthyAt    string        `json:"healthyAt,omitempty"`
 	RenderDigest string        `json:"renderDigest"`
 	RestoredFrom int64         `json:"restoredFrom,omitempty"`
-	// Changed names what is not as in the revision before.
+	// Restore says whether the record alone can build this version again.
+	Restore string `json:"restore,omitempty"`
+	// Changed names what is not as in the revision before. It names no setting
+	// next to a revision without its values.
 	Changed []string `json:"changed"`
 	// Current says that this version runs now.
 	Current bool `json:"current"`
+
+	// unknown: the values of this or of the revision before were not kept.
+	unknown bool
 }
 
 type moduleVersion struct {
@@ -141,7 +157,7 @@ type moduleVersion struct {
 func rowOf(r *revisions.Revision) revisionRow {
 	row := revisionRow{
 		Revision: r.Number, Module: moduleVersion{r.ModulePath, r.ModuleVersion}, AppliedAt: r.AppliedAt.Format(time.RFC3339),
-		RenderDigest: r.RenderDigest, RestoredFrom: r.RestoredFrom, Changed: []string{},
+		RenderDigest: r.RenderDigest, RestoredFrom: r.RestoredFrom, Restore: string(r.Restore), Changed: []string{},
 	}
 	if !r.HealthyAt.IsZero() {
 		row.HealthyAt = r.HealthyAt.Format(time.RFC3339)
@@ -150,16 +166,18 @@ func rowOf(r *revisions.Revision) revisionRow {
 }
 
 func historyOf(rec *inventory.Record) instanceHistory {
+	versions := rec.Versions()
 	all := instanceHistory{
-		Name: rec.Name, Namespace: rec.Namespace, Owner: inventory.DisplayOwner(rec.Owner), Revisions: make([]revisionRow, 0, len(rec.Revisions)),
+		Name: rec.Name, Namespace: rec.Namespace, Owner: inventory.DisplayOwner(rec.Owner), Revisions: make([]revisionRow, 0, len(versions)),
 	}
-	for i := range rec.Revisions {
-		row := rowOf(&rec.Revisions[i])
+	for i := range versions {
+		row := rowOf(&versions[i])
 		if i > 0 {
-			row.Changed = append(row.Changed, changedNames(&rec.Revisions[i-1], &rec.Revisions[i])...)
+			row.Changed = append(row.Changed, changedNames(&versions[i-1], &versions[i])...)
+			row.unknown = versions[i-1].Restore == revisions.TooLarge
 		}
 		// Somebody can have written the record after the newest revision.
-		row.Current = i == len(rec.Revisions)-1 && rec.Holds(rec.Revisions[i])
+		row.Current = i == len(versions)-1 && rec.Holds(versions[i])
 		all.Revisions = append(all.Revisions, row)
 	}
 	return all
@@ -174,6 +192,9 @@ func changedNames(before, after *revisions.Revision) []string {
 	}
 	if before.ModuleVersion != after.ModuleVersion {
 		names = append(names, "version")
+	}
+	if before.Restore == revisions.TooLarge || after.Restore == revisions.TooLarge {
+		return names
 	}
 	return append(names, changedSettings("", settingsOf(before), settingsOf(after))...)
 }
@@ -223,9 +244,15 @@ func printHistory(all instanceHistory, format output.Format) error {
 	case output.FormatJSON, output.FormatYAML:
 		return printData(all, format)
 	}
-	if len(all.Revisions) == 0 {
+	switch {
+	case len(all.Revisions) == 0 && all.turnedOff:
+		output.DetailLine(fmt.Sprintf("No version of %s is remembered: %s.", all.Name, rollback.TurnedOff))
+		return nil
+	case len(all.Revisions) == 0:
 		output.DetailLine(fmt.Sprintf("No version of %s is remembered yet. The next apply adds the first.", all.Name))
 		return nil
+	case all.turnedOff:
+		output.DetailLine("The next apply removes this list: " + rollback.TurnedOff + ".")
 	}
 	wide := format == output.FormatWide
 	headers := []string{"REVISION", "VERSION", "APPLIED", "HEALTHY", "CHANGED"}
@@ -261,6 +288,12 @@ func (row *revisionRow) changedCell(all bool) string {
 	cell := strings.Join(names, ", ") + more
 	if cell == "" {
 		cell = "-"
+		if row.unknown {
+			cell = "?"
+		}
+	}
+	if row.Restore == string(revisions.TooLarge) {
+		cell += " (values too large, not kept)"
 	}
 	if row.RestoredFrom != 0 {
 		cell += fmt.Sprintf(" (back to %d)", row.RestoredFrom)

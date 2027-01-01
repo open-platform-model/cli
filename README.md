@@ -94,16 +94,19 @@ Use `opm instance` when you are starting from an instance file or when you want 
 
 Each apply of a CLI-managed instance that changes the module, its version or its
 values adds a revision to the `ModuleInstance`. `opm instance history <name>`
-lists them, and `opm instance rollback <name> <revision>` brings one back: it
-builds that version again from the record and the registry, applies it with the
-checks of every apply, and waits until the app is healthy. The files of the
+lists them, and `opm instance rollback <name>` brings the last healthy one back,
+or the one whose number you add: it builds that version again from the record and
+the registry, applies it with the checks of every apply, and waits until the app
+is healthy. The files of the
 instance are not changed, so their next apply brings their version back.
 
 The contents of disks do not go back. When the newer version changed a database,
 the earlier one may not be able to read it, and OPM cannot know that.
 
 The `ModuleInstance` holds the values of the last ten revisions in plain text,
-as `spec.values` holds those of today. Whoever may read it can read them. An
+as `spec.values` holds those of today. Whoever may read it can read them.
+`spec.revisionHistoryLimit` says how many stay. With `0` none do, and the next
+apply removes those that there are. An
 earlier definition of `ModuleInstance` has no place for them: run
 `opm controller install --crds-only` once.
 

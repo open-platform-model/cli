@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,21 +21,31 @@ import (
 	"github.com/open-platform-model/cli/internal/output"
 )
 
-// RevisionLimit is how many versions of an instance its record remembers.
-const RevisionLimit = 10
+// defaultRevisionLimit is how many versions of an instance its record
+// remembers without spec.revisionHistoryLimit.
+const defaultRevisionLimit = 10
 
 // ErrNoRevisions reports that the ModuleInstance CRD of the cluster has no
 // status.revisions: the API server drops the list without a word.
 var ErrNoRevisions = errors.New("the ModuleInstance CRD has no status.revisions; " + crdInstallHint)
 
+// RevisionLimit is how many versions of the instance its record remembers. 0:
+// none.
+func (r *Record) RevisionLimit() int {
+	if r.RevisionHistoryLimit == nil {
+		return defaultRevisionLimit
+	}
+	return int(max(*r.RevisionHistoryLimit, 0))
+}
+
 // RunningVersion is the version that the record holds, as far as an entry of
-// the list says it.
+// the list says it. Its digest is that of the last apply that finished.
 func (r *Record) RunningVersion() (revisions.Revision, error) {
 	values, err := json.Marshal(r.SpecValues)
 	if err != nil {
 		return revisions.Revision{}, fmt.Errorf("the values of ModuleInstance %q cannot be read: %w", r.Name, err)
 	}
-	return revisions.Revision{ModulePath: r.ModulePath, ModuleVersion: r.ModuleVersion, Values: values}, nil
+	return revisions.Revision{ModulePath: r.ModulePath, ModuleVersion: r.ModuleVersion, Values: values, RenderDigest: r.LastAppliedRenderDigest}, nil
 }
 
 // Holds reports whether the record holds the module, the version and the values
@@ -51,6 +62,45 @@ func (r *Record) NewestRevision() *revisions.Revision {
 		return nil
 	}
 	return &r.Revisions[len(r.Revisions)-1]
+}
+
+// Unremembered is the version that runs when it is not the newest revision: an
+// earlier CLI, which keeps no list, applied it. It is nil when the record does
+// not say for certain what runs: the controller looks after the instance, the
+// last apply did not finish, or somebody edited the spec by hand since.
+func (r *Record) Unremembered() *revisions.Revision {
+	if ResolveOwnership(r) != ModeCLIExecutor || r.LastAppliedRenderDigest == "" ||
+		r.LastAppliedSourceDigest != SourceDigest(r.ModulePath, r.ModuleVersion) || r.LastAppliedConfigDigest != ValuesDigest(r.SpecValues) {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, r.LastAppliedAt)
+	if err != nil {
+		return nil
+	}
+	running, err := r.RunningVersion()
+	if err != nil {
+		return nil
+	}
+	running.Number, running.AppliedAt = 1, at.UTC()
+	if newest := r.NewestRevision(); newest != nil {
+		if revisions.SameVersion(*newest, running) {
+			return nil
+		}
+		running.Number = newest.Number + 1
+	}
+	return &running
+}
+
+// Versions is the list with the version that runs as its last entry. That one
+// gets its number with the next apply when the list does not have it. An
+// instance without a list has none.
+func (r *Record) Versions() []revisions.Revision {
+	if len(r.Revisions) > 0 {
+		if running := r.Unremembered(); running != nil {
+			return append(slices.Clone(r.Revisions), *running)
+		}
+	}
+	return r.Revisions
 }
 
 // lostAnswers bounds how often ReviseRecord tries again after a request that
