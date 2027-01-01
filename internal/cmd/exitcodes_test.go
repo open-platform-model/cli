@@ -117,9 +117,8 @@ users: [{name: t, user: {}}]
 	return path
 }
 
-// run executes the CLI with a home of its own against registry and returns
-// the exit code and everything it printed.
-func run(t *testing.T, registry string, args ...string) (code int, printed string) {
+// isolate gives the CLI a home of its own, against registry and no cluster.
+func isolate(t *testing.T, registry string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DOCKER_CONFIG", t.TempDir())
@@ -134,6 +133,13 @@ func run(t *testing.T, registry string, args ...string) (code int, printed strin
 	cuemodtest.ColdCache(t)
 	kubernetes.ResetClient()
 	t.Cleanup(kubernetes.ResetClient)
+}
+
+// run executes the CLI with a home of its own against registry and returns
+// the exit code and everything it printed.
+func run(t *testing.T, registry string, args ...string) (code int, printed string) {
+	t.Helper()
+	isolate(t, registry)
 
 	said, err := os.CreateTemp(t.TempDir(), "said")
 	require.NoError(t, err)
@@ -322,6 +328,7 @@ func clusterCommands() map[string]func(*testing.T) []string {
 		"instance apply":       on(instance, words("instance apply")),
 		"instance diff":        on(instance, words("instance diff")),
 		"instance delete":      fixed("instance", "delete", "web", "-n", "default", "--yes"),
+		"instance handoff":     fixed("instance", "handoff", "web", "-n", "default", "--to", "controller"),
 		"instance status":      fixed("instance", "status", "web", "-n", "default"),
 		"instance tree":        fixed("instance", "tree", "web", "-n", "default"),
 		"instance events":      fixed("instance", "events", "web", "-n", "default"),
@@ -361,7 +368,7 @@ func TestExitCodes_Cluster(t *testing.T) {
 
 func TestExitCodes_InstanceNotFound(t *testing.T) {
 	cases := make([]exitCase, 0, 4)
-	for _, name := range []string{"instance delete", "instance status", "instance tree", "instance events"} {
+	for _, name := range []string{"instance delete", "instance handoff", "instance status", "instance tree", "instance events"} {
 		args := clusterCommands()[name]
 		cases = append(cases, exitCase{name, fakeRegistry, func(t *testing.T) []string {
 			return append(args(t), "--kubeconfig", kubeconfig(t, apiServer(t, http.StatusNotFound)))
