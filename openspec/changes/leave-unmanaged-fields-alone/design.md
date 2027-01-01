@@ -33,6 +33,12 @@ func leaveUnmanaged(rendered, live *unstructured.Unstructured) (*unstructured.Un
 
 `DiffResult` gets `LeftAlone []LeftAlone`, one entry for each object with a field or a line to name, and `DiffOptions` gets `IgnoresUnmanaged`, for a controller that does not know the annotation. `inventory.ControllerLeavesFieldsAlone(ctx, client) bool` reads it from the `Platform`.
 
+### The apply holds only for the object that was read
+
+**Decision**: when the library returned another object than the render, the apply carries the `resourceVersion` of the live object that it was made from. After a conflict the object is read and judged again, a few times at most, as the other steps before an apply do. The dry run carries none.
+**Rationale**: without it, a change made between the read and the apply is put back although the field is named.
+**Else**: for an object without the annotation nothing changes, so it is sent without a version.
+
 ### An object without an answer is not applied
 
 **Decision**: a read without an answer (`Unanswered`) is tried again after a quarter, a half, one and two seconds. All objects of one apply share ten seconds of such waiting. A refused read is not tried again.
@@ -54,4 +60,4 @@ An object that was not read: `Deployment/web: could not be read, so it was not a
 ## Risks
 
 - One more read for each object in the check before the first write.
-- A change by hand between the read and the write, some milliseconds later, is overwritten, as today.
+- An object that names fields and changes all the time is tried a few times and then not applied.
