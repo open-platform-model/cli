@@ -62,7 +62,7 @@ If the current render produces zero resources and the previous inventory is non-
 
 ### Requirement: --no-prune flag skips pruning
 
-The `--no-prune` flag SHALL skip the pruning step entirely. Stale resources SHALL remain on the cluster. The inventory record SHALL be written with the current resource set and with every stale resource that is still in the cluster and still the instance's, so that a later apply without the flag prunes it and a delete removes it.
+The `--no-prune` flag SHALL skip the pruning step entirely. Stale resources SHALL remain on the cluster. The inventory record SHALL be written with the current resource set and with every stale resource that is still in the cluster and still the instance's, so that a later apply without the flag prunes it unless something keeps it, and a delete judges it the same way.
 
 #### Scenario: No-prune leaves stale resources
 
@@ -70,6 +70,7 @@ The `--no-prune` flag SHALL skip the pruning step entirely. Stale resources SHAL
 - **AND** `--no-prune` is set
 - **THEN** no stale resources SHALL be deleted
 - **AND** the inventory SHALL be written with the current entries and the 2 stale entries
+- **AND** the line about them SHALL say that a later apply prunes those that nothing keeps
 
 #### Scenario: An object that another tool took over is not recorded
 
@@ -299,7 +300,7 @@ When `--dry-run` is set and pruning is enabled, the apply SHALL list separately 
 
 ### Requirement: The dry-run preview lists a resource the verdict leaves in place on its own line
 
-In a dry run, a stale resource the delete verdict leaves in place SHALL NOT be listed as `would prune`. It SHALL be listed on its own line with the reason the verdict gives, which names the owner: with the status `would keep` when the live object is not managed by OPM or belongs to another instance, and with the status `would let go` when another instance is adopting it. Neither line SHALL change the exit code.
+In a dry run, a stale resource the delete verdict leaves in place SHALL NOT be listed as `would prune`. It SHALL be listed on its own line with the reason, which names the owner: as `would keep` when the live object is not managed by OPM or belongs to another instance, and as `would let go` when another instance is adopting it. One that only its mark holds SHALL be listed as `kept`. No such line SHALL change the exit code.
 
 #### Scenario: Preview keeps what the instance does not own
 
@@ -339,7 +340,7 @@ With `--no-prune`, none of the lists SHALL be printed and no stale resource SHAL
 
 ### Requirement: A first install over OPM-managed resources prints one warning
 
-On a first-time apply (no `ModuleInstance` record), when one or more rendered resources already exist in the cluster with an OPM managed-by label, `opm instance apply` and `opm module apply` SHALL print one warning on the log stream before any rendered resource is applied. The warning SHALL give the number of such resources and the number of rendered resources.
+On a first-time apply (no `ModuleInstance` record), when one or more rendered resources already exist in the cluster with an OPM managed-by label, `opm instance apply` and `opm module apply` SHALL print one warning on the log stream before any rendered resource is applied. The warning SHALL give the number of such resources and the number of rendered resources. A resource that its `opmodel.dev/keep` annotation keeps SHALL NOT count as such a resource.
 
 #### Scenario: Existing managed resources on a first install
 
@@ -407,7 +408,7 @@ The apply SHALL print no such warning when no rendered resource exists yet, or w
 
 ### Requirement: A stale PersistentVolumeClaim is kept unless `--delete-data` is set
 
-The prune of `opm instance apply` and `opm module apply` SHALL NOT delete a stale `PersistentVolumeClaim` of the core API group unless `--delete-data` is set. A kept claim SHALL stay in the written inventory, so that it is stale again on the next apply and an apply with `--delete-data` removes it. With `--delete-data`, a stale claim SHALL be pruned like any other stale resource and SHALL leave the inventory.
+The prune of `opm instance apply` and `opm module apply` SHALL NOT delete a stale `PersistentVolumeClaim` of the core API group unless `--delete-data` is set. A claim that no mark holds SHALL then stay in the written inventory, so that an apply with `--delete-data` removes it. With `--delete-data`, a stale claim SHALL be pruned like any other stale resource and SHALL leave the inventory.
 
 #### Scenario: Delete-data prunes the claim
 
@@ -508,7 +509,7 @@ The delete verdict the CLI shares with the controller SHALL be asked with the in
 
 ### Requirement: A resource that fails the verdict is left behind and not kept
 
-A resource that fails the delete verdict the CLI shares with the controller SHALL NOT be deleted: it SHALL be listed with the status `left behind` and the reason, SHALL NOT count as a failure, and SHALL NOT be kept in the written inventory. The stale set itself SHALL NOT change: it stays every recorded resource the render no longer names. Source: enhancement 0012 ("The stale set is component-blind, and the inventory digest hashes a canonical field encoding").
+A resource that fails the delete verdict the CLI shares with the controller SHALL NOT be deleted: it SHALL be listed as `left behind` with the reason, or as `kept` when only its mark holds it, SHALL NOT count as a failure, and SHALL NOT be kept in the written inventory. The stale set stays every recorded resource the render no longer names. Source: enhancement 0012 ("The stale set is component-blind, and the inventory digest hashes a canonical field encoding").
 
 #### Scenario: Stale name taken by a user's object
 
@@ -559,11 +560,11 @@ A live read that fails with any error other than NotFound SHALL count as a faile
 
 ### Requirement: The verdict is not asked for a kept claim
 
-A stale `PersistentVolumeClaim` that is kept SHALL NOT be judged; with `--delete-data` it SHALL be judged like any other stale resource. The dry-run prune preview SHALL ask the same verdict with the same identity and SHALL send no delete ("The dry-run preview asks the real prune's verdict and sends no write").
+A stale `PersistentVolumeClaim` that is kept for lack of `--delete-data` SHALL NOT be judged by the prune; with `--delete-data` it SHALL be judged like any other stale resource. The dry-run prune preview SHALL ask the same verdict with the same identity and SHALL send no delete ("The dry-run preview asks the real prune's verdict and sends no write").
 
 #### Scenario: Kept claim is not judged
 
-- **WHEN** the stale set holds a PersistentVolumeClaim and `--delete-data` is not set
+- **WHEN** the stale set holds a PersistentVolumeClaim without the mark `opmodel.dev/keep` and `--delete-data` is not set
 - **THEN** the claim SHALL be listed as `kept` and SHALL stay in the written inventory
 
 ### Requirement: A resource adopted by another instance is not applied and does not fail the apply
@@ -1090,3 +1091,157 @@ A PersistentVolumeClaim that the record of an instance lists and that no longer 
 
 - **WHEN** a stale claim is released and the apply runs without `--delete-data`
 - **THEN** it is reported as left behind, `--delete-data` is not offered for it, and it leaves the record
+
+### Requirement: The prune keeps a resource that is marked to stay
+
+The prune of `opm instance apply` and `opm module apply` SHALL NOT delete a stale resource of the instance whose live annotation `opmodel.dev/keep` is there with another value than `false`, also not a PersistentVolumeClaim with `--delete-data`. The written inventory SHALL NOT hold it, so no later apply or delete of the instance deletes it, also not after the mark was taken off.
+
+#### Scenario: Marked and unmarked resource that left the module
+
+- **WHEN** a new version no longer renders a marked Secret and an unmarked Secret
+- **THEN** the marked Secret SHALL still exist, be listed as `kept` and not be in the written inventory
+- **AND** the other SHALL be deleted, and the command SHALL exit 0
+
+#### Scenario: The mark is taken off later
+
+- **WHEN** a marked Secret left the inventory, the mark is then removed and the same version is applied again
+- **THEN** the Secret SHALL still exist
+
+#### Scenario: Marked claim without delete-data
+
+- **WHEN** a stale PersistentVolumeClaim is marked and `--delete-data` is not set
+- **THEN** it SHALL be listed once as `kept`, `--delete-data` SHALL NOT be offered for it, and the written inventory SHALL NOT hold it
+
+#### Scenario: Marked claim with delete-data
+
+- **WHEN** a stale PersistentVolumeClaim is marked and `--delete-data` is set
+- **THEN** it SHALL still exist, be listed as `kept`, and the written inventory SHALL NOT hold it
+
+#### Scenario: The mark is taken off while the apply runs
+
+- **WHEN** a stale claim is marked at its first read, `--delete-data` is not set, and the mark is gone afterwards
+- **THEN** the claim SHALL NOT be deleted
+
+### Requirement: The prune lists a marked resource as kept
+
+A stale resource that its mark keeps SHALL be listed with the status `kept`, at the informational level, with the reason that it is marked and no longer tracked. It SHALL NOT fail the apply. The dry run SHALL list the same resources as `kept`.
+
+#### Scenario: Dry run
+
+- **WHEN** `--dry-run` runs with a stale set that holds a marked Secret
+- **THEN** the Secret SHALL be listed as `kept`, and not as `would prune` or `would keep`
+
+### Requirement: A marked resource stays the instance's own
+
+A resource that only its mark holds SHALL count as the instance's own wherever the CLI asks whose a resource is. With `--no-prune` the written inventory SHALL hold it. A kept resource in the inventory SHALL get the current identity when the identity of the instance changed.
+
+#### Scenario: No-prune records a marked resource
+
+- **WHEN** a stale Secret and a stale Namespace of the instance are marked and `--no-prune` is set
+- **THEN** the written inventory SHALL hold both
+
+#### Scenario: The identity changes
+
+- **WHEN** an apply under a new identity with `--no-prune` keeps a marked Secret that carries the earlier identity
+- **THEN** the Secret SHALL carry the new identity afterwards and keep its mark
+
+### Requirement: A first install takes marked objects back with one short line
+
+When the existing OPM-managed resources of a first-time apply all carry an `opmodel.dev/keep` annotation that keeps them, `opm instance apply` and `opm module apply` SHALL print one short line with their number, that this apply takes them back, and SHALL NOT print the first-install warning. A dry run SHALL word it as what a real apply would do. The line SHALL NOT be a warning.
+
+#### Scenario: Only marked objects are there
+
+- **WHEN** an instance without a record is applied and the two of its three rendered resources that exist are marked
+- **THEN** one line says that 2 marked objects are taken back, and the first-install warning is not printed
+
+#### Scenario: Marked objects and others are there
+
+- **WHEN** one of the two existing resources is marked and the other is not
+- **THEN** the first-install warning names 1 of 3 resources and the short line is not printed
+
+### Requirement: An apply reports a keep annotation with a value that is not allowed
+
+`opm instance apply` and `opm module apply`, and the dry run of each, SHALL warn once for each applied object whose stored `opmodel.dev/keep` annotation has a value other than `true` and `false`, also when the value was set by hand. The warning SHALL name the object, the value in quotes and the two allowed values, and SHALL say that the object is kept until the value is corrected. The exit code SHALL NOT change.
+
+#### Scenario: The module sets a wrong value
+
+- **WHEN** a rendered Secret carries `opmodel.dev/keep: "yes"`
+- **THEN** the apply prints one warning that names the Secret and `"yes"`, and exits 0
+
+#### Scenario: A value set by hand
+
+- **WHEN** a rendered object has no annotation and the live object carries `opmodel.dev/keep=ture`
+- **THEN** the apply prints the warning
+
+#### Scenario: Dry run
+
+- **WHEN** the same apply runs with `--dry-run`
+- **THEN** it prints the same warning and writes nothing
+
+#### Scenario: Allowed values
+
+- **WHEN** the values are `true` and `false`
+- **THEN** no such warning is printed
+
+### Requirement: An apply reports the wrong value of a stale object that it keeps
+
+When the prune, or its preview, keeps a stale object because of its `opmodel.dev/keep` annotation and the value is neither `true` nor `false`, the command SHALL print the same warning for it, once. A failed read of the object SHALL NOT fail the apply.
+
+#### Scenario: A stale object with a wrong value
+
+- **WHEN** a stale Secret and a stale PersistentVolumeClaim carry `opmodel.dev/keep=ture`
+- **THEN** both are listed as kept, and one warning is printed for each
+
+### Requirement: An apply leaves a keep mark that was set by hand
+
+When a rendered object sets `opmodel.dev/keep` to another value than the live object, and the live object carries a mark that something other than the CLI or the controller set, `opm instance apply` and `opm module apply` SHALL apply the object without that annotation, so that the mark stays. All other fields of the object SHALL be applied. When the owner of the annotation cannot be read, the mark SHALL count as set by hand.
+
+#### Scenario: Marked with kubectl
+
+- **WHEN** the module sets `false`, a person set `true` with `kubectl annotate --overwrite`, and the instance is applied with a changed value
+- **THEN** the changed value is stored, and the annotation still says `true`
+
+#### Scenario: Applied twice
+
+- **WHEN** the same instance is applied a second time
+- **THEN** the annotation still says `true`, and the object is listed as unchanged
+
+#### Scenario: The mark of an earlier version of the module
+
+- **WHEN** an earlier version of the module set `true`, nobody else set it, and the new version sets `false`
+- **THEN** the annotation says `false` after the apply
+
+#### Scenario: A wrong value of the module
+
+- **WHEN** a person set `true`, a version of the module sets `False`, and the next version sets `false` or leaves the annotation out
+- **THEN** the annotation says `true` after each apply, and the apply of `False` reports that value as the one of the module and says that the mark set by hand stays
+
+#### Scenario: The check before the first write
+
+- **WHEN** an admission policy denies an object that carries `false`, the module sets `false` and a person set `true`
+- **THEN** the check accepts the object and the apply goes through
+
+#### Scenario: Marked while the apply takes over the fields of the controller
+
+- **WHEN** a person sets `true` after the first read and the write of the apply conflicts with it
+- **THEN** the apply reads the object again and leaves the mark
+
+#### Scenario: The object cannot be read
+
+- **WHEN** the module sets `false` and the read of the object fails with anything but "not found"
+- **THEN** the apply sends the object without the annotation, and a mark in the cluster stays
+
+#### Scenario: An object that the module marks cannot be read
+
+- **WHEN** the module sets `true` and the read of the object fails
+- **THEN** the apply sends the annotation, so that the mark of the module stays
+
+#### Scenario: Dry run
+
+- **WHEN** the apply runs with `--dry-run` on an object marked by hand that has no other change
+- **THEN** the object is listed as unchanged, and nothing is written
+
+#### Scenario: A wrong value set by hand
+
+- **WHEN** the module sets `false` and a person set `ture`
+- **THEN** the value stays, and the apply reports it as not allowed
