@@ -13,7 +13,7 @@ metadata:
     module-instance.opmodel.dev/uuid: a4461b4c-4976-5db8-a704-2d8b9dfc9cc6
     module.opmodel.dev/name: opm_controller
     module.opmodel.dev/uuid: 14ea2045-6e4c-50c7-8d58-c10bd8d44df9
-    module.opmodel.dev/version: 1.6.1
+    module.opmodel.dev/version: 1.7.0
   name: modulepackages.opmodel.dev
 spec:
   group: opmodel.dev
@@ -102,6 +102,8 @@ spec:
                   true: Delete without spec.prune is accepted and prunes nothing. Claims
                   that a StatefulSet creates from its volumeClaimTemplates are never
                   tracked and never deleted by the controller, whatever this field says.
+                  A claim with the annotation opmodel.dev/keep, set to "true", stays also
+                  with Delete.
 
                   The field also governs the forced recreate of
                   spec.rollout.forceConflicts, with or without spec.prune. With Keep, or
@@ -163,7 +165,8 @@ spec:
                   Prune enables deletion of stale resources on reconcile and of all owned
                   resources on ModulePackage deletion. Namespaces and
                   CustomResourceDefinitions are never deleted, and PersistentVolumeClaims
-                  are kept unless spec.dataPolicy is Delete.
+                  are kept unless spec.dataPolicy is Delete. An object with the annotation
+                  opmodel.dev/keep, set to "true", is never deleted either.
                 type: boolean
               rollout:
                 description: Rollout configures apply behavior.
@@ -174,8 +177,11 @@ spec:
                       whose update the API server refuses, such as an object with a changed
                       immutable field. A PersistentVolumeClaim is recreated this way only
                       when spec.dataPolicy is Delete; otherwise the claim is kept and the
-                      apply reports the reason ClaimConflict. The field does not change
-                      field ownership: the controller always takes ownership of the fields it
+                      apply reports the reason ClaimConflict. An object with the annotation
+                      opmodel.dev/keep, set to "true" in the cluster or in the new version, is
+                      not deleted. The apply then fails with the reason ApplyFailed, in most
+                      cases before it writes anything. The field does not change field
+                      ownership: the controller always takes ownership of the fields it
                       applies.
                     type: boolean
                   strategy:

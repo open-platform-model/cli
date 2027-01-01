@@ -75,6 +75,14 @@ _Avoid_: old state, release Secret
 The entries of the previous inventory that no entry of the current render names as the same object, compared by group, kind, namespace and name only. `apply` prunes them unless `--no-prune` is set.
 _Avoid_: orphans, leftovers, garbage
 
+**Marked object**:
+A Kubernetes object whose `opmodel.dev/keep` annotation keeps it: any value but `false`, although only `true` and `false` are allowed. OPM does not delete it, reports it as `kept` and stops tracking it.
+_Avoid_: protected (that is a Namespace or CustomResourceDefinition), pinned, retained
+
+**Left behind**:
+Said of a tracked object that OPM does not delete because it may not: a Namespace, a CustomResourceDefinition, or an object that is not the instance's any more. An object that stays because somebody wants it to is `kept`.
+_Avoid_: kept, skipped
+
 **Owner**:
 The party that renders and applies an instance, recorded in `spec.owner` of its `ModuleInstance`: `cli` or `controller`. The CLI refuses to take over an instance the controller owns.
 _Avoid_: manager, controller (alone)

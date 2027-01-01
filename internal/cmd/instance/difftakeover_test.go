@@ -404,3 +404,48 @@ func fixedTemplate() error {
 		field.Invalid(field.NewPath("spec", "template"), "x", "field is immutable"),
 	})
 }
+
+// The port that the apply takes back and a mark set by hand are told apart:
+// the mark stays, and its wrong value is reported once.
+func TestExecuteInstanceDiff_ATakeoverLeavesAMarkSetByHand(t *testing.T) {
+	for _, value := range []string{"true", "ture"} {
+		t.Run(value, func(t *testing.T) {
+			live := liveService(byCLI, port{name: "http", number: 8080, by: byEdit})
+			live.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: value})
+			live.SetManagedFields(append(live.GetManagedFields(), metav1.ManagedFieldsEntry{
+				Manager: "kubectl-annotate", Operation: metav1.ManagedFieldsOperationUpdate, APIVersion: "v1", FieldsType: "FieldsV1",
+				FieldsV1: metav1.NewFieldsV1(`{"f:metadata":{"f:annotations":{".":{},"f:opmodel.dev/keep":{}}}}`),
+			}))
+			want := port{name: "http", number: 9090}
+			rendered := shopService(want)
+			rendered.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: "false"})
+
+			out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{live}, map[string]error{"services": doubledPorts(want)}, rendered)
+
+			assert.Contains(t, out, "the apply takes "+port{number: 8080}.field()+" back from "+byEdit)
+			if value == "true" {
+				assert.NotContains(t, out, opmlabels.AnnotationKeep)
+				return
+			}
+			assert.Equal(t, 1, strings.Count(out, opmlabels.AnnotationKeep), out)
+			assert.Contains(t, out, wrongValue("Service/apps/shop", value, untilCorrect))
+		})
+	}
+}
+
+// The value that the module set goes with the next apply when the render no
+// longer has it, so the diff does not say that the object is kept.
+func TestExecuteInstanceDiff_ATakeoverDoesNotReportAValueThatTheModuleDrops(t *testing.T) {
+	live := liveService(byCLI, port{name: "http", number: 8080, by: byEdit})
+	live.SetAnnotations(map[string]string{opmlabels.AnnotationKeep: "ture"})
+	managed := live.GetManagedFields()
+	managed[0].FieldsV1 = metav1.NewFieldsV1(
+		`{"f:metadata":{"f:annotations":{"f:opmodel.dev/keep":{}},"f:labels":{"f:module-instance.opmodel.dev/uuid":{}}}}`)
+	live.SetManagedFields(managed)
+	want := port{name: "http", number: 9090}
+
+	out := diffShop(t, inventory.OwnerCLI, []*unstructured.Unstructured{live}, map[string]error{"services": doubledPorts(want)}, shopService(want))
+
+	assert.Contains(t, out, "the apply takes "+port{number: 8080}.field()+" back from "+byEdit)
+	assert.NotContains(t, out, anyWrongValue)
+}

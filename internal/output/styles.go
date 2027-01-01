@@ -62,8 +62,8 @@ const (
 	// StatusLeftBehind marks an object prune or delete declined to remove:
 	// a protected kind, or one that no longer belongs to the instance.
 	StatusLeftBehind = "left behind"
-	// StatusKept marks a PersistentVolumeClaim prune or delete kept on
-	// purpose because --delete-data was not set.
+	// StatusKept marks an object prune or delete kept on purpose: a
+	// PersistentVolumeClaim without --delete-data, or one that is marked to stay.
 	StatusKept = "kept"
 	// StatusTerminating marks a deleted object that still exists: its
 	// dependents or its finalizers hold it.
