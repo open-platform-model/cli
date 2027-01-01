@@ -72,6 +72,10 @@ const (
 	// since disappeared, so polling until the deadline would only hide it.
 	modeReady waitMode = iota
 
+	// modeHealthy is modeReady that also ends, with a *FailedError, when
+	// Kubernetes reports a live object as failed for good.
+	modeHealthy
+
 	// modeAbsent waits for objects to disappear. A NotFound read satisfies
 	// the predicate; a live object is checked against it (AbsentPredicate
 	// keeps it pending).
@@ -97,12 +101,19 @@ type FailedObject struct {
 	Reason string
 }
 
-func (e *FailedError) Error() string { return "" }
+func (e *FailedError) Error() string {
+	lines := make([]string, len(e.Failed))
+	for i, f := range e.Failed {
+		lines[i] = fmt.Sprintf("%s has failed (%s)", describeObjects([]*unstructured.Unstructured{f.Object}), f.Reason)
+	}
+	return strings.Join(lines, ", ")
+}
 
 // WaitHealthy is Wait for HealthyPredicate that ends with a *FailedError as
-// soon as Kubernetes reports an object as failed.
+// soon as Kubernetes reports an object as failed. The error names every object
+// that had failed at that look.
 func WaitHealthy(ctx context.Context, client *Client, objs []*unstructured.Unstructured, since time.Time) error {
-	return Wait(ctx, client, objs, HealthyPredicate, since)
+	return waitUntil(ctx, client, objs, HealthyPredicate, modeHealthy, since, WaitPollInterval)
 }
 
 // WaitAbsent polls each object until every one reads NotFound, or ctx is
@@ -158,9 +169,11 @@ func waitUntil(ctx context.Context, client *Client, objs []*unstructured.Unstruc
 // fails readiness mode with an error naming the object; any other Get error
 // leaves the object pending in both modes. A kind that cannot be resolved
 // (not served, or a failed discovery request) is returned as an error in both
-// modes: it is never read as an object that is gone.
+// modes: it is never read as an object that is gone. In modeHealthy, the
+// objects that have failed come back as a *FailedError once all were read.
 func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstructured, predicate ReadyPredicate, mode waitMode) ([]*unstructured.Unstructured, error) {
 	var pending []*unstructured.Unstructured
+	var failed []FailedObject
 	for _, obj := range objs {
 		resource, err := client.ResourceClientFor(ctx, obj.GroupVersionKind(), obj.GetNamespace())
 		if err != nil {
@@ -169,12 +182,20 @@ func pollObjects(ctx context.Context, client *Client, objs []*unstructured.Unstr
 		live, err := resource.Get(ctx, obj.GetName(), metav1.GetOptions{})
 		switch {
 		case apierrors.IsNotFound(err):
-			if mode == modeReady {
+			if mode != modeAbsent {
 				return nil, fmt.Errorf("%s was applied and has since disappeared", describeObjects([]*unstructured.Unstructured{obj}))
 			}
 		case err != nil || !predicate(live):
+			if err == nil && mode == modeHealthy {
+				if reason, isFailed := health.Failed(live); isFailed {
+					failed = append(failed, FailedObject{Object: obj, Reason: reason})
+				}
+			}
 			pending = append(pending, obj)
 		}
+	}
+	if len(failed) > 0 {
+		return nil, &FailedError{Failed: failed}
 	}
 	return pending, nil
 }

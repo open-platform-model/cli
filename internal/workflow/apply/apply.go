@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -546,7 +547,8 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	}
 
 	if req.Options.Wait && !dryRun {
-		return waitForHealthy(ctx, req, applyResources, timeout, instanceLog)
+		// The tasks left alone belong to this version too.
+		return waitForHealthy(ctx, req, slices.Concat(applyResources, unchanged), timeout, instanceLog)
 	}
 
 	return nil

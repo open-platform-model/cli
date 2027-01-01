@@ -37,11 +37,11 @@ With `--wait`, a resource that is not healthy and has not failed by `health.Fail
 
 ### Requirement: The wait covers a task that the apply left unchanged
 
-With `--wait`, an apply of a CLI-managed instance SHALL also wait for a one-time task that it left as it is because the task did not change. It SHALL NOT wait for a task that finished and that the cluster has cleaned up.
+With `--wait`, an apply of a CLI-managed instance SHALL also wait for a one-time task that did not change, also when it left the task as it is because the API server refuses to update it. It SHALL NOT wait for a task that finished and that the cluster has cleaned up.
 
 #### Scenario: An unchanged task has failed
 
-- **WHEN** the same version is applied again with `--wait` and its Job, which the apply leaves unchanged, has failed
+- **WHEN** the same version is applied again with `--wait`, a policy of the cluster rewrote the image of its Job, and the Job has failed
 - **THEN** the command exits 1 and names the Job
 
 #### Scenario: An unchanged task has succeeded
