@@ -210,7 +210,7 @@ func (c *shopCluster) dryRun(w http.ResponseWriter, r *http.Request, status int)
 	path := r.URL.Path
 	c.app.dryRuns = append(c.app.dryRuns, path)
 	assert.Equal(c.t, "application/apply-patch+yaml", r.Header.Get("Content-Type"), path)
-	assert.Equal(c.t, opmlabels.ManagedByCLI, r.URL.Query().Get("fieldManager"), path)
+	assert.Equal(c.t, c.manager, r.URL.Query().Get("fieldManager"), path)
 	data, err := io.ReadAll(r.Body)
 	assert.NoError(c.t, err)
 	var obj object

@@ -103,6 +103,10 @@ type Request struct {
 	Log       *log.Logger
 	Options   Options
 
+	// WithoutFiles builds the instance as the controller does, without what
+	// its files set beside the values. Nil when the instance has no files.
+	WithoutFiles func(ctx context.Context) (*workflowrender.Result, error)
+
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
