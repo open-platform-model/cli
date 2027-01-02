@@ -3,7 +3,6 @@ package query
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/open-platform-model/library/opm/k8s/health"
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
@@ -29,6 +28,45 @@ func ParseStatusOutputFormat(outputFmt string) (output.Format, error) {
 	return outputFormat, nil
 }
 
+// ResolveRecord reads the instance's ModuleInstance record alone. Its errors
+// are those of ResolveInventory for the record.
+func ResolveRecord(ctx context.Context, client *kubernetes.Client, rsf *cmdutil.InstanceSelectorFlags, namespace string, instanceLog *log.Logger) (inv *inventory.Record, err error) {
+	switch {
+	case rsf.InstanceID != "":
+		// Instance-id selectors resolve by listing ModuleInstance CRs and
+		// matching status.instanceUUID.
+		inv, err = inventory.FindRecordByInstanceUUID(ctx, client, namespace, rsf.InstanceID)
+	case rsf.InstanceName != "":
+		// Name selectors resolve by a direct ModuleInstance GET.
+		inv, err = inventory.GetRecord(ctx, client, rsf.InstanceName, namespace)
+	}
+
+	if err != nil {
+		instanceLog.Error("reading inventory", "error", err)
+		return nil, &opmexit.ExitError{
+			Code:    cmdutil.ExitCodeFromK8sError(err),
+			Err:     fmt.Errorf("reading inventory: %w", err),
+			Printed: true,
+		}
+	}
+
+	if inv == nil {
+		name := rsf.InstanceName
+		if name == "" {
+			name = rsf.InstanceID
+		}
+		notFound := &kubernetes.InstanceNotFoundError{Name: name, Namespace: namespace}
+		instanceLog.Error("instance not found", "name", name, "namespace", namespace)
+		explainPackage(ctx, client, rsf, namespace, instanceLog)
+		return nil, &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: notFound, Printed: true}
+	}
+
+	// An instance addressed by its UUID is named from here on: the selector
+	// takes the name of the record, so that output and logs say it.
+	rsf.InstanceName = inv.Name
+	return inv, nil
+}
+
 // ResolveInventory reads the instance's ModuleInstance record and discovers
 // the live state of every resource it tracks. A failed record read exits by
 // its cause through cmdutil.ExitCodeFromK8sError (3 when the cluster gives no
@@ -44,43 +82,10 @@ func ResolveInventory(
 	namespace string,
 	instanceLog *log.Logger,
 ) (inv *inventory.Record, live []*unstructured.Unstructured, missing []k8sinventory.Entry, unreadable []inventory.UnreadableEntry, err error) {
-	var invErr error
-	switch {
-	case rsf.InstanceID != "":
-		// Instance-id selectors resolve by listing ModuleInstance CRs and
-		// matching status.instanceUUID.
-		inv, invErr = inventory.FindRecordByInstanceUUID(ctx, client, namespace, rsf.InstanceID)
-	case rsf.InstanceName != "":
-		// Name selectors resolve by a direct ModuleInstance GET.
-		inv, invErr = inventory.GetRecord(ctx, client, rsf.InstanceName, namespace)
-	}
-
-	if invErr != nil {
-		instanceLog.Error("reading inventory", "error", invErr)
-		err = &opmexit.ExitError{
-			Code:    cmdutil.ExitCodeFromK8sError(invErr),
-			Err:     fmt.Errorf("reading inventory: %w", invErr),
-			Printed: true,
-		}
+	inv, err = ResolveRecord(ctx, client, rsf, namespace, instanceLog)
+	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-
-	if inv == nil {
-		name := rsf.InstanceName
-		if name == "" {
-			name = rsf.InstanceID
-		}
-		notFound := &kubernetes.InstanceNotFoundError{Name: name, Namespace: namespace}
-		instanceLog.Error("instance not found", "name", name, "namespace", namespace)
-		explainPackage(ctx, client, rsf, namespace, instanceLog)
-		err = &opmexit.ExitError{Code: opmexit.ExitNotFound, Err: notFound, Printed: true}
-		return nil, nil, nil, nil, err
-	}
-
-	// An instance addressed by its UUID is named from here on: the selector
-	// takes the name of the record, so that output and logs say it.
-	rsf.InstanceName = inv.Name
-
 	live, missing, unreadable, discoverErr := inventory.DiscoverResourcesFromInventory(ctx, client, inv)
 	if discoverErr != nil {
 		instanceLog.Error("discovering resources from inventory", "error", discoverErr)
@@ -150,9 +155,7 @@ func BuildStatusOptions(namespace string, rsf *cmdutil.InstanceSelectorFlags, ou
 			Kind:      m.Kind,
 			Namespace: m.Namespace,
 			Name:      m.Name,
-			// Only a finished apply of the CLI says that the task was created.
-			Finished: m.Kind == "Job" && (inv.LastAppliedRenderDigest != "" || recordsTask(inv, m.Namespace, m.Name)) &&
-				slices.Contains(inv.ExpiringJobs, m.Namespace+"/"+m.Name),
+			Finished:  inv.CleanedUp(m),
 		})
 	}
 	return statusOpts
@@ -195,9 +198,4 @@ func PrintInstanceStatus(ctx context.Context, client *kubernetes.Client, opts ku
 		return &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf("instance %q: %d resource(s) not ready", opts.InstanceName, result.Summary.NotReady), Printed: true}
 	}
 	return nil
-}
-
-// recordsTask reports that the record shows the Job as applied.
-func recordsTask(inv *inventory.Record, namespace, name string) bool {
-	return slices.ContainsFunc(inv.Tasks, func(t inventory.Task) bool { return t.Namespace == namespace && t.Name == name })
 }

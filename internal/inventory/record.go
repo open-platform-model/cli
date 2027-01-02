@@ -5,6 +5,7 @@ import (
 
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 )
 
 // Inventory is the status.inventory block the CLI records on a
@@ -136,6 +137,14 @@ type Record struct {
 	// ExpiringJobs are the Jobs of the last CLI apply that the cluster
 	// deletes after they finish (AnnotationExpiringJobs).
 	ExpiringJobs []string
+
+	// Revisions is the CR's status.revisions: the versions of the instance
+	// that were applied, the newest last. Their values are those of a user.
+	Revisions []revisions.Revision
+
+	// RevisionHistoryLimit is the CR's spec.revisionHistoryLimit, nil when it is
+	// not set. The CLI does not write this field. RevisionLimit reads it.
+	RevisionHistoryLimit *int64
 
 	// SourceLocal reflects the render-provenance annotation
 	// (module-instance.opmodel.dev/source: local) on the CR.

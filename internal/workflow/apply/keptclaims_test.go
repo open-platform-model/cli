@@ -106,6 +106,8 @@ func TestExecute_PruneKeepsStaleClaims(t *testing.T) {
 	require.NotEmpty(t, countLine, log)
 	assert.Contains(t, countLine, "INFO")
 	assert.Contains(t, countLine, "--delete-data")
+	// The definition of the fake cluster has no list of versions.
+	log = strings.ReplaceAll(log, "WARN m:demo: this version is not remembered", "")
 	assert.NotContains(t, log, "WARN", "keeping a claim prints no warning")
 	assert.NotContains(t, log, "ERRO", "keeping a claim prints no error")
 

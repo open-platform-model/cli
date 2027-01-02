@@ -329,6 +329,8 @@ func clusterCommands() map[string]func(*testing.T) []string {
 		"instance diff":        on(instance, words("instance diff")),
 		"instance delete":      fixed("instance", "delete", "web", "-n", "default", "--yes"),
 		"instance handoff":     fixed("instance", "handoff", "web", "-n", "default", "--to", "controller"),
+		"instance history":     fixed("instance", "history", "web", "-n", "default"),
+		"instance rollback":    fixed("instance", "rollback", "web", "1", "-n", "default"),
 		"instance status":      fixed("instance", "status", "web", "-n", "default"),
 		"instance tree":        fixed("instance", "tree", "web", "-n", "default"),
 		"instance events":      fixed("instance", "events", "web", "-n", "default"),
@@ -367,8 +369,8 @@ func TestExitCodes_Cluster(t *testing.T) {
 }
 
 func TestExitCodes_InstanceNotFound(t *testing.T) {
-	cases := make([]exitCase, 0, 4)
-	for _, name := range []string{"instance delete", "instance handoff", "instance status", "instance tree", "instance events"} {
+	cases := make([]exitCase, 0, 7)
+	for _, name := range []string{"instance delete", "instance handoff", "instance history", "instance rollback", "instance status", "instance tree", "instance events"} {
 		args := clusterCommands()[name]
 		cases = append(cases, exitCase{name, fakeRegistry, func(t *testing.T) []string {
 			return append(args(t), "--kubeconfig", kubeconfig(t, apiServer(t, http.StatusNotFound)))

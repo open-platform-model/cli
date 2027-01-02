@@ -109,7 +109,7 @@ func TestExecute_PruneKeepsAMarkedObject(t *testing.T) {
 	require.NotEmpty(t, line, "the marked Secret is listed as kept:\n%s", log)
 	assert.Contains(t, line, "INFO")
 	assert.Contains(t, line, markedReason)
-	assert.NotContains(t, log, "WARN")
+	assertNoWarning(t, log)
 	assert.NotContains(t, log, "left behind")
 }
 
@@ -160,7 +160,7 @@ func TestExecute_PruneKeepsAMarkedClaim(t *testing.T) {
 				if !dryRun {
 					assert.Contains(t, line, markedReason)
 				}
-				assert.NotContains(t, log, "WARN")
+				assertNoWarning(t, log)
 				if deleteData {
 					assert.NotContains(t, log, "--delete-data")
 				} else {
@@ -239,7 +239,7 @@ func TestExecute_DryRunListsAMarkedObjectAsKept(t *testing.T) {
 	assert.Contains(t, line, "INFO")
 	assert.Equal(t, 1, linesWith(log, "Secret/default/db"), log)
 	assert.NotContains(t, log, "would keep")
-	assert.NotContains(t, log, "WARN")
+	assertNoWarning(t, log)
 	assert.NotEmpty(t, logLine(log, "Secret/default/old", "would prune"), log)
 	assert.Contains(t, log, "1 would be pruned")
 	assert.Empty(t, cluster.deletes())

@@ -71,6 +71,10 @@ _Avoid_: state, release manifest, ledger, inventory Secret (the retired store)
 The Secret named `opm.<instance name>.<instance id>` that releases up to `v1.0.0-beta.10` read and migrated. Later releases do not read it.
 _Avoid_: old state, release Secret
 
+**Revision**:
+One version of an instance that was applied: its module, module version and values, with a number that counts up. The ModuleInstance remembers a list of them; going back to one adds a new one.
+_Avoid_: Snapshot, backup, release, history entry
+
 **Stale set**:
 The entries of the previous inventory that no entry of the current render names as the same object, compared by group, kind, namespace and name only. `apply` prunes them unless `--no-prune` is set.
 _Avoid_: orphans, leftovers, garbage

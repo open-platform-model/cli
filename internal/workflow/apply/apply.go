@@ -2,8 +2,6 @@ package apply
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +14,7 @@ import (
 	k8sinventory "github.com/open-platform-model/library/opm/k8s/inventory"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -95,6 +94,10 @@ type Options struct {
 	// apply leaves that object out and goes on. Only `opm controller install`
 	// sets it: it needs every object it renders.
 	RefuseLetGo bool
+
+	// AllowRolledBack is the command's --allow-rolled-back: apply a version
+	// that somebody went back from.
+	AllowRolledBack bool
 }
 
 type Request struct {
@@ -107,6 +110,14 @@ type Request struct {
 	// its files set beside the values. Nil when the instance has no files.
 	WithoutFiles func(ctx context.Context) (*workflowrender.Result, error)
 
+	// FromRevision builds the instance from what a revision holds alone. Nil:
+	// nobody checks whether that gives the same objects.
+	FromRevision func(ctx context.Context, version revisions.Revision) (*workflowrender.Result, error)
+
+	// Restore says that the apply brings an earlier version back. Nil for an
+	// apply of files.
+	Restore *Restore
+
 	// omitRequiredContracts is set when the installed ModuleInstance CRD has
 	// no status.requiredContracts.
 	omitRequiredContracts bool
@@ -116,6 +127,19 @@ type Request struct {
 	// omitTasks is set when the installed ModuleInstance CRD has no
 	// status.tasks, or could not be read.
 	omitTasks bool
+	// omitRevisions is set when the installed ModuleInstance CRD has no
+	// status.revisions.
+	omitRevisions bool
+	// seenHealthy is the number of the version that ran before, when all of
+	// its objects were healthy at seenHealthyAt; 0 otherwise.
+	seenHealthy   int64
+	seenHealthyAt time.Time
+	// before is the version that ran before when the list does not have it, and
+	// newest the number of the newest revision then.
+	before *revisions.Revision
+	newest int64
+	// checked is the result of check; nil when nothing was checked.
+	checked *checked
 	// applied are the objects this apply created or updated without error,
 	// with the tasks it left alone as unchanged: what the record of applied
 	// tasks takes its digests from.
@@ -170,6 +194,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		req.omitRequiredContracts = !fields.RequiredContracts
 		req.omitPreviousIdentity = !fields.PreviousInstanceUUID
 		req.omitTasks = !fields.Tasks
+		req.omitRevisions = !fields.Revisions
 	}
 
 	// Ownership has to be resolved on dry-run too: with no record the resolver
@@ -191,6 +216,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if err != nil {
 			return unreadableRecordError(name, namespace, err, nothingChanged)
 		}
+		if err := refuseRestore(&req, rec); err != nil {
+			return err
+		}
+		if err := refuseLeftBehind(ctx, &req, rec); err != nil {
+			return err
+		}
 		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
 			return previewThinEditor(ctx, req, rec)
 		}
@@ -204,6 +235,12 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if err != nil {
 			return unreadableRecordError(name, namespace, err, nothingChanged)
 		}
+	}
+	if err := refuseRestore(&req, prevRecord); err != nil {
+		return err
+	}
+	if err := refuseLeftBehind(ctx, &req, prevRecord); err != nil {
+		return err
 	}
 
 	warnMissingServiceAccounts(ctx, req.K8sClient, result.Resources, instanceLog)
@@ -332,6 +369,13 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		}
 		applyResources = withoutObjects(applyResources, unchanged)
 		warnWrongMarks(kubernetes.WrongMarks(unchanged), cliKeeps, instanceLog)
+		warnNotRemembered(&req, instanceLog)
+		if req.needsCheck(prevRecord) {
+			if err := req.check(ctx); err != nil {
+				return err
+			}
+		}
+		req.lookBefore(ctx, prevRecord)
 	}
 
 	marks := namespaceMarksOf(ctx, req, createNamespace)
@@ -396,7 +440,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 				logApplyErrors(applyResult, namespace, instanceLog)
 				explainSelectors(ctx, req.K8sClient, applyResult, instanceLog)
 			}
-			instanceLog.Error("apply failed", "error", err)
+			instanceLog.Error("apply failed"+req.finish(), "error", err)
 			if !dryRun && instanceID != "" {
 				partial.record(ctx)
 			}
@@ -466,7 +510,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	if dryRun && instanceID != "" && !req.Options.NoPrune {
 		wouldPrune, previewErr = previewPrune(ctx, req.K8sClient, namespace, prunable, protected, recordedIdentity(prevRecord), instanceLog, previousIdentity(prevRecord), instanceID)
 		logMarked(ctx, req.K8sClient, removal.Marked, true, instanceLog)
-		logKeptClaims(keptClaims, true, instanceLog)
+		logKeptClaims(keptClaims, true, req.Restore == nil, instanceLog)
 	}
 
 	pruned := 0
@@ -508,7 +552,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			}
 			logMarked(ctx, req.K8sClient, removal.Marked, false, instanceLog)
 			if len(keptClaims) > 0 {
-				logKeptClaims(keptClaims, false, instanceLog)
+				logKeptClaims(keptClaims, false, req.Restore == nil, instanceLog)
 				recordEntries = append(append([]k8sinventory.Entry{}, recordEntries...), keptClaims...)
 			}
 		} else if skipped := inventory.OwnedStale(ctx, req.K8sClient, staleSet, recordedIdentity(prevRecord), previousIdentity(prevRecord), instanceID); len(skipped) > 0 {
@@ -528,21 +572,21 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 			return movedExit(err)
 		}
 		if err != nil {
-			instanceLog.Error(notRecorded)
+			instanceLog.Error(req.notRecorded())
 			return err
 		}
 		if overlap != overlapNone {
-			err := overlapError(overlap, name, namespace)
+			err := overlapError(&req, overlap, name, namespace)
 			instanceLog.Error(err.Error())
 			return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: err, Printed: true}
 		}
 
 		if len(notPruned) > 0 && canceled(ctx) {
 			return interrupted(instanceLog, fmt.Sprintf(
-				"everything was applied, %d stale resource(s) were not pruned and stay in the inventory; run apply again to finish", len(notPruned)))
+				"everything was applied, %d stale resource(s) were not pruned and stay in the inventory; %s to finish", len(notPruned), req.again()))
 		}
 		if len(notPruned) > 0 {
-			err := fmt.Errorf("%d stale resource(s) could not be pruned and stay in the inventory; fix the cause and run apply again to retry", len(notPruned))
+			err := fmt.Errorf("%d stale resource(s) could not be pruned and stay in the inventory; fix the cause and %s to retry", len(notPruned), req.again())
 			instanceLog.Error(err.Error())
 			return &opmexit.ExitError{Code: pruneExit, Err: err, Printed: true}
 		}
@@ -566,18 +610,25 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	// An interrupt that came after the last write is not lost: the command
 	// says so and does not exit 0, so that nothing after it goes on.
 	if !dryRun && canceled(ctx) {
-		return interrupted(instanceLog, "everything was applied and recorded before it stopped")
+		return interrupted(instanceLog, "everything was applied and recorded before it stopped"+req.finish())
 	}
 
 	switch {
 	case dryRun && !allLetGo:
 		instanceLog.Info(dryRunClosingLine(applyResult, wouldPrune))
+	case !dryRun && req.Restore != nil:
+		req.Restore.Done(outcomeOf(applyResult, pruned))
 	case !dryRun && !allLetGo:
 		output.Println(output.FormatCheckmark(closingLine(req, applyResult, pruned)))
 	}
 
 	if req.Options.Wait && !dryRun {
-		return waitForHealthy(ctx, req, applyResources, timeout, instanceLog)
+		if err := waitForHealthy(ctx, req, applyResources, timeout, instanceLog); err != nil {
+			return err
+		}
+		if !allLetGo {
+			rememberHealthy(ctx, &req, instanceLog)
+		}
 	}
 
 	return nil
@@ -728,8 +779,8 @@ func previewPrune(ctx context.Context, client *kubernetes.Client, namespace stri
 // --delete-data is not set: a count line that names the flag, then one line
 // per claim with the status "kept". The claims are kept on purpose, so every
 // line is informational and none is a warning. preview words the count line
-// for a dry run.
-func logKeptClaims(claims []k8sinventory.Entry, preview bool, instanceLog *log.Logger) {
+// for a dry run, and hasFlag says that the command has the flag to name.
+func logKeptClaims(claims []k8sinventory.Entry, preview, hasFlag bool, instanceLog *log.Logger) {
 	if len(claims) == 0 {
 		return
 	}
@@ -737,7 +788,11 @@ func logKeptClaims(claims []k8sinventory.Entry, preview bool, instanceLog *log.L
 	if preview {
 		verb = "would keep"
 	}
-	instanceLog.Info(fmt.Sprintf("%s %d stale PersistentVolumeClaim(s) and the data on them; pass --delete-data to prune them", verb, len(claims)))
+	line := fmt.Sprintf("%s %d stale PersistentVolumeClaim(s) and the data on them", verb, len(claims))
+	if hasFlag {
+		line += "; pass --delete-data to prune them"
+	}
+	instanceLog.Info(line)
 	for _, e := range claims {
 		instanceLog.Info(output.FormatResourceLine(e.Kind, e.Namespace, e.Name, output.StatusKept))
 	}
@@ -915,7 +970,9 @@ const (
 )
 
 // notRecorded is the closing advice for a record write that failed.
-const notRecorded = "the applied resources are not recorded, so status and delete do not see them; fix the cause and run apply again"
+func (req *Request) notRecorded() string {
+	return "the applied resources are not recorded, so status and delete do not see them; fix the cause and " + req.again()
+}
 
 // beingDeleted says that a finalizer holds the deleted record.
 func beingDeleted(name, namespace string) string {
@@ -924,7 +981,14 @@ func beingDeleted(name, namespace string) string {
 
 // overlapError is the failure of an apply that applied everything and then
 // found the overlap.
-func overlapError(o overlap, name, namespace string) error {
+func overlapError(req *Request, o overlap, name, namespace string) error {
+	if req.Restore != nil && o == overlapDeleted {
+		return fmt.Errorf("%s\nThe applied resources lose their record with it. Apply the instance from its files when the ModuleInstance is gone", beingDeleted(name, namespace))
+	}
+	if req.Restore != nil {
+		return fmt.Errorf("another opm command changed instance %q in namespace %q while this one ran, so the cluster can hold a mix of both\n"+
+			"The resources of both are recorded. To go on with this version, %s", name, namespace, req.again())
+	}
 	if o == overlapDeleted {
 		return fmt.Errorf("%s\nThe applied resources lose their record with it. Run apply again when the ModuleInstance is gone", beingDeleted(name, namespace))
 	}
@@ -1009,6 +1073,7 @@ func writeRecord(ctx context.Context, req Request, prevRecord *inventory.Record,
 		}
 		return overlapNone, &opmexit.ExitError{Code: cmdutil.ExitCodeFromK8sError(err), Err: err, Printed: true}
 	}
+	remember(ctx, &req, instanceLog)
 	// Only now, when the record names both identities, may a kept object
 	// change the one it carries.
 	nameStuckIdentity(ctx, req, written, relabelAfterRecord(ctx, req, prevRecord, written.Inventory.Entries, instanceLog), instanceLog)
@@ -1060,8 +1125,8 @@ func recordStatus(req Request, prevRecord *inventory.Record, entries []k8sinvent
 		},
 		InstanceUUID:            inventory.ExtractInstanceUUID(sent),
 		LastAppliedRenderDigest: manifestDigest,
-		LastAppliedSourceDigest: sourceDigest(modulePath, moduleVersion),
-		LastAppliedConfigDigest: valuesDigest(result.Values),
+		LastAppliedSourceDigest: inventory.SourceDigest(modulePath, moduleVersion),
+		LastAppliedConfigDigest: inventory.ValuesDigest(result.Values),
 		LastAppliedAt:           time.Now().UTC().Format(time.RFC3339),
 	}
 	if in.InstanceUUID == "" {
@@ -1366,39 +1431,6 @@ func FormatApplySummary(r *kubernetes.ApplyResult) string {
 		summary += fmt.Sprintf(" (%s)", strings.Join(parts, ", "))
 	}
 	return summary
-}
-
-// sourceDigest returns a deterministic digest identifying the module source of
-// this apply, derived from the canonical module reference (path@version). For
-// any non-empty reference this is byte-identical to the controller's
-// ModuleSourceDigest (opm-controller internal/status): on the CUE-native
-// resolution path BOTH actors use the reference-identity digest — there is no
-// Flux artifact content digest here. Do not change one side without the
-// other. The empty-reference guard below is CLI-only (omits the status field
-// instead of hashing "@"); enhancement 0006 guarantees a non-empty canonical reference on
-// every real apply, so the divergence is unreachable in practice.
-func sourceDigest(modulePath, moduleVersion string) string {
-	if modulePath == "" && moduleVersion == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(modulePath + "@" + moduleVersion))
-	return fmt.Sprintf("sha256:%x", sum)
-}
-
-// valuesDigest returns a deterministic digest of the unified values blob.
-// Canonical-JSON semantics match the controller's ConfigDigest, including the
-// empty case (SHA-256 of no bytes), so the field is cross-actor comparable.
-func valuesDigest(values map[string]any) string {
-	if len(values) == 0 {
-		sum := sha256.Sum256(nil)
-		return fmt.Sprintf("sha256:%x", sum)
-	}
-	b, err := json.Marshal(values)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return fmt.Sprintf("sha256:%x", sum)
 }
 
 // clusterCode is the exit code of a check that asks the cluster: 3 when it

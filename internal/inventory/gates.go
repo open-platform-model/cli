@@ -59,6 +59,9 @@ type CRDFields struct {
 	// Tasks is status.tasks. Unlike the others it is false for a CRD that
 	// cannot be checked: a write of a field the schema lacks fails.
 	Tasks bool
+	// Revisions is status.revisions. It is true for a CRD that cannot be
+	// checked: the answer to a write says whether the list was kept.
+	Revisions bool
 }
 
 // ReadCRDFieldFloor is GateCRDFieldFloor that also reports, from the same
@@ -78,7 +81,7 @@ func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, e
 		return CRDFields{}, fmt.Errorf("reading ModuleInstance CRD: %w", err)
 	}
 	if crd == nil {
-		return CRDFields{RequiredContracts: true, PreviousInstanceUUID: true}, nil
+		return CRDFields{RequiredContracts: true, PreviousInstanceUUID: true, Revisions: true}, nil
 	}
 	if err := CheckCRDFieldFloor(crd); err != nil {
 		return CRDFields{}, err
@@ -90,7 +93,10 @@ func ReadCRDFields(ctx context.Context, client *kubernetes.Client) (CRDFields, e
 	if fields.PreviousInstanceUUID, err = ModuleInstanceCRDHasField(crd, "status", "previousInstanceUUID"); err != nil {
 		return CRDFields{}, err
 	}
-	fields.Tasks, err = ModuleInstanceCRDHasField(crd, "status", "tasks")
+	if fields.Tasks, err = ModuleInstanceCRDHasField(crd, "status", "tasks"); err != nil {
+		return CRDFields{}, err
+	}
+	fields.Revisions, err = ModuleInstanceCRDHasField(crd, "status", "revisions")
 	return fields, err
 }
 
@@ -224,10 +230,10 @@ func (s KeepSupport) DescribeWrongMark(m kubernetes.WrongMark) string {
 		fate := "The mark set by hand stays"
 		if !s.Known || s.Unread {
 			fate = fmt.Sprintf("A controller from %s on leaves the mark set by hand, an older one writes this value over it", KeepMarkSince)
-			if m.Kind == "Job" {
+			if m.Kind == kindJob {
 				fate += ". A Job that is replaced has this value"
 			}
-		} else if m.Kind == "Job" {
+		} else if m.Kind == kindJob {
 			fate += ", unless the Job is replaced"
 		}
 		return fmt.Sprintf(`%s: the annotation %s has the value %q in the module; allowed are "true" and "false". %s`, object, opmlabels.AnnotationKeep, m.Value, fate)
