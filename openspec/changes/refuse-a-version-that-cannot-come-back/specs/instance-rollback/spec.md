@@ -28,6 +28,11 @@ When the revision has no `restore` and its build gives another render digest tha
 - **WHEN** an entry of an earlier release has the digest of the new build
 - **THEN** the command goes on, and the new revision is `Exact`
 
+#### Scenario: The files named a newer catalog than the module
+
+- **WHEN** an earlier release applied the version, which noted no catalogs, the cluster has no Platform, and the revision after it notes the catalogs of the files
+- **THEN** the command builds with those catalogs, and goes on when that gives the digest of the revision
+
 #### Scenario: Other objects
 
 - **WHEN** the digest differs
