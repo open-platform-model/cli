@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/open-platform-model/cli/compare/v1.8.0...v1.9.0) (2027-01-02)
+
+
+### Features
+
+* **apply:** wait until an app is healthy and leave named fields alone ([#590](https://github.com/open-platform-model/cli/issues/590)) ([04bc924](https://github.com/open-platform-model/cli/commit/04bc92453d914e99b77b4d442013f75126d898b1))
+
 ## [1.8.0](https://github.com/open-platform-model/cli/compare/v1.7.0...v1.8.0) (2027-01-01)
 
 
