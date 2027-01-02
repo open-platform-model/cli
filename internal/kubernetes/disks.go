@@ -37,6 +37,8 @@ type DiskCheck struct {
 	// and judges it as absent from the render, instead of failing. It is for a
 	// caller who does not apply the objects and needs no right on them.
 	AllowUnreadable bool
+	// IgnoresUnmanaged is that of DiffOptions.
+	IgnoresUnmanaged func() bool
 }
 
 // CheckDisks reads the live StatefulSets and claims of the rendered
@@ -48,7 +50,7 @@ type DiskCheck struct {
 // A StatefulSet the caller may not read fails the check, unless
 // check.AllowUnreadable is set.
 func CheckDisks(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, check DiskCheck) error {
-	checked, sets, err := liveStatefulSets(ctx, client, rendered, check.AllowUnreadable)
+	checked, sets, err := liveStatefulSets(ctx, client, rendered, check)
 	if err != nil {
 		return err
 	}
@@ -71,8 +73,8 @@ func CheckDisks(ctx context.Context, client *Client, rendered []*unstructured.Un
 }
 
 // liveStatefulSets reads the live StatefulSet of each rendered one. checked is
-// rendered without those that could not be read.
-func liveStatefulSets(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, allowUnreadable bool) (checked, live []*unstructured.Unstructured, err error) {
+// rendered as the apply sends it, without those that could not be read.
+func liveStatefulSets(ctx context.Context, client *Client, rendered []*unstructured.Unstructured, check DiskCheck) (checked, live []*unstructured.Unstructured, err error) {
 	for _, obj := range rendered {
 		gvk := obj.GroupVersionKind()
 		if gvk.Group != "apps" || gvk.Kind != kindStatefulSet {
@@ -87,8 +89,11 @@ func liveStatefulSets(ctx context.Context, client *Client, rendered []*unstructu
 		switch {
 		case err == nil:
 			live = append(live, got)
+			if send, _ := leaveUnmanaged(obj, got); send != obj && !asked(check.IgnoresUnmanaged) {
+				obj = send
+			}
 		case apierrors.IsNotFound(err) || IsKindNotServed(err):
-		case apierrors.IsForbidden(err) && allowUnreadable:
+		case apierrors.IsForbidden(err) && check.AllowUnreadable:
 			output.Warn(fmt.Sprintf("could not read StatefulSet %s/%s, so its disks are not checked here: %v", obj.GetNamespace(), obj.GetName(), err))
 			continue
 		default:

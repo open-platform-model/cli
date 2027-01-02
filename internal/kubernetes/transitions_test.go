@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 )
 
 func managedEntry(manager, fields string) metav1.ManagedFieldsEntry {
@@ -66,6 +68,23 @@ func TestBeforeApply_RemovesTheDroppedSecretKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"would remove key password"}, notes)
 	assert.Len(t, *sent, 1, "a dry run changes nothing")
+}
+
+// A key that the Secret names as unmanaged stays, and no line says otherwise.
+func TestBeforeApply_KeepsANamedSecretKey(t *testing.T) {
+	live := secret(map[string]any{"new": "bg==", "password": "b2xk"})
+	live.SetAnnotations(map[string]string{opmlabels.AnnotationUnmanagedFields: ".data.password"})
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{managedEntry("opm-cli", `{"f:stringData":{"f:new":{},"f:password":{}}}`)})
+	client, sent := transitionCluster(live)
+
+	for _, dryRun := range []bool{true, false} {
+		_, changed, notes, err := beforeApply(context.Background(), client.ResourceClient(liveGVR(live), "apps"), secret(map[string]any{"new": "bg=="}), live, dryRun)
+
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Empty(t, notes)
+		assert.Empty(t, *sent)
+	}
 }
 
 // After the controller applied an object and it came back, both hold its

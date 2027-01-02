@@ -164,9 +164,9 @@ Examples:
 	c.MarkFlagsMutuallyExclusive("no-prune", "delete-data")
 	c.Flags().BoolVar(&forceFlag, "force", false, "Allow empty render to prune all previously tracked resources")
 	c.Flags().BoolVar(&waitFlag, "wait", false,
-		"Wait until every applied resource is healthy before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
+		"Wait until every applied resource is healthy before returning; for a controller-managed instance, until the controller reports it healthy; fails at once when a Job fails or the rollout of a Deployment gets stuck (skipped on --dry-run)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
-		"Bound on the CustomResourceDefinition establish wait (counted from the start of the apply), on the --wait readiness wait, and on the controller-reconcile wait (controller-managed instances)")
+		"Bound on the CustomResourceDefinition establish wait (counted from the start of the apply), on the --wait readiness wait, and, for a controller-managed instance, on the whole wait for the controller: the reconcile and, with --wait, the health")
 
 	return c
 }

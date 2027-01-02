@@ -79,7 +79,7 @@ Use `opm instance` when you are starting from an instance file or when you want 
 | `instance init` | Create a standalone instance package (`cue.mod/module.cue`, `instance.cue`, `values.cue`) for a published module, pinned and ready to build |
 | `instance vet` | Validate an instance file without generating manifests |
 | `instance build` | Render an instance file or instance package directory to manifests (a module directory is refused: use `module build`) |
-| `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until every resource is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
+| `instance apply` | Deploy an instance file to a cluster (`--wait` blocks until the instance is healthy; for a CLI-managed instance the prune keeps PersistentVolumeClaims unless `--delete-data`) |
 | `instance diff` | Compare an instance file with live cluster state; a controller-owned instance renders as the controller, so its managed-by label is not a change |
 | `instance status` | Show resource status for a deployed instance |
 | `instance tree` | Show instance resource hierarchy |
@@ -100,7 +100,15 @@ existing owner. A CLI-managed apply returns once the cluster accepts the
 objects; pass `--wait` to block until every applied resource is healthy (a
 finished Deployment, StatefulSet or DaemonSet rollout, a completed Job, a bound
 claim), bounded by `--timeout` (default 5m). On timeout it exits non-zero and
-names the resources still pending.
+names the resources still pending. It does not wait for the timeout when a Job
+has failed or a Deployment is past its progress deadline: it exits non-zero at
+once and names them. A rollout that was stuck already before the apply is waited
+for, because its cause may be repaired.
+
+An object can name fields that an apply leaves as they are in the cluster, one on
+each line of the annotation `opmodel.dev/unmanaged-fields`, such as
+`.spec.replicas`. The apply, its dry run and `instance diff` name each of them
+that differs from the module.
 
 **Controller-managed** (`spec.owner: controller`): the controller reconciles the
 instance, and the CLI edits its spec rather than the cluster. A
@@ -110,7 +118,7 @@ between the two.
 
 | Command | Against a controller-managed instance |
 |---------|--------------------------------------|
-| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
+| `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. With `--wait` it waits until the controller reports the instance healthy, and fails when that does not happen within `--timeout`, or at once when it reports a failed Job or a Deployment that got past its progress deadline. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune`, the namespace and the controller — see below. |
 
 > **Three settings decide whether a controller-owned delete removes anything:**

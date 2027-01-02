@@ -348,6 +348,35 @@ func TestExecute_DiskGuardOnAControllerManagedInstance(t *testing.T) {
 			assert.Empty(t, cluster.writes())
 		})
 	}
+	// A controller that does not know the annotation sets the named field, so
+	// the guard judges what the module says.
+	for controller, refused := range map[string]bool{"": true, "1.6.1": true, inventory.UnmanagedFieldsSince: false} {
+		t.Run("the disk is a named field, controller "+controller, func(t *testing.T) {
+			captureLog(t)
+			const field = `.spec.template.spec.volumes[name="data"].persistentVolumeClaim.claimName`
+			moved := diskSet(false)
+			require.NoError(t, unstructured.SetNestedSlice(moved.Object, []any{
+				map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": "moved-data"}},
+			}, "spec", "template", "spec", "volumes"))
+			platform := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "opmodel.dev/v1alpha1", "kind": "Platform",
+				"metadata": map[string]any{"name": inventory.PlatformSingletonName},
+				"status":   map[string]any{"controllerVersion": controller},
+			}}
+			cluster := diskCluster(naming(moved, field), diskClaim("moved-data"), diskClaim(namedClaim))
+			require.NoError(t, cluster.dyn.Tracker().Create(inventory.PlatformGVR, platform, ""))
+			req := diskRequest(cluster, Options{}, false)
+
+			err := guardDisks(context.Background(), req, nil, req.Result.Resources, nil, true, true)
+
+			if refused {
+				var refusal *kubernetes.DiskRefusalError
+				require.ErrorAs(t, err, &refusal)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
 	t.Run("no right to read StatefulSets", func(t *testing.T) {
 		captureLog(t)
 		cluster := diskCluster(diskSet(false), diskClaim(namedClaim))

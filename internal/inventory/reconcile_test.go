@@ -8,6 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/open-platform-model/cli/internal/kubernetes"
 )
 
 // makeInstanceCR builds a ModuleInstance CR with a generation, an
@@ -181,6 +186,66 @@ func TestWaitForReconcile_AbsentCRTimesOutWithoutError(t *testing.T) {
 	assert.True(t, outcome.TimedOut)
 	assert.Nil(t, outcome.Record)
 	assert.Contains(t, outcome.Describe(), "readable")
+}
+
+// reconcileReports answers each read of the instance with the next condition,
+// and then with the last one.
+func reconcileReports(t *testing.T, generation int64, reports ...*Condition) *kubernetes.Client {
+	t.Helper()
+	client := newDynamicClient()
+	fake, ok := client.Dynamic.(*dynamicfake.FakeDynamicClient)
+	require.True(t, ok)
+	reads := 0
+	fake.PrependReactor("get", ResourceModuleInstances, func(k8stesting.Action) (bool, runtime.Object, error) {
+		ready := reports[min(reads, len(reports)-1)]
+		reads++
+		return true, makeInstanceCR(generation, ready.ObservedGeneration, ready), nil
+	})
+	return client
+}
+
+// The controller writes Ready=Unknown, Progressing for the new generation
+// when it begins: that is no verdict.
+func TestWaitForReconcile_GoesOnWhileTheControllerIsAtWork(t *testing.T) {
+	client := reconcileReports(t, 4,
+		readyCond(ConditionTrue, "ReconciliationSucceeded", 3),
+		readyCond(ConditionUnknown, "Progressing", 4),
+		readyCond(ConditionUnknown, "Progressing", 4),
+		readyCond(ConditionTrue, "ReconciliationSucceeded", 4))
+
+	outcome, err := waitForReconcile(context.Background(), client, "app", "ns", 4, 10*time.Second, time.Millisecond)
+
+	require.NoError(t, err)
+	assert.True(t, outcome.Reconciled(), outcome.Describe())
+}
+
+func TestWaitForReconcile_StillAtWorkWhenTheTimeIsUp(t *testing.T) {
+	client := reconcileReports(t, 4, readyCond(ConditionUnknown, "Progressing", 4))
+
+	outcome, err := waitForReconcile(context.Background(), client, "app", "ns", 4, 50*time.Millisecond, time.Millisecond)
+
+	require.NoError(t, err)
+	assert.False(t, outcome.Reconciled())
+	assert.True(t, outcome.TimedOut)
+	assert.Contains(t, outcome.Describe(), "timed out")
+	assert.Contains(t, outcome.Describe(), "Progressing")
+}
+
+// An instance that is no longer the controller's is not waited for.
+func TestWaitForReconcile_EndsWhenTheControllerLetGo(t *testing.T) {
+	client := reconcileReports(t, 4,
+		readyCond(ConditionUnknown, "Progressing", 4),
+		readyCond(ConditionUnknown, reasonManagedExternally, 4))
+
+	start := time.Now()
+	outcome, err := waitForReconcile(context.Background(), client, "app", "ns", 4, 10*time.Second, time.Millisecond)
+
+	require.NoError(t, err)
+	assert.False(t, outcome.Reconciled())
+	assert.False(t, outcome.TimedOut)
+	require.NotNil(t, outcome.Ready)
+	assert.Equal(t, reasonManagedExternally, outcome.Ready.Reason)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }
 
 func TestWaitForAbsence_ReturnsWhenCRIsGone(t *testing.T) {

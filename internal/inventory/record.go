@@ -53,6 +53,9 @@ type Record struct {
 	// defaulting contract; see ResolveOwnership.
 	Owner string
 
+	// Suspend is the CR's spec.suspend: the controller leaves it alone.
+	Suspend bool
+
 	// ModulePath and ModuleVersion are the CR's spec.module reference.
 	ModulePath    string
 	ModuleVersion string
@@ -139,6 +142,11 @@ type Record struct {
 	// ObservedGeneration is the CR's status.observedGeneration: the generation
 	// the controller last reconciled. Controller-written; the CLI only reads it.
 	ObservedGeneration int64
+
+	// LastHandledRequest is the CR's status.lastHandledReconcileAt: the value
+	// of the annotation opmodel.dev/reconcile-requested-at that the controller
+	// last acted on. Controller-written, since controller 1.1.0.
+	LastHandledRequest string
 
 	// Conditions is the CR's status.conditions block, controller-written. The
 	// CLI reads it to report reconcile outcomes (see ReadyFor).

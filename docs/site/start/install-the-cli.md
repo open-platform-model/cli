@@ -178,6 +178,38 @@ To load completion in every new shell, `opm completion <shell> --help` prints wh
 
 To upgrade, install the new version over the old one. These versions need a look first. Every version that is not listed needs nothing.
 
+### 1.9.0
+
+**`--wait` now tells the truth for an app that the controller manages.** Until now, `opm instance apply --wait` of such an app ended well as soon as the controller had applied the objects, also when the app never started. Now it succeeds only when the controller reports the app healthy, and it exits 1 when that does not happen within `--timeout`, 5 minutes unless you set it. **Check every script that passes `--wait`:** one that went on beside a broken app stops there now, and one whose app starts slowly needs a longer `--timeout`. The page [Wait until an app runs](/docs/diagnostics/wait-until-an-app-runs/) says what the wait looks at.
+
+Three details for such a script:
+
+- When the apply changes nothing, `--wait` asks the controller to look at the app again. The controller renders it once more.
+- A `--wait` that you interrupt with Ctrl-C exits 1. A script that looks for 130 has to look for 1.
+- The controller must be 1.1.0 or newer. With an older one, a `--wait` after an apply that changed nothing ends with an error.
+
+**`--wait` ends at once at a failure.** It no longer waits for the whole `--timeout` when a task has failed, or when Kubernetes reports the rollout of a `Deployment` as stuck. A rollout that was stuck already before the apply does not end it, because you may have repaired the cause. This holds for both owners. For an app of the controller, a failed task ends the wait early from controller 1.9.0 on. A failed task does not run again by itself: the error says what you need before the next apply, mostly a `kubectl delete job`.
+
+**An apply no longer fails while the controller is still at work.** For an app of the controller, `opm instance apply` could exit 1 with `Reconciliation in progress` although the change went through, also without `--wait`. Now it waits for the end of that work.
+
+**An apply to a suspended app says how it goes on.** The error has the command that takes `opmodel.dev/suspend` off the namespace, or sets `spec.suspend` to `false`. And an apply right after you took the annotation off waits for the controller, where it could end at once with the old report.
+
+**`--wait` of an app that `opm` manages looks at all objects at once.** Until now, an object that was healthy once was not looked at again, so an app that crashed while a task still ran counted as healthy. Now it has to be healthy at the end. The command also exits 1 when somebody applies another version while it waits, because the health of yours is then not known.
+
+**`--wait` sees a failed task that a policy rewrote.** When a policy of your cluster changes a task while it is made, such as its image, a second apply leaves the task as it is. `--wait` did not look at it then, and said that the app was healthy beside the failed task. Now it exits 1.
+
+**An object can name fields that `opm` leaves alone.** Set the annotation `opmodel.dev/unmanaged-fields` in the module, or by hand, with one field on each line:
+
+```bash
+kubectl annotate deployment shop-web -n shop opmodel.dev/unmanaged-fields=.spec.replicas
+```
+
+`apply`, its dry run and `opm instance diff` then keep the value of the cluster, and print `leaves .spec.replicas alone`. Write a field as Kubernetes does in a conflict, such as `.spec.template.spec.containers[name="web"].image`. A key with a dot stands as it is, such as `.data.db.password`. To keep a changed port, name the whole list, `.spec.ports`: a port that you name by its number stays beside the one of the module, and Kubernetes refuses two ports of one name. Such a refusal names the annotation. A line that names no field gives a warning and stops nothing. Of a list whose entries have no name, such as `.metadata.finalizers`, the output says only `.metadata.finalizers[an entry]`, because the value can be a password. To keep such an entry, name the whole list. A module sets the annotation on a component, so each object of the component gets it: there is no warning for the `Service` when the `Deployment` beside it has the field. **Upgrade every `opm` that applies the app, and for an app of the controller the controller to 1.9.0, before you rely on it:** an older one does not know the annotation and sets the field to the value of the module.
+
+**An object that cannot be read is no longer applied.** When the cluster gives no answer to the read right before an object is applied, `opm` tries again for some seconds. Then it leaves the object out, applies the others, and exits with an error that names it. Before, it went on as if the object were not there. Run the apply again when the cluster answers.
+
+**`opm instance status` and `--wait` judge some objects in another way.** A custom resource whose status is about an earlier version of its spec is `NotReady` now, until its program has seen the change. And an object of another project that shares its kind with one of Kubernetes, such as the `Service` of Knative, is judged by its own `Ready` condition. Both can show `NotReady` where the status looked fine before.
+
 ### 1.8.0
 
 **`opm` knows the two annotations of a namespace.** With controller 1.8.0, `opmodel.dev/suspend` holds all apps of a namespace, and `opmodel.dev/prune` decides whether their objects are deleted. See [Suspend or protect a namespace](/docs/operating/suspend-or-protect-a-namespace/). Use `opm` 1.8.0 for every person and every script before somebody sets `opmodel.dev/prune: "true"` or gives the controller `--default-prune`: before a delete, `opm` 1.7.0 and older say that the objects stay, and the controller deletes them.
