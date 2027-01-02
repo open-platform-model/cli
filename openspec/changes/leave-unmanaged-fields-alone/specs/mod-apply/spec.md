@@ -75,6 +75,20 @@ An apply and its dry run SHALL print one line for each field that was left alone
 - **WHEN** an apply leaves `.data.password` of a Secret alone
 - **THEN** the line names the key and no value
 
+### Requirement: No line prints the value of a list entry
+
+A list without keys names an entry by its value, which can be a password. Each line about a field that is left alone, taken back or held by another program MUST print the list with `[an entry]` behind it in place of the value.
+
+#### Scenario: An entry of a list without keys
+
+- **WHEN** an object names `.spec.tokens[="abc"]` and the value differs from the module
+- **THEN** the output says that the apply leaves `.spec.tokens[an entry]` alone, and does not hold `abc`
+
+#### Scenario: Such a line is copied into the annotation
+
+- **WHEN** the annotation holds `.spec.tokens[an entry]`
+- **THEN** the apply warns that the line names no field, and goes on
+
 ### Requirement: A line that fits another object of the component gives no warning
 
 An apply and its dry run SHALL NOT warn about a line that an object has from the module, which sets the annotation on a whole component, when another object of the same component, by the label `component.opmodel.dev/name`, has the line and the field. An object that does not exist yet, or could not be read, counts as one that has it. A line that only the object in the cluster holds, and a line that no object of the component has, SHALL give the warning.

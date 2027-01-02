@@ -464,6 +464,30 @@ func TestExecute_AnObjectThatAlwaysChangesIsNotApplied(t *testing.T) {
 
 // A line that names no field is reported once and stops nothing. The lines
 // beside it count.
+// A list without keys names an entry by its value, which no line prints. Who
+// copies such a line into the annotation gets a warning and no failed apply.
+func TestExecute_NamesAnEntryWithoutItsValue(t *testing.T) {
+	withReleasedCLIVersion(t)
+	const value, printed = "example.com/s3cret", ".metadata.finalizers[an entry]"
+	logBuf := captureLog(t)
+	cluster := newManagedCluster(t)
+	cluster.applyAs(byCLI, web(2, "shop:1"))
+	cluster.editAs(byEdit, web(0, ""), func(live *unstructured.Unstructured) { live.SetFinalizers([]string{value}) })
+
+	require.NoError(t, cluster.execute(Options{}, naming(web(2, "shop:2"), `.metadata.finalizers[="`+value+`"]`)), logBuf.String())
+
+	requireLeaves(t, logBuf.String(), web(0, ""), printed)
+	assert.NotContains(t, logBuf.String(), "s3cret")
+
+	logBuf.Reset()
+	require.NoError(t, cluster.execute(Options{}, naming(web(2, "shop:3"), printed)), logBuf.String())
+
+	assert.Contains(t, logLine(logBuf.String(), `holds "`+printed+`", which names no field`), "WARN")
+	requireLeaves(t, logBuf.String(), web(0, ""))
+	assert.Equal(t, []string{value}, cluster.stands(web(0, "")).GetFinalizers())
+	cluster.assertWeb(2, "shop:3")
+}
+
 func TestExecute_WarnsAboutALineThatNamesNoField(t *testing.T) {
 	withReleasedCLIVersion(t)
 	warning := `Deployment/shop: opmodel.dev/unmanaged-fields holds ".spec.replica", which names no field that OPM can leave alone`
