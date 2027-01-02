@@ -38,6 +38,8 @@ Only what the revision holds: module, version, values, and the catalogs that it 
 
 An earlier release applied it, or the check failed. Its render digest is compared with that of the new build. **Decision**: when they differ, the command refuses. **Rationale**: a newer catalog and a field of the files look the same then.
 
+Without a Platform in the cluster, such a version does not say which catalogs its files named, and the module often names older ones. The command first tries those that the revision next to it notes for the same module. The digest decides whether they were the right ones.
+
 ### Another catalog
 
 For a version that is `Exact`, other objects can only come from another platform or catalog. That is how every apply works after an update of the catalog, so the command says it and goes on.
@@ -75,14 +77,14 @@ Example:
 ```text
 $ opm instance rollback limits 2 -n limits
 revision 2 of instance "limits" cannot be brought back: its files set what the ModuleInstance does not hold
-  Deployment/limits-web .spec.template.spec.containers[name="web"].resources
+  Deployment/limits-web .spec.template.spec.containers[name="web"].resources.limits.memory
 Apply that version from its files, or name another revision. Nothing was changed
 ```
 
 After an apply:
 
 ```text
-'opm instance rollback' cannot bring this version back: only its files set Deployment/limits-web .spec.template.spec.containers[name="web"].resources
+'opm instance rollback' cannot bring this version back: only its files set Deployment/limits-web .spec.template.spec.containers[name="web"].resources.limits.memory
 ```
 
 ## Risks / Trade-offs
