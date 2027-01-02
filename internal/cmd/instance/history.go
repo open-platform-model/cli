@@ -49,8 +49,9 @@ The ModuleInstance remembers ten revisions, or as many as
 spec.revisionHistoryLimit says. With 0 it remembers none, and the next apply
 removes those that there are. The newest one and the last healthy one that an app
 can go back to always stay. Values above 256 KiB in all revisions together are
-not kept. 'opm instance rollback' brings a
-revision back.
+not kept. 'opm instance rollback' brings a revision back. One that says "only
+from its files" had more than its values: a field that only its files set, or a
+module from a folder. Only an apply of those files brings it back.
 
 --revision shows one revision with the values of its settings, which can hold a
 password. With -o yaml that is a values file that -f of other commands takes.
@@ -139,6 +140,8 @@ type revisionRow struct {
 	RestoredFrom int64         `json:"restoredFrom,omitempty"`
 	// Restore says whether the record alone can build this version again.
 	Restore string `json:"restore,omitempty"`
+	// PackageFields names the fields that only the files of this version set.
+	PackageFields []string `json:"packageFields,omitempty"`
 	// Changed names what is not as in the revision before. It names no setting
 	// next to a revision without its values.
 	Changed []string `json:"changed"`
@@ -157,7 +160,7 @@ type moduleVersion struct {
 func rowOf(r *revisions.Revision) revisionRow {
 	row := revisionRow{
 		Revision: r.Number, Module: moduleVersion{r.ModulePath, r.ModuleVersion}, AppliedAt: r.AppliedAt.Format(time.RFC3339),
-		RenderDigest: r.RenderDigest, RestoredFrom: r.RestoredFrom, Restore: string(r.Restore), Changed: []string{},
+		RenderDigest: r.RenderDigest, RestoredFrom: r.RestoredFrom, Restore: string(r.Restore), PackageFields: r.PackageFields, Changed: []string{},
 	}
 	if !r.HealthyAt.IsZero() {
 		row.HealthyAt = r.HealthyAt.Format(time.RFC3339)
@@ -196,7 +199,11 @@ func changedNames(before, after *revisions.Revision) []string {
 	if before.Restore == revisions.TooLarge || after.Restore == revisions.TooLarge {
 		return names
 	}
-	return append(names, changedSettings("", settingsOf(before), settingsOf(after))...)
+	names = append(names, changedSettings("", settingsOf(before), settingsOf(after))...)
+	if len(names) == 0 && !revisions.SameVersion(*before, *after) {
+		names = append(names, "files of the instance")
+	}
+	return names
 }
 
 func settingsOf(r *revisions.Revision) map[string]any {
@@ -292,8 +299,12 @@ func (row *revisionRow) changedCell(all bool) string {
 			cell = "?"
 		}
 	}
-	if row.Restore == string(revisions.TooLarge) {
+	switch revisions.Restore(row.Restore) {
+	case revisions.TooLarge:
 		cell += " (values too large, not kept)"
+	case revisions.PackageFields, revisions.LocalModule:
+		cell += " (only from its files)"
+	case revisions.Exact:
 	}
 	if row.RestoredFrom != 0 {
 		cell += fmt.Sprintf(" (back to %d)", row.RestoredFrom)

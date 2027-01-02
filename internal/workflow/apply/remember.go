@@ -37,8 +37,9 @@ func warnNotRemembered(req *Request, instanceLog *log.Logger) {
 	}
 }
 
-// appliedRevision is the version that result is, as a new entry of the list.
-func appliedRevision(result *workflowrender.Result, restore *Restore) (revisions.Revision, error) {
+// version is what the apply applies, as a new entry of the list.
+func (req *Request) version() (revisions.Revision, error) {
+	result := req.Result
 	path, version := workflowrender.CanonicalModuleRef(result.Module)
 	values, err := json.Marshal(result.Values)
 	if err != nil {
@@ -55,8 +56,11 @@ func appliedRevision(result *workflowrender.Result, restore *Restore) (revisions
 	if result.Platform.Source == platform.SourceModuleDeps {
 		next.Catalogs = result.Platform.Pins
 	}
-	if restore != nil {
-		next.RestoredFrom = restore.To
+	switch {
+	case req.Restore != nil:
+		next.RestoredFrom, next.Restore = req.Restore.To, revisions.Exact // built from the record alone
+	case req.checked != nil:
+		next.Restore, next.PackageFields = req.checked.restore, req.checked.fields
 	}
 	return next, nil
 }
@@ -72,7 +76,7 @@ func remember(ctx context.Context, req *Request, instanceLog *log.Logger) {
 		return
 	}
 	tooLarge := false
-	next, err := appliedRevision(req.Result, req.Restore)
+	next, err := req.version()
 	if err == nil {
 		err = inventory.ReviseRecord(ctx, req.K8sClient, req.Result.Instance.Name, req.Result.Instance.Namespace,
 			func(now *inventory.Record) []revisions.Revision {
@@ -102,7 +106,9 @@ func remember(ctx context.Context, req *Request, instanceLog *log.Logger) {
 	}
 	if tooLarge {
 		instanceLog.Warn("the values of this version are too large to keep, so 'opm instance rollback' cannot bring it back")
+		return
 	}
+	req.sayCheck(instanceLog)
 }
 
 // rememberHealthy notes that the version that was applied was seen healthy.
@@ -110,7 +116,7 @@ func rememberHealthy(ctx context.Context, req *Request, instanceLog *log.Logger)
 	if !req.remembers() {
 		return
 	}
-	next, err := appliedRevision(req.Result, req.Restore)
+	next, err := req.version()
 	if err != nil {
 		return // remember said so
 	}
@@ -213,18 +219,14 @@ func refuseRestore(req *Request, rec *inventory.Record) error {
 // from, each time until the files change or the caller allows it: a job applies
 // the same files every night, and nobody reads what it says. rec is nil when
 // there is none.
-func refuseLeftBehind(req *Request, rec *inventory.Record) error {
+func refuseLeftBehind(ctx context.Context, req *Request, rec *inventory.Record) error {
 	if rec == nil || req.Restore != nil || req.Options.AllowRolledBack {
 		return nil
 	}
-	next, err := appliedRevision(req.Result, nil)
-	if err != nil {
-		return nil //nolint:nilerr // remember says that the values cannot be read
-	}
 	all := rec.Versions()
-	behind, ok := revisions.LeftBehind(all, next)
-	if !ok {
-		return nil
+	behind, ok, err := req.leftBehind(ctx, rec, all)
+	if err != nil || !ok {
+		return err
 	}
 	when := ""
 	for i := range all {

@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -92,6 +94,11 @@ spec.prune when the controller does not report it), apply also refuses --no-prun
 it is not known yet whether the controller prunes, as right after its upgrade.
 The dry run lists what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
+
+When the version changes, apply builds the instance a second time from its module
+and its values alone, as 'opm instance rollback' would later. It says when that
+does not give the same objects, for example because the files also set a memory
+limit: that version can come back only from its files.
 
 Apply stops with exit code 2, before anything is written, when the files still
 hold a version that somebody went back from with 'opm instance rollback'. It
@@ -221,6 +228,9 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 		Log:       instanceLog,
 		WithoutFiles: func(ctx context.Context) (*render.Result, error) {
 			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
+		},
+		FromRevision: func(ctx context.Context, version revisions.Revision) (*render.Result, error) {
+			return render.FromRevision(ctx, result, version, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg, SkipUnprovided: rff.SkipUnprovided})
 		},
 		Options: workflowapply.Options{
 			DryRun:                 flags.DryRun,

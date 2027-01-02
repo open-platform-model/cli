@@ -49,7 +49,12 @@ func MarkOf(obj *unstructured.Unstructured) Field {
 
 // In names the field and its object in the output about an instance in
 // namespace, which shows only another namespace.
-func (f Field) In(namespace string) string {
+func (f Field) In(namespace string) string { return f.named(namespace, "  ") }
+
+// Short is In as status.revisions holds it.
+func (f Field) Short(namespace string) string { return f.named(namespace, " ") }
+
+func (f Field) named(namespace, gap string) string {
 	name := f.Kind + "/" + f.Name
 	if f.Namespace != "" && f.Namespace != namespace {
 		name = f.Kind + "/" + f.Namespace + "/" + f.Name
@@ -57,7 +62,7 @@ func (f Field) In(namespace string) string {
 	if f.Path == "" {
 		return name
 	}
-	return name + "  " + f.Path
+	return name + gap + f.Path
 }
 
 // FileOnlyMarks are the objects of files that its keep annotation holds, and

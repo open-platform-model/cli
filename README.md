@@ -101,6 +101,11 @@ is healthy. The files of the instance are not changed. While they still hold the
 version that you went back from, `opm instance apply` of them stops and changes
 nothing, until you change them or add `--allow-rolled-back`.
 
+The record holds the module and its values only. When the files of the instance
+set more, such as a memory limit, or the module comes from a folder, the apply
+says that this version can come back only from its files, and `opm instance
+rollback` refuses it and changes nothing.
+
 The contents of disks do not go back. When the newer version changed a database,
 the earlier one may not be able to read it, and OPM cannot know that.
 
