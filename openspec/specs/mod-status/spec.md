@@ -189,7 +189,7 @@ The `opm instance status` command SHALL evaluate resource health using category-
 
 ### Requirement: Passive kinds are reported as Applied and custom resources are healthy on a True Ready condition
 
-The `opm instance status` command SHALL evaluate resource health using category-specific criteria: **Passive** (ConfigMap, Secret, Service, ServiceAccount, RBAC kinds, and similar kinds with no readiness concept): reported as `Applied` on creation, which counts as healthy but does not claim readiness. **Custom** (CRD instances): healthy if `Ready` condition is present and True, otherwise treated as passive.
+The `opm instance status` command SHALL evaluate resource health using category-specific criteria: **Passive** (ConfigMap, Secret, Service, ServiceAccount, RBAC kinds, and similar kinds with no readiness concept): reported as `Applied` on creation, which counts as healthy but does not claim readiness. **Custom** (CRD instances): healthy if `Ready` condition is present and True, not ready while the status is about an earlier generation, otherwise treated as passive.
 
 #### Scenario: ConfigMap always healthy
 
@@ -206,6 +206,16 @@ The `opm instance status` command SHALL evaluate resource health using category-
 
 - **WHEN** a CRD instance has no `Ready` condition in its status
 - **THEN** the status output SHALL treat the resource as passive and show it as "Applied"
+
+#### Scenario: Custom resource whose status is about an earlier generation
+
+- **WHEN** a CRD instance has a `Ready` condition set to True and a `status.observedGeneration` below its generation
+- **THEN** the status output SHALL show the resource as "NotReady"
+
+#### Scenario: Custom resource that shares its kind with one of Kubernetes
+
+- **WHEN** a `Service` of the group `serving.knative.dev` has a `Ready` condition set to False
+- **THEN** the status output SHALL show the resource as "NotReady"
 
 ### Requirement: The default status output is a table with plain space-padded columns
 
