@@ -1,14 +1,20 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	opmexit "github.com/open-platform-model/cli/internal/exit"
+	"github.com/open-platform-model/cli/internal/platform"
 	"github.com/open-platform-model/cli/internal/workflow/apply"
+	"github.com/open-platform-model/cli/internal/workflow/render"
 )
 
 // Why `opm instance rollback` without a number does not take a revision.
@@ -290,6 +296,57 @@ func TestRollback_OfTheFirstChangeAfterTheUpdate(t *testing.T) {
 	c.assertRuns(web(1))
 	c.requireNumbers(1, 2, 3)
 	c.assertRestored(3, 1)
+}
+
+// The earlier release noted no catalogs, and the module names older ones than the
+// files did.
+func TestRollback_OfTheFirstChangeWithTheCatalogsOfTheFiles(t *testing.T) {
+	pins := []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.11.0"}}
+	prepare := func(t *testing.T, noted []revisions.Catalog) *versionsCluster {
+		c := newVersionsCluster(t)
+		c.earlierRelease(web(1))
+		next := c.files(web(2))
+		next.Platform = platform.Resolution{Source: platform.SourceModuleDeps, Pins: noted}
+		code, said := c.apply(next, apply.Options{})
+		require.Equal(t, 0, code, said)
+		c.changes, c.app.dryRuns = nil, nil
+		c.restored = func(opts render.RecordOpts, built *render.Result) (*render.Result, error) {
+			built.Platform = platform.Resolution{Source: platform.SourceModuleDeps, Pins: opts.Catalogs}
+			if slices.Equal(opts.Catalogs, pins) {
+				return built, nil
+			}
+			return c.newerCatalog(built), nil
+		}
+		return c
+	}
+	t.Run("they give the same objects", func(t *testing.T) {
+		c := prepare(t, pins)
+
+		code, said := c.rollback()
+
+		require.Equal(t, 0, code, said)
+		c.assertRuns(web(1))
+		assert.Len(t, c.asked, 1)
+		assert.Equal(t, c.entry(1)["renderDigest"], c.entry(3)["renderDigest"])
+	})
+	t.Run("they give other objects", func(t *testing.T) {
+		other := []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.12.0"}}
+		prepare(t, other).assertRefused(opmexit.ExitValidationError, "revision 1", "cannot be brought back", "same")
+	})
+	t.Run("they give nothing, and those of the module the same", func(t *testing.T) {
+		c := prepare(t, []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v5", Version: "v5.0.0"}})
+		c.restored = func(opts render.RecordOpts, built *render.Result) (*render.Result, error) {
+			if len(opts.Catalogs) > 0 {
+				return nil, errors.New("no such catalog")
+			}
+			return built, nil
+		}
+
+		code, said := c.rollback()
+
+		require.Equal(t, 0, code, said)
+		c.assertRuns(web(1))
+	})
 }
 
 // What runs is the version of the earlier release, and that is in no list yet.

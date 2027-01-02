@@ -81,15 +81,24 @@ func resolvePlatformEnv(ctx context.Context, k *kernel.Kernel, cfg *config.Globa
 			return nil, err
 		}
 	}
-	sel.ConfigPath = cfg.ConfigPath
-	sel.Registry = cfg.Registry
-	_, res, err := platform.Resolve(ctx, sel)
+	res, err := findPlatform(ctx, cfg, sel)
 	if err != nil {
-		return nil, platformResolveError(ctx, cfg, sel, err)
+		return nil, err
 	}
 	_, skewNote := skewPolicyFor(res, cfg)
 	output.Info(res.Describe() + skewNote)
 	return acquirePlatformEnv(ctx, k, cfg, res)
+}
+
+// findPlatform finds the platform of sel, and says nothing.
+func findPlatform(ctx context.Context, cfg *config.GlobalConfig, sel platform.ResolveOptions) (platform.Resolution, error) {
+	sel.ConfigPath = cfg.ConfigPath
+	sel.Registry = cfg.Registry
+	_, res, err := platform.Resolve(ctx, sel)
+	if err != nil {
+		return platform.Resolution{}, platformResolveError(ctx, cfg, sel, err)
+	}
+	return res, nil
 }
 
 // acquirePlatformEnv acquires the platform that res found.

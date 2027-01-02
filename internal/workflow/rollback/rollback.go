@@ -21,6 +21,7 @@ import (
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
 	"github.com/open-platform-model/cli/internal/kubernetes"
+	"github.com/open-platform-model/cli/internal/platform"
 	"github.com/open-platform-model/cli/internal/workflow/apply"
 	"github.com/open-platform-model/cli/internal/workflow/render"
 )
@@ -42,9 +43,12 @@ type Target struct {
 
 // Plan chooses the revision of rec with the number to, or the last healthy
 // version when to is 0. Then a way back that was never seen healthy comes first:
-// it is applied again. It refuses an instance of the controller, a number that
-// the record does not have, and a version without its values.
+// it is applied again. It refuses what another program writes, a number that the
+// record does not have, and a version that the record alone cannot build.
 func Plan(rec *inventory.Record, to int64) (*Target, error) {
+	if err := refuseWriter(rec); err != nil {
+		return nil, err
+	}
 	if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"the controller looks after instance %q, and this command brings back only what the CLI looks after\nNothing was changed", rec.Name)}
@@ -82,6 +86,9 @@ func Plan(rec *inventory.Record, to int64) (*Target, error) {
 	if err := HasValues(rec, &way.To); err != nil {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"%w\nApply that version from its files, or name another revision. Nothing was changed", err)}
+	}
+	if err := refuseFiles(rec, &way.To); err != nil {
+		return nil, err
 	}
 	return way, nil
 }
@@ -211,9 +218,9 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := BuildRecord(ctx, build)
+	result, err := req.buildVersion(ctx, build)
 	if err != nil {
-		return nil, err
+		return nil, req.notBuilt(err)
 	}
 	render.ShowOutput(result, render.ShowOutputOpts{Verbose: build.Config != nil && build.Config.Flags.Verbose})
 
@@ -222,6 +229,13 @@ func Execute(ctx context.Context, req Request) (*Outcome, error) {
 	if len(result.Resources) == 0 && !asThen {
 		return nil, &opmexit.ExitError{Code: opmexit.ExitValidationError, Err: fmt.Errorf(
 			"revision %d gives no object now, and gave some when it was applied\nNothing was changed", to.Number)}
+	}
+
+	if err := req.compare(asThen); err != nil {
+		return nil, err
+	}
+	if err := req.guardMarks(ctx, result); err != nil {
+		return nil, err
 	}
 
 	all := req.Record.Versions()
@@ -264,6 +278,44 @@ func (req *Request) build() (render.RecordOpts, error) {
 	opts := req.Build
 	opts.Record, opts.ModuleVersion, opts.Values, opts.Catalogs = &then, to.ModuleVersion, values, to.Catalogs
 	return opts, nil
+}
+
+// buildVersion builds the version. One of an earlier release notes no catalogs,
+// and the module names others than the files did. Those of the version next to it
+// are tried first, and taken only when they give the objects of then.
+func (req *Request) buildVersion(ctx context.Context, build render.RecordOpts) (*render.Result, error) {
+	to := &req.Target.To
+	if to.Restore != "" || len(to.Catalogs) > 0 {
+		return BuildRecord(ctx, build)
+	}
+	if near := catalogsNear(req.Record.Versions(), to); len(near) > 0 {
+		guess := build
+		guess.Catalogs = near
+		result, err := BuildRecord(ctx, guess)
+		// The catalogs of the cluster or of --platform go before the guess, and the
+		// second build would be the same.
+		if err == nil && (result.RenderDigest == to.RenderDigest || result.Platform.Source != platform.SourceModuleDeps) {
+			return result, nil
+		}
+	}
+	return BuildRecord(ctx, build)
+}
+
+// catalogsNear are the catalogs of the next revision after to that notes any for
+// the same module, else of the last one before it.
+func catalogsNear(all []revisions.Revision, to *revisions.Revision) []revisions.Catalog {
+	var before []revisions.Catalog
+	for i := range all {
+		r := &all[i]
+		switch {
+		case len(r.Catalogs) == 0 || r.ModulePath != to.ModulePath:
+		case r.Number > to.Number:
+			return r.Catalogs
+		default:
+			before = r.Catalogs
+		}
+	}
+	return before
 }
 
 // command is the command that finishes this way back.

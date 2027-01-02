@@ -65,7 +65,14 @@ for example, the earlier one may not be able to read it. OPM cannot know that.
 A one-time task of the earlier version runs again when it changed, as with every
 apply.
 
-An instance that the controller looks after is refused.
+A version is refused, and nothing changes, when it cannot come back in full: its
+files set more than the values, its module came from a folder, or the registry no
+longer has the module or a catalog. The same holds when a mark opmodel.dev/keep
+that only the files set would get lost. When only the catalog is another one than
+then, the command says so and goes on.
+
+An instance that the controller looks after is refused, one whose ModuleInstance
+Flux or Argo CD writes, and the controller itself.
 
 Exit codes: 0 when the app runs in that version and is healthy; 1 for a usage
 error, when the version was applied and is not healthy in time, or when the apply

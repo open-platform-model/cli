@@ -49,10 +49,19 @@ func (r *Record) RunningVersion() (revisions.Revision, error) {
 }
 
 // Holds reports whether the record holds the module, the version and the values
-// of a revision.
+// of a revision. What only the files set is not in it.
 func (r *Record) Holds(version revisions.Revision) bool {
 	now, err := r.RunningVersion()
-	return err == nil && revisions.SameVersion(now, version)
+	return err == nil && revisions.SameVersion(now, Unchecked(version))
+}
+
+// Unchecked is version without what is known of its files, so that only module,
+// version and values are compared. One without its values stays as it is.
+func Unchecked(version revisions.Revision) revisions.Revision {
+	if version.Restore != revisions.TooLarge {
+		version.Restore, version.PackageFields = "", nil
+	}
+	return version
 }
 
 // NewestRevision is the newest version that the record remembers; nil when it

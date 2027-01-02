@@ -138,6 +138,8 @@ type Request struct {
 	// newest the number of the newest revision then.
 	before *revisions.Revision
 	newest int64
+	// checked is the result of check; nil when nothing was checked.
+	checked *checked
 	// applied are the objects this apply created or updated without error,
 	// with the tasks it left alone as unchanged: what the record of applied
 	// tasks takes its digests from.
@@ -217,7 +219,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		if err := refuseRestore(&req, rec); err != nil {
 			return err
 		}
-		if err := refuseLeftBehind(&req, rec); err != nil {
+		if err := refuseLeftBehind(ctx, &req, rec); err != nil {
 			return err
 		}
 		if inventory.ResolveOwnership(rec) == inventory.ModeControllerOwned {
@@ -237,7 +239,7 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 	if err := refuseRestore(&req, prevRecord); err != nil {
 		return err
 	}
-	if err := refuseLeftBehind(&req, prevRecord); err != nil {
+	if err := refuseLeftBehind(ctx, &req, prevRecord); err != nil {
 		return err
 	}
 
@@ -368,6 +370,11 @@ func Execute(ctx context.Context, req Request) error { //nolint:gocyclo // orche
 		applyResources = withoutObjects(applyResources, unchanged)
 		warnWrongMarks(kubernetes.WrongMarks(unchanged), cliKeeps, instanceLog)
 		warnNotRemembered(&req, instanceLog)
+		if req.needsCheck(prevRecord) {
+			if err := req.check(ctx); err != nil {
+				return err
+			}
+		}
 		req.lookBefore(ctx, prevRecord)
 	}
 

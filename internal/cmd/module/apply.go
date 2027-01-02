@@ -7,6 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
@@ -258,6 +260,9 @@ func runModuleApply(args []string, cfg *config.GlobalConfig, rf *cmdutil.RenderF
 		Result:    result,
 		K8sClient: k8sClient,
 		Log:       instanceLog,
+		FromRevision: func(ctx context.Context, version revisions.Revision) (*render.Result, error) {
+			return render.FromRevision(ctx, result, version, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg, SkipUnprovided: rf.SkipUnprovided})
+		},
 		Options: workflowapply.Options{
 			DryRun:                 opts.dryRun,
 			CreateNS:               opts.createNS,
