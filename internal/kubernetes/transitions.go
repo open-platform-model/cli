@@ -58,11 +58,13 @@ const transitionAttempts = 3
 // applied before the instance came back to the CLI, removes the Secret keys
 // the module dropped, and hands the replica count over before the apply stops
 // rendering it. A dry run changes nothing and only says what would be removed.
-// current is the live object as it was last read: another writer may have
-// changed it since live. changed reports a write; notes are lines for the user.
-// An error means that the object must not be applied.
+// It judges what the apply sends, see asSent. current is the live object as it
+// was last read or written: another writer may have changed it since live.
+// changed reports a write; notes are lines for the user. An error means that
+// the object must not be applied.
 func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured, dryRun bool) (current *unstructured.Unstructured, changed bool, notes []string, err error) {
 	if dryRun {
+		rendered, _, _ = asSent(rendered, live)
 		notes = removedKeyNotes(RemovedSecretKeys(live, rendered), true)
 		for _, field := range takenOverRemovals(live, rendered, nil) {
 			notes = append(notes, "would remove "+field+", which the controller applied")
@@ -72,7 +74,8 @@ func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rende
 	for attempt := 1; ; attempt++ {
 		var did bool
 		var note []string
-		did, note, err = transition(ctx, resources, rendered, live)
+		send, _, _ := asSent(rendered, live)
+		live, did, note, err = transition(ctx, resources, send, live)
 		changed = changed || did
 		notes = append(notes, note...)
 		if err == nil || !apierrors.IsConflict(err) || attempt == transitionAttempts {
@@ -85,14 +88,15 @@ func beforeApply(ctx context.Context, resources dynamic.ResourceInterface, rende
 	}
 }
 
-func transition(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured) (changed bool, notes []string, err error) {
+// transition returns live as its last write answered it.
+func transition(ctx context.Context, resources dynamic.ResourceInterface, rendered, live *unstructured.Unstructured) (current *unstructured.Unstructured, changed bool, notes []string, err error) {
 	if merged, ok := takeOverControllerFields(live); ok {
 		for _, field := range takenOverRemovals(live, rendered, nil) {
 			notes = append(notes, "removes "+field+", which the controller applied")
 		}
 		live, err = mergePatch(ctx, resources, live, map[string]any{"metadata": map[string]any{"managedFields": merged}})
 		if err != nil {
-			return false, nil, fmt.Errorf("taking over the fields the controller applied: %w", err)
+			return nil, false, nil, fmt.Errorf("taking over the fields the controller applied: %w", err)
 		}
 		changed = true
 	}
@@ -103,25 +107,25 @@ func transition(ctx context.Context, resources dynamic.ResourceInterface, render
 		}
 		live, err = mergePatch(ctx, resources, live, map[string]any{"data": data})
 		if err != nil {
-			return changed, nil, fmt.Errorf("removing %s from the Secret: %w", strings.Join(keys, ", "), err)
+			return nil, changed, nil, fmt.Errorf("removing %s from the Secret: %w", strings.Join(keys, ", "), err)
 		}
 		changed, notes = true, append(notes, removedKeyNotes(keys, false)...)
 	}
 	if handover, ok := KeptReplicas(live, rendered); ok {
 		data, err := json.Marshal(handover.Apply)
 		if err != nil {
-			return changed, notes, err
+			return nil, changed, notes, err
 		}
-		_, err = resources.Patch(ctx, rendered.GetName(), types.ApplyPatchType, data, metav1.PatchOptions{
+		live, err = resources.Patch(ctx, rendered.GetName(), types.ApplyPatchType, data, metav1.PatchOptions{
 			FieldManager: handover.Manager,
 			Force:        output.BoolPtr(false),
 		})
 		if err != nil {
-			return changed, notes, fmt.Errorf("keeping the replica count: %w", err)
+			return nil, changed, notes, fmt.Errorf("keeping the replica count: %w", err)
 		}
 		changed = true
 	}
-	return changed, notes, nil
+	return live, changed, notes, nil
 }
 
 // mergePatch sends a merge patch that holds only while live is current.

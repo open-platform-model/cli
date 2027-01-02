@@ -82,6 +82,15 @@ func TestNewModuleApplyCmd_Flags(t *testing.T) {
 	}
 }
 
+// On an instance that the controller manages, --wait waits for the health too.
+func TestNewModuleApplyCmd_HelpSaysWhatWaitMeansForTheController(t *testing.T) {
+	flags := NewModuleApplyCmd(&config.GlobalConfig{}).Flags()
+
+	assert.Contains(t, flags.Lookup("wait").Usage, "controller reports")
+	assert.NotContains(t, flags.Lookup("wait").Usage, "always wait for the controller")
+	assert.Contains(t, flags.Lookup("timeout").Usage, "health")
+}
+
 func TestNewModuleApplyCmd_RegisteredOnModuleGroup(t *testing.T) {
 	group := NewModuleCmd(&config.GlobalConfig{})
 	var found bool

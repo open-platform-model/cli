@@ -85,6 +85,10 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 		req.Log.Warn(warning)
 	}
 
+	if req.Options.Wait {
+		return waitForControllerHealth(ctx, req, generation, generation == rec.Generation)
+	}
+
 	req.Log.Info("waiting for the controller to reconcile", "generation", generation)
 	outcome, err := inventory.WaitForReconcile(ctx, req.K8sClient, name, namespace, generation, req.Options.Timeout)
 	if err != nil {
@@ -92,9 +96,15 @@ func executeThinEditor(ctx context.Context, req Request, rec *inventory.Record) 
 	}
 
 	if !outcome.Reconciled() {
+		next := fmt.Sprintf(" — the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s", name, namespace)
+		if outcome.Suspended() {
+			byNamespace := inventory.ReadNamespaceMarks(ctx, req.K8sClient, namespace).Suspends()
+			if resume := resumeCommands(outcome.Record.Suspend, byNamespace, name, namespace); resume != "" {
+				next = ". " + resume
+			}
+		}
 		return &opmexit.ExitError{Code: opmexit.ExitGeneralError, Err: fmt.Errorf(
-			"the controller did not reconcile the updated spec: %s\nThe spec change is written — the controller will retry. Investigate with:\n  kubectl describe moduleinstance %s -n %s",
-			outcome.Describe(), name, namespace)}
+			"the controller did not reconcile the updated spec: %s\nThe spec change is written%s", outcome.Describe(), next)}
 	}
 
 	output.Println(output.FormatCheckmark("Instance updated — controller reconciled " + outcome.Ready.Describe()))

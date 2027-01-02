@@ -7,7 +7,6 @@ import (
 	"github.com/open-platform-model/library/opm/k8s/fieldowner"
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
 	"github.com/open-platform-model/library/opm/k8s/ownership"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -40,40 +39,19 @@ func withoutOverwrittenMark(rendered, live *unstructured.Unstructured) *unstruct
 	if !fieldowner.KeepSetByHand(fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers}) {
 		return rendered
 	}
-	return withoutKeep(rendered)
-}
-
-func withoutKeep(obj *unstructured.Unstructured) *unstructured.Unstructured {
-	obj = obj.DeepCopy()
+	obj := rendered.DeepCopy()
 	unstructured.RemoveNestedField(obj.Object, "metadata", "annotations", opmlabels.AnnotationKeep)
 	return obj
 }
 
-// withoutUnreadMark is rendered as an apply sends it over an object whose read
-// failed with readErr. Nobody knows whether somebody marked that object, so a
-// value that takes a mark off is left out. A value that holds the object is
-// sent: the mark may be that of the module, and it goes when its only owner no
-// longer sends it. An object that is not there gets the value of the module.
-func withoutUnreadMark(rendered *unstructured.Unstructured, readErr error) *unstructured.Unstructured {
-	if apierrors.IsNotFound(readErr) || !setsNoMark(rendered) {
-		return rendered
-	}
-	return withoutKeep(rendered)
-}
-
-// asSent is withoutOverwrittenMark for a caller that may not have read the
-// live object: it is read when live is nil and the answer depends on it.
-func asSent(ctx context.Context, client *Client, rendered, live *unstructured.Unstructured) *unstructured.Unstructured {
-	if !SetsKeep([]*unstructured.Unstructured{rendered}) {
-		return rendered
-	}
-	if live == nil {
-		var err error
-		if live, err = fetchLiveState(ctx, client, rendered); err != nil {
-			return withoutUnreadMark(rendered, err)
-		}
-	}
-	return withoutOverwrittenMark(rendered, live)
+// asSent is what an apply of the object of the module sends over live: without
+// the keep annotation when somebody marked the object by hand, and with the
+// fields that the object names as unmanaged at their value in the cluster.
+// named reports that it names some; left is what there is to say about them.
+func asSent(module, live *unstructured.Unstructured) (send *unstructured.Unstructured, left LeftAlone, named bool) {
+	marked := withoutOverwrittenMark(module, live)
+	send, left = leaveUnmanaged(marked, live)
+	return send, left, send != marked
 }
 
 // leftOutMark is the wrong value that the module writes and that the apply of
@@ -95,12 +73,6 @@ func SetsKeep(objects []*unstructured.Unstructured) bool {
 		_, set := obj.GetAnnotations()[opmlabels.AnnotationKeep]
 		return set
 	})
-}
-
-// setsNoMark reports whether obj carries the keep annotation with a value that
-// does not hold it.
-func setsNoMark(obj *unstructured.Unstructured) bool {
-	return SetsKeep([]*unstructured.Unstructured{obj}) && !ownership.MarkedKeep(obj.GetAnnotations())
 }
 
 // markAfterApply is the object to look at for the mark that rendered has after

@@ -311,7 +311,7 @@ func TestExecute_AFailedReadOfAStaleKeepValue(t *testing.T) {
 }
 
 // Where nothing is marked, looking for a wrong value sends no request: the
-// ones below are what the guard, the dry run, the apply and the prune need.
+// ones below are what the guard, the check, the apply and the prune need.
 func TestExecute_NoRequestForAKeepValueWithoutAMark(t *testing.T) {
 	withReleasedCLIVersion(t)
 	captureLog(t)
@@ -322,7 +322,7 @@ func TestExecute_NoRequestForAKeepValueWithoutAMark(t *testing.T) {
 		require.NoError(t, Execute(context.Background(), cluster.rendering(Options{}, demoSecret("db"))))
 	})
 
-	assert.Equal(t, []int{2, 1, 1, 1}, []int{
+	assert.Equal(t, []int{3, 1, 1, 1}, []int{
 		cluster.reads("secrets", "db"), cluster.reads("secrets", "old"), cluster.reads("persistentvolumeclaims", "data"),
 		cluster.reads("platforms", inventory.PlatformSingletonName),
 	})

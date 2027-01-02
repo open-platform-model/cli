@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 
 	"github.com/open-platform-model/cli/internal/output"
 	"github.com/open-platform-model/library/opm/k8s/fieldowner"
@@ -47,13 +48,57 @@ type ApplyOptions struct {
 
 	// Before, when set, runs in the turn of each object, right before it is
 	// applied. It is where something is removed that the apply of the object
-	// needs gone, so that nothing can stop the apply in between. An error
-	// keeps the object from being applied.
-	Before func(ctx context.Context, obj *unstructured.Unstructured) error
+	// needs gone, so that nothing can stop the apply in between. anew reports
+	// that it removed the object itself, so that its apply makes a new one. An
+	// error keeps the object from being applied.
+	Before func(ctx context.Context, obj *unstructured.Unstructured) (anew bool, err error)
 
 	// onStored, when set, gets the wrong keep annotations of each object that
 	// the API server accepted.
 	onStored func([]WrongMark)
+
+	// anew is the answer of Before for the object in hand.
+	anew bool
+
+	// rereads is the time Apply has left for reads without an answer. Nil
+	// means its own for one object.
+	rereads *rereads
+
+	// onLeftAlone gets what the apply of the object leaves alone, accepted or
+	// not. Nil prints that of an accepted one.
+	onLeftAlone func(LeftAlone)
+
+	// judged is what Apply leaves alone on each of its objects.
+	judged *applyJudged
+}
+
+// applyJudged holds what an apply leaves alone on each object, from the start
+// for all of them, and which of them were accepted.
+type applyJudged struct {
+	all      map[*unstructured.Unstructured]*LeftAlone
+	accepted []*LeftAlone
+}
+
+func newApplyJudged(objs []*unstructured.Unstructured) *applyJudged {
+	j := &applyJudged{all: make(map[*unstructured.Unstructured]*LeftAlone, len(objs))}
+	for _, obj := range objs {
+		_, left := leaveUnmanaged(obj, nil)
+		j.all[obj] = &left
+	}
+	return j
+}
+
+// warn prints the warnings about the accepted objects. It runs after the last
+// one, because only then it is known which lines another object can follow.
+func (j *applyJudged) warn(to *log.Logger) {
+	all := make([]judgedObject, 0, len(j.all))
+	for obj, left := range j.all {
+		all = append(all, judgedObject{rendered: obj, left: left})
+	}
+	dropComponentLines(all)
+	for _, left := range j.accepted {
+		left.printWarnings(to)
+	}
 }
 
 // stored hands on the wrong keep annotations after the apply of rendered over
@@ -151,6 +196,9 @@ type resourceError struct {
 	// server refuse the object.
 	HeldBy []fieldowner.TakenField
 
+	// LeftAlone is what the refused apply would have left alone.
+	LeftAlone *LeftAlone
+
 	// Object is the rendered object that was refused.
 	Object *unstructured.Unstructured
 
@@ -193,10 +241,13 @@ func Apply(ctx context.Context, client *Client, resources []*unstructured.Unstru
 	result := &ApplyResult{bringsWebhook: bringsWebhook(resources)}
 	opts.onStored = func(wrong []WrongMark) { result.WrongMarks = append(result.WrongMarks, wrong...) }
 	instanceLog := output.InstanceLogger(instanceName)
+	opts.rereads = newRereads(ctx)
 
 	sorted := append([]*unstructured.Unstructured(nil), resources...)
 	SortObjects(sorted, object.Ascending)
 	definitions, rest := splitClusterDefinitions(sorted)
+	opts.judged = newApplyJudged(sorted)
+	defer opts.judged.warn(instanceLog)
 
 	applied, err := applyStage(ctx, client, definitions, opts, dryRunSkips{}, result, instanceLog)
 	if err != nil {
@@ -288,11 +339,15 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 		}
 
 		if opts.Before != nil {
-			if err := opts.Before(ctx, res); err != nil {
+			var err error
+			if opts.anew, err = opts.Before(ctx, res); err != nil {
 				result.Errors = append(result.Errors, resourceError{Kind: kind, Name: name, Namespace: ns, Object: res, Err: err})
 				continue
 			}
 		}
+
+		left := opts.judged.all[res]
+		opts.onLeftAlone = func(l LeftAlone) { *left = l }
 
 		// A request that is canceled in flight may still be applied by the
 		// server, and the caller would not record it: let it finish.
@@ -314,11 +369,15 @@ func applyStage(ctx context.Context, client *Client, objs []*unstructured.Unstru
 				Name:      name,
 				Namespace: ns,
 				HeldBy:    heldBy,
+				LeftAlone: left,
 				Object:    res,
 				Err:       err,
 			})
 			continue
 		}
+
+		left.printLines(instanceLog)
+		opts.judged.accepted = append(opts.judged.accepted, left)
 
 		result.Applied++
 		switch status {
@@ -349,7 +408,7 @@ func (r *ApplyResult) addWrongMark(obj *unstructured.Unstructured) {
 // instead.
 func applyInTurn(ctx context.Context, client *Client, res *unstructured.Unstructured, opts ApplyOptions, instanceLog *log.Logger) (status string, absentBefore bool, notes []string, heldBy []fieldowner.TakenField, err error) {
 	status, absentBefore, notes, err = applyOne(ctx, client, res, opts)
-	if err == nil || opts.DryRun || IsDiscoveryFailure(err) || IsKindNotServed(err) {
+	if err == nil || opts.DryRun || IsDiscoveryFailure(err) || IsKindNotServed(err) || isUnread(err) {
 		return status, absentBefore, notes, nil, err
 	}
 	taken, heldBy, err := takeOverInTurn(ctx, client, res, err)
@@ -559,77 +618,137 @@ func ApplyOne(ctx context.Context, client *Client, obj *unstructured.Unstructure
 }
 
 // applyOne is ApplyOne that also reports whether the pre-apply read returned
-// NotFound, which, unlike the "created" status, no other read error implies.
+// NotFound. An object that names fields to leave alone is applied only as it
+// was read: when it changed in between, it is read and judged again.
 func applyOne(ctx context.Context, client *Client, obj *unstructured.Unstructured, opts ApplyOptions) (status string, absentBefore bool, notes []string, err error) {
 	gvr, err := client.ResourceFor(ctx, obj.GroupVersionKind())
 	if err != nil {
 		return "", false, nil, err
 	}
-	ns := obj.GetNamespace()
+	if opts.rereads == nil {
+		opts.rereads = newRereads(ctx)
+	}
+	resources := client.ResourceClient(gvr, obj.GetNamespace())
 
-	// Check if resource already exists to determine status after apply.
-	var existingVersion string
 	var changed bool
-	var current *unstructured.Unstructured
-	module := obj
-	existing, getErr := client.ResourceClient(gvr, ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
-	if getErr == nil {
-		existingVersion = existing.GetResourceVersion()
-		obj = guardPVCResize(ctx, client, withoutOverwrittenMark(obj, existing), existing)
-		current, changed, notes, err = beforeApply(ctx, client.ResourceClient(gvr, ns), obj, existing, opts.DryRun)
+	for attempt := 1; ; attempt++ {
+		turn, err := prepareApply(ctx, client, resources, obj, opts)
+		changed, notes = changed || turn.changed, append(notes, turn.notes...)
 		if err != nil {
 			return "", false, notes, err
 		}
-		if current != existing {
-			// Somebody may have set or taken off a mark since the first read.
-			obj = guardPVCResize(ctx, client, withoutOverwrittenMark(module, current), current)
+
+		data, err := json.Marshal(turn.send)
+		if err != nil {
+			return "", turn.absent, notes, fmt.Errorf("marshaling resource: %w", err)
 		}
-	} else {
-		obj = withoutUnreadMark(obj, getErr)
+		patchOpts := metav1.PatchOptions{FieldManager: fieldManagerName, Force: output.BoolPtr(true)}
+		if opts.DryRun {
+			patchOpts.DryRun = []string{metav1.DryRunAll}
+		}
+		result, err := resources.Patch(ctx, obj.GetName(), types.ApplyPatchType, data, patchOpts)
+		if turn.named && apierrors.IsConflict(err) && attempt < transitionAttempts {
+			continue
+		}
+		if err != nil {
+			err = turn.left.pointToKept(lastConflict(err, turn.named, attempt))
+		}
+		opts.leftAlone(turn.left, err == nil)
+		if err != nil {
+			return "", turn.absent, notes, err
+		}
+		opts.stored(result, obj, turn.send, turn.live)
+		return turn.status(result, changed, opts.DryRun), turn.absent, notes, nil
 	}
-	// If GET fails (NotFound or other), existingVersion stays empty -> "created"
-	absentBefore = apierrors.IsNotFound(getErr)
+}
 
-	data, err := json.Marshal(obj)
+// applyTurn is one object as it was read right before its apply, and what the
+// apply sends for it.
+type applyTurn struct {
+	// live is nil when the object does not exist, or was removed to be made
+	// anew. absent reports the answer that it does not exist.
+	live, send *unstructured.Unstructured
+	absent     bool
+	// named reports that the object names fields that are left alone, and left
+	// what there is to say about them.
+	named bool
+	left  LeftAlone
+	// changed and notes are those of beforeApply.
+	changed bool
+	notes   []string
+}
+
+// prepareApply reads the object, does what has to come before its apply, and
+// says what to send. An error means that the object must not be applied.
+func prepareApply(ctx context.Context, client *Client, resources dynamic.ResourceInterface, obj *unstructured.Unstructured, opts ApplyOptions) (applyTurn, error) {
+	turn := applyTurn{}
+	turn.send, turn.left = leaveUnmanaged(obj, nil)
+	live, err := readForApply(ctx, resources, obj.GetName(), opts.rereads)
+	// An object that was removed for its replacement is made anew, whatever
+	// the read says.
+	if err != nil && !opts.anew {
+		return turn, err
+	}
+	if live == nil {
+		turn.absent = err == nil
+		return turn, nil
+	}
+	turn.live, turn.changed, turn.notes, err = beforeApply(ctx, resources, obj, live, opts.DryRun)
 	if err != nil {
-		return "", absentBefore, notes, fmt.Errorf("marshaling resource: %w", err)
+		return turn, err
 	}
-
-	patchOpts := metav1.PatchOptions{
-		FieldManager: fieldManagerName,
-		Force:        output.BoolPtr(true),
+	turn.send, turn.left, turn.named = asSent(obj, turn.live)
+	if turn.named && !opts.DryRun {
+		turn.send.SetResourceVersion(turn.live.GetResourceVersion())
 	}
+	turn.send = guardPVCResize(ctx, client, turn.send, turn.live)
+	return turn, nil
+}
 
-	if opts.DryRun {
-		patchOpts.DryRun = []string{metav1.DryRunAll}
-	}
-
-	result, patchErr := client.ResourceClient(gvr, ns).Patch(
-		ctx, obj.GetName(), types.ApplyPatchType, data, patchOpts,
-	)
-
-	if patchErr != nil {
-		return "", absentBefore, notes, patchErr
-	}
-	opts.stored(result, module, obj, current)
-
-	// Determine status from before/after comparison.
-	if existingVersion == "" {
-		return output.StatusCreated, absentBefore, notes, nil
-	}
-	if opts.DryRun {
+// status compares the object before its apply with the answer. changed says
+// that a step before the apply wrote it.
+func (t applyTurn) status(answer *unstructured.Unstructured, changed, dryRun bool) string {
+	switch {
+	case t.live == nil:
+		return output.StatusCreated
+	case answer == nil:
+	case dryRun, t.named && !changed:
 		// A dry-run persists nothing, so the response carries the live
 		// resourceVersion whether or not the apply would change the object.
-		// Compare the response body with the live object instead.
-		if result != nil && dryRunUnchanged(existing, result) {
-			return output.StatusUnchanged, absentBefore, notes, nil
+		// Compare the response body with the live object instead. An apply that
+		// leaves a field alone gives a new resourceVersion although no value
+		// changes, because it takes part in the ownership of the field.
+		if dryRunUnchanged(t.live, answer) {
+			return output.StatusUnchanged
 		}
-		return output.StatusConfigured, absentBefore, notes, nil
+	case !changed && answer.GetResourceVersion() == t.live.GetResourceVersion():
+		return output.StatusUnchanged
 	}
-	if !changed && result != nil && result.GetResourceVersion() == existingVersion {
-		return output.StatusUnchanged, absentBefore, notes, nil
+	return output.StatusConfigured
+}
+
+// lastConflict words the conflict of an object that names fields to leave
+// alone and that was changed before each try.
+func lastConflict(err error, named bool, tries int) error {
+	if !named || !apierrors.IsConflict(err) {
+		return err
 	}
-	return output.StatusConfigured, absentBefore, notes, nil
+	return fmt.Errorf("it was changed by others before each of %d tries, so it was not applied: %w", tries, err)
+}
+
+// leftAlone hands left on, or prints that of an accepted apply.
+func (o ApplyOptions) leftAlone(left LeftAlone, accepted bool) {
+	switch {
+	case o.onLeftAlone != nil:
+		o.onLeftAlone(left)
+	case accepted:
+		for _, line := range left.Lines() {
+			output.Info(line)
+		}
+		for _, line := range left.Warnings() {
+			output.Warn(line)
+		}
+	}
 }
 
 // dryRunUnchanged reports whether a server-side dry-run apply response equals

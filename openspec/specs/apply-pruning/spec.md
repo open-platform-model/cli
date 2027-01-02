@@ -1229,12 +1229,12 @@ When a rendered object sets `opmodel.dev/keep` to another value than the live ob
 #### Scenario: The object cannot be read
 
 - **WHEN** the module sets `false` and the read of the object fails with anything but "not found"
-- **THEN** the apply sends the object without the annotation, and a mark in the cluster stays
+- **THEN** the apply does not send the object and names it in its error, and a mark in the cluster stays
 
 #### Scenario: An object that the module marks cannot be read
 
 - **WHEN** the module sets `true` and the read of the object fails
-- **THEN** the apply sends the annotation, so that the mark of the module stays
+- **THEN** the apply does not send the object, so that the mark of the module stays
 
 #### Scenario: Dry run
 
@@ -1245,3 +1245,8 @@ When a rendered object sets `opmodel.dev/keep` to another value than the live ob
 
 - **WHEN** the module sets `false` and a person set `ture`
 - **THEN** the value stays, and the apply reports it as not allowed
+
+#### Scenario: An object marked by hand that names fields
+
+- **WHEN** a person set `opmodel.dev/keep` to `true` and scaled an object whose annotation `opmodel.dev/unmanaged-fields` names `.spec.replicas`, and the module sets `false` and another number of replicas
+- **THEN** the mark and the number of replicas stay after the apply, its dry run and the diff say so, and the other fields are those of the module

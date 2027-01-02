@@ -397,6 +397,7 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 		LastAppliedSourceDigest: nestedString(obj.Object, "status", "lastAppliedSourceDigest"),
 		LastAppliedConfigDigest: nestedString(obj.Object, "status", "lastAppliedConfigDigest"),
 		LastAppliedAt:           nestedString(obj.Object, "status", "lastAppliedAt"),
+		LastHandledRequest:      nestedString(obj.Object, "status", "lastHandledReconcileAt"),
 		Generation:              obj.GetGeneration(),
 		Conditions:              conditionsFromUnstructured(obj),
 	}
@@ -417,6 +418,11 @@ func recordFromUnstructured(obj *unstructured.Unstructured) *Record {
 	}
 	rec.PruneReport = pruneReportFrom(obj)
 	rec.Prune, _ = rec.decidePrune()
+
+	//nolint:errcheck // best-effort read; absent or wrong-typed spec.suspend reads as false, the controller's own default
+	if suspend, ok, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); ok {
+		rec.Suspend = suspend
+	}
 
 	//nolint:errcheck // best-effort read; absent or wrong-typed spec.dataPolicy reads as empty, which the controller treats as Keep
 	if dataPolicy, ok, _ := unstructured.NestedString(obj.Object, "spec", "dataPolicy"); ok {

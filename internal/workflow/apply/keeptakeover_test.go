@@ -265,7 +265,7 @@ func (c *managedCluster) failReads(nth, count int, fault error) *int {
 }
 
 // The cluster does not say whether somebody marked the object. The apply then
-// leaves out the value of the module, whichever of its reads failed.
+// does not send it, whichever of its reads failed.
 func TestExecute_AFailedReadLeavesAMarkSetByHand(t *testing.T) {
 	withReleasedCLIVersion(t)
 	for name, fault := range map[string]error{
@@ -295,9 +295,9 @@ func TestExecute_AFailedReadLeavesAMarkSetByHand(t *testing.T) {
 }
 
 // The ownership check read the object, and then the cluster stops answering
-// reads. A policy that protects marks does not stop the apply: neither the
-// check before the first write nor the apply sends false.
-func TestExecute_FailedReadsDoNotStopTheApply(t *testing.T) {
+// reads. The check before the first write needs the object, so nothing is
+// written, and a policy that protects marks hears of no false.
+func TestExecute_FailedReadsStopTheApplyBeforeAnyWrite(t *testing.T) {
 	withReleasedCLIVersion(t)
 	c := newManagedCluster(t)
 	c.applyAs(byCLI, keeping(deployment(80), "false"))
@@ -310,11 +310,12 @@ func TestExecute_FailedReadsDoNotStopTheApply(t *testing.T) {
 	}
 	failed := c.failReads(2, 100, apierrors.NewInternalError(errors.New("etcd is away")))
 
-	require.NoError(t, c.execute(Options{}, keeping(deployment(9090), "false")))
+	err := c.execute(Options{}, keeping(deployment(9090), "false"))
 
-	assert.GreaterOrEqual(t, *failed, 2, "the read of the check and that of the apply")
+	require.ErrorContains(t, err, "nothing was written")
+	assert.NotZero(t, *failed)
 	c.noAnswer = nil
-	c.assertPorts(deployment(80), map[string]int64{"http": 9090})
+	c.assertPorts(deployment(80), map[string]int64{"http": 80})
 	assert.Equal(t, "true", c.keepValue(deployment(80)))
 }
 
@@ -414,8 +415,13 @@ func TestExecute_AFailedReadLeavesTheMarkOfTheModule(t *testing.T) {
 			c.applyAs(byCLI, keeping(deployment(80), value))
 			failed := c.failReads(nth, 1, apierrors.NewInternalError(errors.New("etcd is away")))
 
-			require.NoError(t, c.execute(Options{}, keeping(deployment(9090), value)))
+			err := c.execute(Options{}, keeping(deployment(9090), value))
 
+			if nth == 2 {
+				require.ErrorContains(t, err, "nothing was written", "the read of the check")
+			} else {
+				require.NoError(t, err, "the apply reads again")
+			}
 			if nth <= 3 {
 				assert.NotZero(t, *failed, "read %d, that of the check or that of the apply", nth)
 			}

@@ -74,6 +74,9 @@ type DiffResult struct {
 	Partial []*DiffError
 	// NoDryRun reports that the caller may not send a dry run.
 	NoDryRun bool
+	// LeftAlone lists what the apply leaves alone, an entry for each resource
+	// with something to name, also for one that counts as unchanged.
+	LeftAlone []LeftAlone
 	// WrongMarks are the rendered resources whose keep annotation has, after
 	// an apply, a value that is not allowed.
 	WrongMarks []WrongMark
@@ -377,9 +380,29 @@ type DiffOptions struct {
 	// do not. Empty compares only the fields the render holds.
 	FieldManager string
 
+	// IgnoresUnmanaged is set when the apply does not know the annotation
+	// opmodel.dev/unmanaged-fields: that of an older controller.
+	// It is asked only when an object names fields; nil means that it does.
+	IgnoresUnmanaged func() bool
 	// TakesOffMarks is set when the apply overwrites a keep mark that was set
 	// by hand: that of a controller that does not know the mark.
 	TakesOffMarks bool
+}
+
+// asSent is what the apply that the diff looks ahead to sends of module over
+// live, and what it leaves alone: left when it does not know the annotation.
+// A wrong keep annotation that only the module has goes into result.
+func (o DiffOptions) asSent(module, live *unstructured.Unstructured, left LeftAlone, result *DiffResult) (*unstructured.Unstructured, LeftAlone) {
+	marked := module
+	if !o.TakesOffMarks {
+		result.WrongMarks = append(result.WrongMarks, leftOutMark(module, live)...)
+		marked = withoutOverwrittenMark(module, live)
+	}
+	send, named := leaveUnmanaged(marked, live)
+	if send != marked && asked(o.IgnoresUnmanaged) {
+		return marked, left
+	}
+	return send, named
 }
 
 // Diff compares rendered resources against the live cluster state and returns categorized results.
@@ -403,7 +426,11 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	}
 
 	// Compare each rendered resource against live state
+	judged := make([]judgedObject, 0, len(resources))
+	var shown []*LeftAlone
 	for _, res := range resources {
+		_, left := leaveUnmanaged(res, nil)
+		judged = append(judged, judgedObject{rendered: res, left: &left})
 		kind := res.GetKind()
 		name := res.GetName()
 		ns := res.GetNamespace()
@@ -432,10 +459,8 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			continue
 		}
 
-		if !diffOpts.TakesOffMarks {
-			result.WrongMarks = append(result.WrongMarks, leftOutMark(res, live)...)
-			res = withoutOverwrittenMark(res, live)
-		}
+		module := res
+		res, left = diffOpts.asSent(res, live, left, result)
 
 		var notes []string
 		if diffOpts.FieldManager != "" {
@@ -453,6 +478,9 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 			})
 			continue
 		}
+
+		refused = left.pointToKept(refused)
+		shown = append(shown, &left)
 
 		if diffOutput == "" && refused == nil && len(notes) == 0 {
 			// No differences
@@ -472,11 +500,14 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 				Diff:      diffOutput,
 				Refused:   refused,
 				Notes:     notes,
-				Object:    res,
+				Object:    module,
 			})
 			result.Modified++
 		}
 	}
+
+	dropComponentLines(judged)
+	result.LeftAlone = withSomethingToName(shown)
 
 	// Detect orphaned resources (on cluster but not in local render)
 	orphans := findOrphans(renderedKeys, diffOpts.InventoryLive)
@@ -491,6 +522,17 @@ func Diff(ctx context.Context, client *Client, resources []*unstructured.Unstruc
 	}
 
 	return result, nil
+}
+
+// withSomethingToName keeps the objects with a field or a line to name.
+func withSomethingToName(all []*LeftAlone) []LeftAlone {
+	var named []LeftAlone
+	for _, left := range all {
+		if len(left.Fields)+len(left.Ignored) > 0 {
+			named = append(named, *left)
+		}
+	}
+	return named
 }
 
 // addWrongMark records the wrong keep annotation of obj, if it has one.

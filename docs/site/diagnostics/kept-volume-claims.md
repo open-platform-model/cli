@@ -68,7 +68,7 @@ One case differs. When the module already marks the object `true` and you set `t
 
 One more thing takes a mark off without you: a finished `Job` that a new version of the module changes is deleted and created again, and the new one has the annotations of the module.
 
-Do not set a mark while an apply of the same instance runs. `opm` reads each object shortly before it writes it. When the module sets the annotation to another value, that value replaces a mark that you set in between, and nothing tells you. The same happens to an older mark when `opm` cannot read the object at that moment and the module has a wrong value, such as `False`. After such an apply, look at the annotation of the object. A mark that you set at the moment of a delete can come too late as well.
+Do not set a mark while an apply of the same instance runs. `opm` reads each object shortly before it writes it. When the module sets the annotation to another value, that value replaces a mark that you set in between, and nothing tells you. After such an apply, look at the annotation of the object. A mark that you set at the moment of a delete can come too late as well.
 
 The question before a delete names what stays, and the end of the output gives the command that deletes it:
 

@@ -123,6 +123,15 @@ func TestNewInstanceApplyCmd_Flags(t *testing.T) {
 	assert.NotNil(t, cmd.Flags().Lookup("timeout"), "--timeout bounds the --wait wait")
 }
 
+// On an instance that the controller manages, --wait waits for the health too.
+func TestNewInstanceApplyCmd_HelpSaysWhatWaitMeansForTheController(t *testing.T) {
+	flags := NewInstanceApplyCmd(&config.GlobalConfig{}).Flags()
+
+	assert.Contains(t, flags.Lookup("wait").Usage, "controller reports")
+	assert.NotContains(t, flags.Lookup("wait").Usage, "always wait for the controller")
+	assert.Contains(t, flags.Lookup("timeout").Usage, "health")
+}
+
 func TestNewInstanceDiffCmd(t *testing.T) {
 	cmd := NewInstanceDiffCmd(&config.GlobalConfig{})
 	assert.Equal(t, "diff <instance.cue>", cmd.Use)

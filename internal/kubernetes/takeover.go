@@ -48,7 +48,7 @@ func (t TakenOver) DiffLines(byController bool) []string {
 	}
 	lines := make([]string, 0, len(t.Fields))
 	for _, f := range t.Fields {
-		lines = append(lines, fmt.Sprintf("%s takes %s back from %s%s%s", who, f.Field, f.Manager, since, notChecked))
+		lines = append(lines, fmt.Sprintf("%s takes %s back from %s%s%s", who, printedField(f.Field), f.Manager, since, notChecked))
 	}
 	return lines
 }
@@ -58,7 +58,7 @@ const controllerVersion = "1.6.1"
 
 // HeldByText says why a field stays with a program other than kubectl.
 func HeldByText(f fieldowner.TakenField) string {
-	return fmt.Sprintf("%s holds %s, and OPM takes back only what kubectl changed", f.Manager, f.Field)
+	return fmt.Sprintf("%s holds %s, and OPM takes back only what kubectl changed", f.Manager, printedField(f.Field))
 }
 
 // OwnershipLines words a takeover after which the object is not applied.
@@ -78,7 +78,7 @@ func (t TakenOver) LostApplyLines() []string {
 func (t TakenOver) lines(format string) []string {
 	lines := make([]string, 0, len(t.Fields))
 	for _, f := range t.Fields {
-		lines = append(lines, fmt.Sprintf(format, t.Kind, t.Name, f.Field, f.Manager))
+		lines = append(lines, fmt.Sprintf(format, t.Kind, t.Name, printedField(f.Field), f.Manager))
 	}
 	return lines
 }
@@ -177,6 +177,7 @@ func planTakeover(ctx context.Context, client *Client, rendered *unstructured.Un
 	if err != nil {
 		return move, nil, false
 	}
+	rendered, _, _ = asSent(rendered, live)
 	in := fieldowner.TakeoverInput{
 		Input:   fieldowner.Input{Live: live, Rendered: rendered, Managers: runtimeManagers},
 		Owner:   manager,

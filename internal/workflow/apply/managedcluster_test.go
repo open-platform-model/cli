@@ -25,8 +25,8 @@ import (
 	"github.com/open-platform-model/cli/internal/kubernetes/kubetest"
 )
 
-// managedCluster is an applyCluster that keeps Deployments, Services and
-// Namespaces as an API server does: server-side apply and the managed fields
+// managedCluster is an applyCluster that keeps Deployments, Services,
+// Namespaces and Secrets as an API server does: server-side apply and the managed fields
 // are those of the API server's own code, a write needs the resource version
 // it names, and an object with a mistake is refused with the API server's
 // error. A dry run is judged in the same way and stores nothing.
@@ -44,11 +44,15 @@ type managedCluster struct {
 	// judged. attempt counts from 1.
 	beforeTakeover func(attempt int)
 	takeovers      int
+	// beforeWrite, when set, runs when an apply that is no dry run arrives and
+	// before it is judged. attempt counts from 1, over all objects.
+	beforeWrite func(attempt int)
+	writes      int
 	// refused counts the applies, dry or not, that were refused.
 	refused int
 }
 
-var managedResources = []string{"deployments", "services", "namespaces"}
+var managedResources = []string{"deployments", "services", "namespaces", "secrets"}
 
 func newManagedCluster(t *testing.T) *managedCluster {
 	t.Helper()
@@ -94,6 +98,19 @@ func (c *managedCluster) patch(action k8stesting.PatchActionImpl) (*unstructured
 	applied := &unstructured.Unstructured{}
 	if err := json.Unmarshal(action.GetPatch(), applied); err != nil {
 		return nil, err
+	}
+	if !isDryRun(action) {
+		c.writes++
+		if c.beforeWrite != nil {
+			c.beforeWrite(c.writes)
+		}
+	}
+	// An apply that names a version holds for that version only.
+	if version := applied.GetResourceVersion(); version != "" {
+		gvr, name := action.GetResource(), action.GetName()
+		if live := c.live(gvr, name); live == nil || live.GetResourceVersion() != version {
+			return nil, apierrors.NewConflict(gvr.GroupResource(), name, errors.New("the object has been modified"))
+		}
 	}
 	force := action.PatchOptions.Force != nil && *action.PatchOptions.Force
 	out, err := c.apply(applied, action.PatchOptions.FieldManager, force, isDryRun(action))
