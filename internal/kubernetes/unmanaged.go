@@ -77,7 +77,7 @@ func linesFromModule(rendered *unstructured.Unstructured) []string {
 func (l LeftAlone) Lines() []string {
 	lines := make([]string, 0, len(l.Fields))
 	for _, field := range l.Fields {
-		lines = append(lines, fmt.Sprintf("%s/%s: leaves %s alone (%s)", l.Kind, l.Name, field, opmlabels.AnnotationUnmanagedFields))
+		lines = append(lines, fmt.Sprintf("%s/%s: leaves %s alone (%s)", l.Kind, l.Name, printedField(field), opmlabels.AnnotationUnmanagedFields))
 	}
 	return lines
 }
@@ -86,6 +86,7 @@ func (l LeftAlone) Lines() []string {
 func (l LeftAlone) Warnings() []string {
 	lines := make([]string, 0, len(l.Ignored))
 	for _, line := range l.Ignored {
+		line = printedField(line)
 		quoted := `"` + line + `"`
 		if !strconv.CanBackquote(line) {
 			// Anybody may have written it: no control character reaches the terminal.
@@ -136,8 +137,12 @@ type keptFieldError struct {
 }
 
 func (e *keptFieldError) Error() string {
+	fields := make([]string, len(e.fields))
+	for i, field := range e.fields {
+		fields[i] = printedField(field)
+	}
 	return fmt.Sprintf("%v (the object keeps %s, named in %s: look there first)",
-		e.err, strings.Join(e.fields, ", "), opmlabels.AnnotationUnmanagedFields)
+		e.err, strings.Join(fields, ", "), opmlabels.AnnotationUnmanagedFields)
 }
 
 func (e *keptFieldError) Unwrap() error { return e.err }
