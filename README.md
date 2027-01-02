@@ -120,6 +120,16 @@ between the two.
 |---------|--------------------------------------|
 | `instance apply` | Acts as a spec editor: writes `spec.module` and `spec.values`, waits for the controller's reconcile, reports the result. With `--wait` it waits until the controller reports the instance healthy, and fails when that does not happen within `--timeout`, or at once when it reports a failed Job or a Deployment that got past its progress deadline. Applies and prunes nothing itself. Refuses a module that resolves from local bytes — the controller can only fetch published modules. |
 | `instance delete` | Deletes the `ModuleInstance` and lets the controller's cleanup finalizer act. Refuses when the controller is not running, because deleting a finalizer-armed resource with no controller wedges it in `Terminating` with its workloads orphaned. Whether the workloads are actually removed depends on `spec.prune`, the namespace and the controller — see below. |
+
+> **Three settings decide whether a controller-owned delete removes anything:**
+> `spec.prune` of the instance, the annotation `opmodel.dev/prune` on its
+> namespace, and the default of the controller (`--default-prune`). A "false" on
+> the instance or the namespace wins. When none of them says that the workloads
+> are deleted, the controller removes the `ModuleInstance` and deliberately
+> **leaves the workloads running**. The CLI does not write `spec.prune`.
+> `opm instance delete` says before the delete what the controller will do, and
+> what decided it. To have the controller remove workloads on delete, set the
+> field first:
 >
 > ```bash
 > kubectl patch moduleinstance <name> -n <ns> --type=merge -p '{"spec":{"prune":true}}'
