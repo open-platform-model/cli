@@ -10,6 +10,7 @@ import (
 	"golang.org/x/mod/semver"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 	"github.com/open-platform-model/library/opm/kernel"
 
 	"github.com/open-platform-model/cli/internal/config"
@@ -31,8 +32,15 @@ type RecordOpts struct {
 	// of this package.
 	RuntimeName     string
 	ClusterPlatform platform.ClusterPlatformGetter
-	K8sConfig       *config.ResolvedKubernetesConfig
-	Config          *config.GlobalConfig
+	// Catalogs are the catalogs to build with where the cluster has no
+	// Platform. None: those that the module pins.
+	Catalogs []revisions.Catalog
+	// PlatformFlag and SkipUnprovided are the flags --platform and
+	// --skip-unprovided.
+	PlatformFlag   string
+	SkipUnprovided bool
+	K8sConfig      *config.ResolvedKubernetesConfig
+	Config         *config.GlobalConfig
 
 	// sameAs is a build whose platform this one takes, in place of looking for
 	// one.
@@ -76,6 +84,9 @@ func FromRecord(ctx context.Context, opts RecordOpts) (*Result, error) {
 		fromRecord:      true,
 		sameAs:          opts.sameAs,
 		ClusterPlatform: opts.ClusterPlatform,
+		catalogs:        opts.Catalogs,
+		PlatformFlag:    opts.PlatformFlag,
+		SkipUnprovided:  opts.SkipUnprovided,
 		K8sConfig:       opts.K8sConfig,
 		Config:          opts.Config,
 	})

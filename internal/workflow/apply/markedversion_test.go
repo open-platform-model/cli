@@ -36,7 +36,7 @@ func TestExecute_FirstInstallTakesMarkedObjectsBack(t *testing.T) {
 	assert.Contains(t, line, "INFO")
 	assert.Equal(t, 1, strings.Count(log, takingBack))
 	assert.NotContains(t, log, firstInstallWarning)
-	assert.NotContains(t, log, "WARN")
+	assertNoWarning(t, log)
 	entries, written := cluster.writtenInventory(t)
 	require.True(t, written)
 	assert.ElementsMatch(t, []string{"a", "b", "c"}, entryNames(entries))

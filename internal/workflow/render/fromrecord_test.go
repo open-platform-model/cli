@@ -12,10 +12,12 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	opmlabels "github.com/open-platform-model/library/opm/k8s/labels"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 
 	"github.com/open-platform-model/cli/internal/config"
 	opmexit "github.com/open-platform-model/cli/internal/exit"
 	"github.com/open-platform-model/cli/internal/inventory"
+	"github.com/open-platform-model/cli/internal/platform"
 	"github.com/open-platform-model/cli/tests/fixtures"
 )
 
@@ -47,7 +49,9 @@ func recordOfInit(t *testing.T) (*Result, *inventory.Record) {
 
 func fromRecord(t *testing.T, opts RecordOpts) (*Result, error) {
 	t.Helper()
-	opts.ClusterPlatform = absentClusterPlatform()
+	if opts.ClusterPlatform == nil {
+		opts.ClusterPlatform = absentClusterPlatform()
+	}
 	if opts.Config == nil {
 		opts.Config = &config.GlobalConfig{ConfigPath: filepath.Join(t.TempDir(), "config.cue"), Registry: instanceDepsRegistry}
 	}
@@ -117,6 +121,57 @@ func TestFromRecord_TheCallerChoosesVersionAndValues(t *testing.T) {
 	t.Run("the record is not changed", func(t *testing.T) {
 		assert.Equal(t, fixtures.Must(t, "podinfo").Tag(), rec.ModuleVersion)
 		assert.NotContains(t, rec.SpecValues, "no-such-setting")
+	})
+}
+
+// An earlier version is built with the catalogs that it was built with then, and
+// not with those that its module pins. A Platform in the cluster and --platform
+// come first, as in every build.
+func TestFromRecord_TheCatalogsOfThen(t *testing.T) {
+	_, rec := recordOfInit(t)
+	then := []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.9.0"}}
+
+	t.Run("no Platform in the cluster", func(t *testing.T) {
+		got, err := fromRecord(t, RecordOpts{Record: rec, Catalogs: then})
+
+		require.NoError(t, err)
+		assert.Equal(t, platform.SourceModuleDeps, got.Platform.Source)
+		assert.Equal(t, then, got.Platform.Pins)
+		assert.Equal(t, []string{"opmodel.dev/catalogs/opm@v4 v4.9.0"}, got.Platform.Catalogs)
+		assert.NotEmpty(t, got.Resources)
+	})
+	t.Run("none noted", func(t *testing.T) {
+		got, err := fromRecord(t, RecordOpts{Record: rec})
+
+		require.NoError(t, err)
+		// The release that the module pins differs between the release lines.
+		require.Len(t, got.Platform.Pins, 1)
+		assert.Equal(t, then[0].Path, got.Platform.Pins[0].Path)
+		assert.NotEqual(t, then[0].Version, got.Platform.Pins[0].Version)
+		assert.Equal(t, []string{got.Platform.Pins[0].Path + " " + got.Platform.Pins[0].Version}, got.Platform.Catalogs)
+	})
+	t.Run("a Platform in the cluster", func(t *testing.T) {
+		got, err := fromRecord(t, RecordOpts{Record: rec, Catalogs: then, ClusterPlatform: func(context.Context) (*platform.ClusterPlatform, string, error) {
+			return &platform.ClusterPlatform{Name: "cluster", Generation: 1, Spec: map[string]any{
+				"type": "kubernetes", "registry": map[string]any{"opmodel.dev/catalogs/opm@v4": map[string]any{"version": "4.11.0"}},
+			}}, "", nil
+		}})
+
+		require.NoError(t, err)
+		assert.Equal(t, platform.SourceClusterCR, got.Platform.Source)
+		assert.Empty(t, got.Platform.Pins)
+	})
+	t.Run("--platform", func(t *testing.T) {
+		_, err := fromRecord(t, RecordOpts{Record: rec, Catalogs: then, PlatformFlag: filepath.Join(t.TempDir(), "none")})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--platform")
+	})
+	t.Run("a catalog that is gone", func(t *testing.T) {
+		_, err := fromRecord(t, RecordOpts{Record: rec, Catalogs: []revisions.Catalog{{Path: "opmodel.dev/catalogs/opm@v4", Version: "v4.0.999"}}})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "v4.0.999")
 	})
 }
 

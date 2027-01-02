@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/open-platform-model/library/opm/k8s/revisions"
+
 	"github.com/open-platform-model/cli/internal/cmdutil"
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/inventory"
@@ -30,6 +32,7 @@ func NewInstanceApplyCmd(cfg *config.GlobalConfig) *cobra.Command {
 		noPruneFlag    bool
 		deleteDataFlag bool
 		forceFlag      bool
+		rolledBackFlag bool
 		waitFlag       bool
 		timeoutFlag    time.Duration
 	)
@@ -92,6 +95,16 @@ it is not known yet whether the controller prunes, as right after its upgrade.
 The dry run lists what the controller would remove. --platform changes only the local render
 there, and apply warns about it.
 
+When the version changes, apply builds the instance a second time from its module
+and its values alone, as 'opm instance rollback' would later. It says when that
+does not give the same objects, for example because the files also set a memory
+limit: that version can come back only from its files.
+
+Apply stops with exit code 2, before anything is written, when the files still
+hold a version that somebody went back from with 'opm instance rollback'. It
+does so each time, also in a dry run, until they change. Pass
+--allow-rolled-back to apply that version again.
+
 Apply is also refused with exit code 2, before anything is written, when a
 StatefulSet of the new version would mount another disk than the one that holds
 its data, so that the app would start empty. The message names both claims and
@@ -125,6 +138,7 @@ Examples:
 				NoPrune:    noPruneFlag,
 				DeleteData: deleteDataFlag,
 				Force:      forceFlag,
+				RolledBack: rolledBackFlag,
 				Wait:       waitFlag,
 				Timeout:    timeoutFlag,
 			})
@@ -140,6 +154,7 @@ Examples:
 	c.Flags().BoolVar(&deleteDataFlag, "delete-data", false, cmdutil.DeleteDataPruneFlagHelp)
 	c.MarkFlagsMutuallyExclusive("no-prune", "delete-data")
 	c.Flags().BoolVar(&forceFlag, "force", false, "Allow empty render to prune all previously tracked resources")
+	c.Flags().BoolVar(&rolledBackFlag, "allow-rolled-back", false, "Apply a version again that somebody went back from")
 	c.Flags().BoolVar(&waitFlag, "wait", false,
 		"Wait until every applied resource is healthy before returning (skipped on --dry-run; controller-managed instances always wait for the controller)")
 	c.Flags().DurationVar(&timeoutFlag, "timeout", inventory.DefaultReconcileTimeout,
@@ -156,6 +171,8 @@ type applyFlags struct {
 	// DeleteData is --delete-data: prune stale PersistentVolumeClaims too.
 	DeleteData bool
 	Force      bool
+	// RolledBack is --allow-rolled-back.
+	RolledBack bool
 	Wait       bool
 	Timeout    time.Duration
 }
@@ -212,12 +229,16 @@ func runInstanceApply(instanceFile string, cfg *config.GlobalConfig, rff *cmduti
 		WithoutFiles: func(ctx context.Context) (*render.Result, error) {
 			return render.WithoutFiles(ctx, result, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg})
 		},
+		FromRevision: func(ctx context.Context, version revisions.Revision) (*render.Result, error) {
+			return render.FromRevision(ctx, result, version, render.RecordOpts{K8sConfig: k8sConfig, Config: cfg, SkipUnprovided: rff.SkipUnprovided})
+		},
 		Options: workflowapply.Options{
 			DryRun:                 flags.DryRun,
 			CreateNS:               flags.CreateNS,
 			NoPrune:                flags.NoPrune,
 			DeleteData:             flags.DeleteData,
 			Force:                  flags.Force,
+			AllowRolledBack:        flags.RolledBack,
 			Wait:                   flags.Wait,
 			Timeout:                flags.Timeout,
 			SkipUnprovided:         rff.SkipUnprovided,

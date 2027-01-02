@@ -48,14 +48,14 @@ func TestGuardEmptyRender(t *testing.T) {
 
 func TestSourceDigest(t *testing.T) {
 	// Deterministic and reference-derived.
-	a := sourceDigest("opmodel.dev/modules/podinfo@v0", "0.1.0")
-	b := sourceDigest("opmodel.dev/modules/podinfo@v0", "0.1.0")
+	a := inventory.SourceDigest("opmodel.dev/modules/podinfo@v0", "0.1.0")
+	b := inventory.SourceDigest("opmodel.dev/modules/podinfo@v0", "0.1.0")
 	assert.Equal(t, a, b)
 	assert.Contains(t, a, "sha256:")
 	// Different reference → different digest.
-	assert.NotEqual(t, a, sourceDigest("opmodel.dev/modules/podinfo@v0", "0.2.0"))
+	assert.NotEqual(t, a, inventory.SourceDigest("opmodel.dev/modules/podinfo@v0", "0.2.0"))
 	// Empty reference → empty digest.
-	assert.Equal(t, "", sourceDigest("", ""))
+	assert.Equal(t, "", inventory.SourceDigest("", ""))
 }
 
 // TestSourceDigestGoldenPeer pins the exact bytes of the digest for a fixed
@@ -66,7 +66,7 @@ func TestSourceDigest(t *testing.T) {
 // breaks cross-actor digest comparability — fix the code, not the golden,
 // unless both sides move together.
 func TestSourceDigestGoldenPeer(t *testing.T) {
-	got := sourceDigest("opmodel.dev/modules/podinfo@v0", "v0.1.4")
+	got := inventory.SourceDigest("opmodel.dev/modules/podinfo@v0", "v0.1.4")
 	assert.Equal(t, "sha256:abb734bab3f4ff7665b0f5da96352c68f0b539905501916df3b1a1c6a87e910d", got)
 }
 

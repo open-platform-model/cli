@@ -26,6 +26,8 @@ import (
 //   - internal/inventory/move.go:sendRecordPatch: the owner of the
 //     ModuleInstance record and the controller's finalizer on it, when the
 //     instance moves between the CLI and the controller. It writes no object.
+//   - internal/inventory/revisions.go:writeRevisions: the list of versions in
+//     the status of the ModuleInstance record. It writes no object.
 //   - internal/inventory/claim.go: the annotation on the ModuleInstance
 //     record that forces a provider delete, and the finalizer removal on the
 //     claim of a provider instance being deleted.
@@ -51,6 +53,7 @@ var allowedApplySites = []string{
 	"internal/inventory/claim.go:AnnotateForceProviderDelete",
 	"internal/inventory/claim.go:ReleaseClaim",
 	"internal/inventory/move.go:sendRecordPatch",
+	"internal/inventory/revisions.go:writeRevisions",
 	"internal/inventory/store.go:ssaApplyReturning",
 	"internal/kubernetes/apply.go:ApplyOne",
 	"internal/kubernetes/apply.go:applyInTurn",

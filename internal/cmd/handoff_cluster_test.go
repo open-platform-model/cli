@@ -558,7 +558,11 @@ func (c *shopCluster) run(args ...string) (code int, printed, said string) {
 			os.Stdout, os.Stderr = stdout, stderr
 			output.SetupLogging(output.LogConfig{})
 		}()
-		return Run(append(args, "--kubeconfig", kubeconfig(t, c.url)), errFile)
+		flagsEnd := slices.Index(args, "--")
+		if flagsEnd < 0 {
+			flagsEnd = len(args)
+		}
+		return Run(slices.Insert(slices.Clone(args), flagsEnd, "--kubeconfig", kubeconfig(t, c.url)), errFile)
 	}()
 	require.NoError(t, outFile.Close())
 	require.NoError(t, errFile.Close())

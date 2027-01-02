@@ -15,6 +15,7 @@ import (
 	"cuelang.org/go/mod/modfile"
 
 	"github.com/open-platform-model/library/opm/helper/platformmodule"
+	"github.com/open-platform-model/library/opm/k8s/revisions"
 
 	"github.com/open-platform-model/cli/internal/config"
 	"github.com/open-platform-model/cli/internal/output"
@@ -50,6 +51,9 @@ const (
 	// DepsInstance is an instance package's own cue.mod/module.cue (every
 	// instance render).
 	DepsInstance DepsKind = "instance"
+	// DepsRevision is the catalogs that an earlier version of an instance was
+	// built with (RevisionDeps).
+	DepsRevision DepsKind = "revision"
 )
 
 // Resolution reports where the platform came from — the provenance every
@@ -87,6 +91,8 @@ type Resolution struct {
 	// Catalogs names each registry entry of a module-deps platform as
 	// "<path> <version>", in path order. Set only for SourceModuleDeps.
 	Catalogs []string
+	// Pins are the same catalogs as path and version, such as v5.0.0.
+	Pins []revisions.Catalog
 	// Carried maps each module replacement a module-deps platform carried
 	// to the target written into its cue.mod/local-module.cue. Set only
 	// for SourceModuleDeps; the render words these rows as the module's.
@@ -318,18 +324,15 @@ func resolveCluster(ctx context.Context, opts ResolveOptions) (dir string, res R
 
 // label is the deps kind as the provenance line names it.
 func (k DepsKind) label() string {
-	if k == DepsInstance {
-		return "instance"
+	if k == "" {
+		return string(DepsModule)
 	}
-	return "module"
+	return string(k)
 }
 
 // owner is the deps kind as the fallback warning names it.
 func (k DepsKind) owner() string {
-	if k == DepsInstance {
-		return "instance's"
-	}
-	return "module's"
+	return k.label() + "'s"
 }
 
 // resolveClusterCR generates the platform module the cluster renders against.
@@ -407,8 +410,10 @@ func resolveModuleDeps(ctx context.Context, deps ModuleDeps, opts ResolveOptions
 		return "", Resolution{}, &GenerationError{Modules: paths, Err: err}
 	}
 	catalogs := make([]string, 0, len(entries))
+	pins := make([]revisions.Catalog, 0, len(entries))
 	for _, e := range entries {
 		catalogs = append(catalogs, e.Path+" v"+e.Version)
+		pins = append(pins, revisions.Catalog{Path: e.Path, Version: "v" + e.Version})
 	}
 	return dir, Resolution{
 		Source:   SourceModuleDeps,
@@ -416,6 +421,7 @@ func resolveModuleDeps(ctx context.Context, deps ModuleDeps, opts ResolveOptions
 		Location: deps.ModFileName,
 		Dir:      dir,
 		Catalogs: catalogs,
+		Pins:     pins,
 		Carried:  carried,
 	}, nil
 }

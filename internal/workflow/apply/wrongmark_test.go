@@ -85,6 +85,13 @@ func assertReports(t *testing.T, log string, texts ...string) {
 	assert.Equal(t, len(texts), strings.Count(log, anyWrongValue), log)
 }
 
+// assertNoWarning holds that log warns of nothing but the ModuleInstance
+// definition of the fake cluster, which is an older one.
+func assertNoWarning(t *testing.T, log string) {
+	t.Helper()
+	assert.Equal(t, linesWith(log, "WARN", "the ModuleInstance CRD has no status.revisions"), strings.Count(log, "WARN"), log)
+}
+
 // runBoth runs do for an apply and for its dry run.
 func runBoth(t *testing.T, do func(t *testing.T, dryRun bool)) {
 	t.Helper()
@@ -149,7 +156,7 @@ func TestExecute_NoReportOfAnAllowedKeepValue(t *testing.T) {
 		})
 
 		assert.NotContains(t, logBuf.String(), anyWrongValue)
-		assert.NotContains(t, logBuf.String(), "WARN")
+		assertNoWarning(t, logBuf.String())
 	})
 }
 
@@ -281,7 +288,7 @@ func TestExecute_AFailedReadOfAStaleKeepValue(t *testing.T) {
 
 		assert.Equal(t, 2, cluster.reads("secrets", "db"))
 		assert.Equal(t, 1, linesWith(logBuf.String(), "Secret/default/db", "= kept"), logBuf.String())
-		assert.NotContains(t, logBuf.String(), "WARN")
+		assertNoWarning(t, logBuf.String())
 		entries, written := cluster.writtenInventory(t)
 		require.True(t, written)
 		assert.Equal(t, []string{"keep"}, entryNames(entries))
@@ -303,7 +310,7 @@ func TestExecute_AFailedReadOfAStaleKeepValue(t *testing.T) {
 		require.Equal(t, 2, cluster.reads("secrets", "db"))
 		requireExitCode(t, err, opmexit.ExitGeneralError)
 		assert.Contains(t, err.Error(), "everything was applied and recorded before it stopped")
-		assert.NotContains(t, logBuf.String(), "WARN")
+		assertNoWarning(t, logBuf.String())
 		entries, written := cluster.writtenInventory(t)
 		require.True(t, written)
 		assert.Equal(t, []string{"keep"}, entryNames(entries))
